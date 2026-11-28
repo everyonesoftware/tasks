@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
+import {access, readFile} from 'node:fs/promises';
 
 const root = new URL('../../apps/web/', import.meta.url);
 const read = name => readFile(new URL(name, root), 'utf8');
 
-test('web shell, sign-in, Settings Current Version and manifest consistently identify Tasks', async () => {
-  const [html, app, icon, manifestSource, readme] = await Promise.all(
-    ['index.html', 'app.mjs', 'icon.svg', 'manifest.webmanifest', 'README.md'].map(read)
+test('web shell, sign-in, Settings Current Version and favicon consistently identify Tasks', async () => {
+  const [html, app, icon, readme] = await Promise.all(
+    ['index.html', 'app.mjs', 'icon.svg', 'README.md'].map(read)
   );
   assert.match(html, /<title>Tasks<\/title>/);
   assert.match(html, /aria-label="Tasks home"/);
@@ -23,13 +23,20 @@ test('web shell, sign-in, Settings Current Version and manifest consistently ide
   assert.doesNotMatch(app, /about-heading|Tasks web · Version|Android releases|github\.com\/everyonesoftware\/tasks\/releases/);
   assert.match(icon, /role="img"/);
   assert.match(icon, /aria-label="Tasks"/);
-  const manifest = JSON.parse(manifestSource);
-  assert.equal(manifest.name, 'Tasks');
-  assert.equal(manifest.short_name, 'Tasks');
   assert.match(readme, /^# Tasks web/m);
-  for (const [name, source] of Object.entries({html, app, icon, manifestSource})) {
+  for (const [name, source] of Object.entries({html, app, icon})) {
     assert.doesNotMatch(source, /daymark/i, `${name} still exposes the previous brand`);
   }
+});
+
+test('web shell ships a browser favicon without PWA installation metadata', async () => {
+  const html = await read('index.html');
+  assert.match(html, /<link rel="icon" href="\/icon\.svg"/);
+  assert.doesNotMatch(html, /\b(?:rel|name)=["'](?:manifest|apple-touch-icon(?:-precomposed)?|apple-mobile-web-app-[\w-]+|mobile-web-app-capable|theme-color)["']/i);
+});
+
+test('web assets do not ship the retired install manifest', async () => {
+  await assert.rejects(access(new URL('manifest.webmanifest', root)), {code: 'ENOENT'});
 });
 
 test('rebranding preserves historical browser storage and sign-out compatibility', async () => {

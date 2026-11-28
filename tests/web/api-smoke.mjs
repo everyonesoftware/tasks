@@ -108,6 +108,18 @@ try {
   await cdp('Fetch.enable',{patterns:[{urlPattern:'*/health',requestStage:'Request'}]});
   await navigate();
   assert.equal(await js('document.title'), 'Tasks');
+  assert.deepEqual(await js(`(async () => ({
+    installMetadata: !!document.querySelector('link[rel~=manifest], link[rel^=apple-touch-icon], meta[name^=apple-mobile-web-app-], meta[name=mobile-web-app-capable], meta[name=theme-color]'),
+    favicon: document.querySelector('link[rel~=icon]')?.getAttribute('href'),
+    registrations: (await navigator.serviceWorker.getRegistrations()).length,
+    controlled: !!navigator.serviceWorker.controller,
+    caches: await caches.keys(),
+  }))()`), {installMetadata:false, favicon:'/icon.svg', registrations:0, controlled:false, caches:[]});
+  for (const [path, status] of [['/manifest.webmanifest', 404], ['/icon.svg', 200]]) {
+    const response = await fetch(origin + path, {method:'HEAD'});
+    assert.equal(response.status, status, path);
+  }
+  checks.push('web shell has no installation metadata, manifest, worker or offline cache; favicon remains served');
   assert.equal(await js("document.querySelector('.brand').getAttribute('aria-label')"), 'Tasks home');
   assert.equal(await js("document.querySelector('#signin-heading').textContent"), 'Sign in to Tasks');
   checks.push('Tasks title, accessible brand and sign-in copy');
