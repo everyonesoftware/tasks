@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { windowsInstallerName } from './windows-package.mjs';
 
 const shaPattern = /^[a-f0-9]{40}$/;
 function git(root, ...args) {
@@ -26,7 +27,12 @@ export function baseline(platform, releases, api, root, head) {
     const assets = inventory(api, `releases/${release.id}/assets`);
     if (new Set(assets.map(a => a.name)).size !== assets.length || new Set(assets.map(a => a.id)).size !== assets.length) throw new Error('Duplicate publication asset identity.');
     const androidManifest = assets.some(a => a.name === 'tasks-release.json') ? 'tasks-release.json' : 'daymark-release.json';
-    const names = platform === 'android' ? [`Tasks-${number}.apk`, androidManifest, 'SHA256SUMS'] : [`TasksWindows-0.1.${number}-win-x64-full.nupkg`, 'releases.win-x64.json', 'TasksWindows-win-x64-Setup.exe', 'TasksWindows-win-x64-Setup.exe.sha256'];
+    const version = platform === 'windows' ? `0.1.${number}` : String(number);
+    const versionedSetup = windowsInstallerName(version);
+    // Keep historical publications readable, but never mix a new setup with an old sidecar.
+    const setup = assets.some(a => a.name === versionedSetup || a.name === `${versionedSetup}.sha256`)
+      ? versionedSetup : 'TasksWindows-win-x64-Setup.exe';
+    const names = platform === 'android' ? [`Tasks-${number}.apk`, androidManifest, 'SHA256SUMS'] : [`TasksWindows-${version}-win-x64-full.nupkg`, 'releases.win-x64.json', setup, `${setup}.sha256`];
     if (!names.every(name => assets.filter(a => a.name === name && a.state === 'uploaded' && a.size > 0).length === 1)) continue;
     if (platform === 'windows' && number > 65534) throw new Error('Windows publication version exceeds native range.');
     const manifest = assets.find(a => a.name === names[1]);
@@ -54,7 +60,9 @@ export function baseline(platform, releases, api, root, head) {
     if (git(root, 'rev-list', '--count', object.sha) !== String(number)) throw new Error('Publication version/commit-count mismatch.');
     try { git(root, 'merge-base', '--is-ancestor', object.sha, head); }
     catch { throw new Error('Published source is not an ancestor of HEAD (divergent or newer publication).'); }
-    return object.sha;
+    const installer = assets.find(a => a.name === (platform === 'windows' ? setup : names[0]));
+    const checksum = assets.find(a => a.name === (platform === 'windows' ? `${setup}.sha256` : 'SHA256SUMS'));
+    return { sourceCommit: object.sha, release, version, installer, checksum, metadata };
   }
   return null;
 }
@@ -120,7 +128,7 @@ export function selectBuilds({ root, api: publicApi }) {
   }
   const result = {};
   for (const platform of ['android', 'windows']) {
-    const source = baseline(platform, releases, api, root, head);
+    const source = baseline(platform, releases, api, root, head)?.sourceCommit ?? null;
     const paths = source === null ? [] : git(root, 'diff', '--name-only', '-z', '--no-renames', source, head, '--').split('\0').filter(Boolean);
     const build = source === null || paths.some(path => affected(path, platform, root, source, head));
     result[platform] = { build, baseline: source, head, reason: source === null ? 'no verified publication' : build ? 'inputs changed since publication' : 'inputs unchanged since publication', paths };

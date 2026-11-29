@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 
 const modulePath = new URL('../../scripts/current-downloads.mjs', import.meta.url);
 async function subject() { return import(modulePath); }
-function fixture(t) {
+function fixture(t, { versionedWindows = false } = {}) {
   const root = mkdtempSync(join(process.env.TMPDIR || tmpdir(), 'tasks-downloads-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const git = (...args) => execFileSync('git', ['-C', root, ...args], { encoding: 'utf8' }).trim();
@@ -15,7 +15,8 @@ function fixture(t) {
   const commit = n => { writeFileSync(join(root, 'source'), String(n)); git('add', '.'); git('commit', '-qm', String(n)); return git('rev-parse', 'HEAD'); };
   const repository = 'fixture/tasks';
   const publication = (number, platform, sha) => {
-    const names = platform === 'android' ? [`Tasks-${number}.apk`, 'daymark-release.json', 'SHA256SUMS'] : [`TasksWindows-0.1.${number}-win-x64-full.nupkg`, 'releases.win-x64.json', 'TasksWindows-win-x64-Setup.exe', 'TasksWindows-win-x64-Setup.exe.sha256'];
+    const installer = versionedWindows ? `TasksWindows-0.1.${number}-win-x64-Setup.exe` : 'TasksWindows-win-x64-Setup.exe';
+    const names = platform === 'android' ? [`Tasks-${number}.apk`, 'daymark-release.json', 'SHA256SUMS'] : [`TasksWindows-0.1.${number}-win-x64-full.nupkg`, 'releases.win-x64.json', installer, installer + '.sha256'];
     const assets = names.map((name, i) => ({ id: number * 100 + i, name, state: 'uploaded', size: 100, browser_download_url: `https://github.com/${repository}/releases/download/v${number}/${name}` }));
     const metadata = platform === 'android' ? { schemaVersion: 1, packageName: 'com.everyonesoftware.daymark', versionCode: number, versionName: String(number), minSdk: 26, apkAssetName: names[0], sha256: 'a'.repeat(64) } : { Assets: [{ PackageId: 'TasksWindows', Version: `0.1.${number}`, Type: 'Full', FileName: names[0], Size: 100, SHA1: 'b'.repeat(40), SHA256: 'a'.repeat(64) }] };
     return { release: { id: number, tag_name: `v${number}`, target_commitish: sha, draft: false, prerelease: false, body: `Original notes ${number}\n` }, platform, assets, metadata };
@@ -43,7 +44,7 @@ function fixture(t) {
       if (path === `git/ref/tags/${p.release.tag_name}`) return { object: { type: 'commit', sha: p.release.target_commitish } };
       if (path === `releases/assets/${p.assets[1].id}`) return structuredClone(p.metadata);
       if (p.platform === 'android' && path === `releases/assets/${p.assets[2].id}`) return `${p.metadata.sha256}  dist/android/${p.assets[0].name}\n`;
-      if (p.platform === 'windows' && path === `releases/assets/${p.assets[3].id}`) return `${'e'.repeat(64)}  TasksWindows-win-x64-Setup.exe\n`;
+      if (p.platform === 'windows' && path === `releases/assets/${p.assets[3].id}`) return `${'e'.repeat(64)}  ${p.assets[2].name}\n`;
     }
     throw Error(`Unexpected API read: ${path}`);
   };
@@ -56,6 +57,7 @@ test('preview resolves split platform releases with verified legacy Android meta
   assert.equal(result.inventory.android.tag, 'v1');
   assert.equal(result.inventory.android.sourceCommit, f.publications[0].release.target_commitish);
   assert.equal(result.inventory.windows.version, '0.1.2');
+  assert.match(result.inventory.windows.url, /\/v2\/TasksWindows-win-x64-Setup\.exe$/);
   assert.equal(result.tag, 'v2');
   assert.match(result.readme, /Keep this prose/);
   assert.match(result.releaseNotes, /Original notes 2/);
@@ -63,6 +65,18 @@ test('preview resolves split platform releases with verified legacy Android meta
   assert.match(result.table, /Unsigned/); assert.match(result.table, /release key/);
   assert.match(result.table, /https:\/\/github.com\/fixture\/tasks\/blob\/main\/docs\/docker-deployment.md/);
   assert.equal(f.writes.length, 0);
+});
+
+test('preview links the versioned Windows installer and its checksum at their actual release', async t => {
+  const { refreshDownloads } = await subject(), f = fixture(t, { versionedWindows: true });
+  const result = refreshDownloads(f);
+  const url = `https://github.com/${f.repository}/releases/download/v2/TasksWindows-0.1.2-win-x64-Setup.exe`;
+  assert.equal(result.inventory.windows?.url, url);
+  assert.equal(result.inventory.windows?.checksum, url + '.sha256');
+  for (const text of [result.readme, result.releaseNotes]) assert.ok(text.includes(`](${url}.sha256)`));
+  assert.match(result.inventory.android.url, /\/v1\/Tasks-1\.apk$/);
+  f.override = path => path === 'releases/assets/203' ? `${'e'.repeat(64)}  TasksWindows-win-x64-Setup.exe\n` : undefined;
+  assert.throws(() => refreshDownloads(f), /Windows publication checksum mismatch/);
 });
 
 test('publication discovery rejects malformed identity, metadata, checksums and unsafe URLs', async t => {

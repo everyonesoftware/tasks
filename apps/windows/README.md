@@ -76,14 +76,14 @@ and payload bytes. `installer/Tasks.iss` builds only an **unregistered transitio
 guard** around the genuine Velopack setup, not another application installation.
 Output:
 
-- `dist/windows/TasksWindows-win-x64-Setup.exe`
-- `dist/windows/TasksWindows-win-x64-Setup.exe.sha256`
+- `dist/windows/TasksWindows-0.1.N-win-x64-Setup.exe`
+- `dist/windows/TasksWindows-0.1.N-win-x64-Setup.exe.sha256`
 - `dist/windows/TasksWindows-0.1.N-win-x64-full.nupkg`
 - `dist/windows/releases.win-x64.json`
 
-Only the current setup filename is published; the old `Tasks-Windows-N-Setup.exe`
-alias and its checksum are retired for future releases. Existing release assets
-are unchanged. Old browser-only clients must download the current setup manually
+Only the versioned setup filename is published. Historical setup files and
+checksums remain under their original names; the old `Tasks-Windows-N-Setup.exe`
+alias is not restored. Old browser-only clients must download the current setup manually
 for the one-time transition. The raw, unguarded Velopack
 bootstrapper is not published. Feed and full-package bytes remain genuine Velopack
 output, used directly by installed apps for later updates.

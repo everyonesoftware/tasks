@@ -13,6 +13,8 @@ export function validateBuildNumber(value) {
   return number;
 }
 
+export const windowsInstallerName = version => `TasksWindows-${version}-win-x64-Setup.exe`;
+
 export function buildInfo(root, requested) {
   const git = (...args) => execFileSync('git', ['-C', root, ...args], { encoding: 'utf8' }).trim();
   if (git('rev-parse', '--is-shallow-repository') !== 'false') throw new Error('Windows releases require full Git history.');
@@ -110,8 +112,9 @@ export function stageVelopack(source, guardedSetup, output, value) {
   // Native build additionally validates the ZIP inventory and extracted payload.
   const guard = fs.readFileSync(guardedSetup), digest = crypto.createHash('sha256').update(guard).digest('hex');
   const files = new Map([[packageName, bytes], [feedName, feedBytes]]);
-  files.set(setupName, guard);
-  files.set(setupName + '.sha256', Buffer.from(`${digest}  ${setupName}\n`));
+  const installerName = windowsInstallerName(version);
+  files.set(installerName, guard);
+  files.set(installerName + '.sha256', Buffer.from(`${digest}  ${installerName}\n`));
   if (fs.existsSync(output) && (!fs.lstatSync(output).isDirectory() || fs.lstatSync(output).isSymbolicLink() || fs.readdirSync(output).length)) throw new Error('Velopack output must be empty; refusing to overwrite release bytes.');
   fs.mkdirSync(output, { recursive: true });
   for (const [name, data] of files) fs.writeFileSync(path.join(output, name), data, { flag: 'wx' });

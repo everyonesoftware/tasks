@@ -36,11 +36,12 @@ For count `N`:
 - Windows executable version: `0.1.N`, file version `0.1.N.0`, with the exact source
   SHA in its informational version. Windows requires `N <= 65534` because .NET
   assembly-version components have a tighter bound than Android version codes.
-- Windows release assets: `TasksWindows-win-x64-Setup.exe` and its `.sha256`; genuine
-  `TasksWindows-0.1.N-win-x64-full.nupkg` and `releases.win-x64.json`. The retired
-  `Tasks-Windows-N-Setup.exe` alias and checksum are not published in future releases.
-  The sidecar hashes the exact guarded installer bytes
-  and does not replace Android's existing `SHA256SUMS`.
+- Windows release assets: `TasksWindows-0.1.N-win-x64-Setup.exe` and its `.sha256`;
+  genuine `TasksWindows-0.1.N-win-x64-full.nupkg` and `releases.win-x64.json`.
+  The sidecar hashes the exact guarded installer bytes and names the versioned EXE;
+  it does not replace Android's existing `SHA256SUMS`. Publication discovery still
+  recognizes historical `TasksWindows-win-x64-Setup.exe` files with their original
+  sidecars. The retired `Tasks-Windows-N-Setup.exe` alias is not restored.
 - GitHub Release: tag `vN`, title `Tasks N`, targeting the exact build commit, with
   the selected platforms' verified files attached, plus generated notes.
 

@@ -1,3 +1,10 @@
+# Versioned Windows installer filename
+
+- Windows staging, lifecycle CI, publication and download tables now use `TasksWindows-0.1.N-win-x64-Setup.exe` and its matching checksum. Publication discovery still accepts the historical unversioned installer/checksum pair. The transition guard, Velopack feed/full package and Android filenames are unchanged.
+- Deployment and Windows Node tests, Go race tests and vet, release manifest tests, Windows managed tests and workflow lint passed. A Linux probe with pinned Velopack and a disposable PE guard fixture verified the versioned staging filename, checksum and unchanged feed/package bytes. It did not build or run the native Inno guard or exercise Windows installation. No release was published.
+
+---
+
 # Current Version matched cards — 2026-11-19
 
 - Implemented the approved `mockups/current-version-v1/index.html` presentation on web, native Android and native Windows. Native panels use the actual installed version beside their explicit check action and a compact slate status card; only confirmed-current checks show **Up to date** with the exact platform-specific **No newer … version is available.** copy. Web uses actual `/health` metadata with **Web app** / **This version is served by your Tasks server.**, without native update links or claims. Connection/task UI remains unchanged.
@@ -29,7 +36,7 @@
 
 # Windows release alias retirement — 2026-11-18
 
-- At Dan's request, future Windows releases stage and publish only `TasksWindows-win-x64-Setup.exe`, its checksum, the genuine full package and feed. The old `Tasks-Windows-N-Setup.exe` alias/checksum are removed from staging, artifact upload and release creation; hosted lifecycle acceptance now targets the current setup filename. The internal transition guard and installation/session protections are unchanged.
+- At this point, Windows staging and publication switched to `TasksWindows-win-x64-Setup.exe`, its checksum, the genuine full package and feed. The old `Tasks-Windows-N-Setup.exe` alias/checksum were removed from staging, artifact upload and release creation. The internal transition guard and installation/session protections were unchanged.
 - Publication baseline discovery accepts the current four-asset Windows inventory as well as existing releases containing extra legacy aliases, avoiding unnecessary repeated builds. Existing releases and Android's manifest alias remain unchanged.
 - Observed RED/GREEN regressions for exact staged inventory, workflow/lifecycle/upload selection, executed release shell without old aliases, and baseline recognition without aliases. All 84 deployment/Windows Node tests, `go test ./...`, and `go vet ./...` passed. PowerShell checks require the documented `DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1` setting on this host; initial unconfigured execution failed for missing ICU and the complete configured rerun passed.
 - No native Windows installer build/lifecycle, commit, push, publication, or modification of existing releases was performed.

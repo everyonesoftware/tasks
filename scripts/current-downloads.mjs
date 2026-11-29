@@ -27,34 +27,25 @@ function discover({ repository, api: publicApi, root }) {
   const releases = stableInventory(api);
   const downloads = { repository, android: null, windows: null };
   for (const platform of ['android', 'windows']) {
-    const sourceCommit = baseline(platform, releases, api, root, head);
-    if (sourceCommit === null) continue;
-    const release = releases.find(r => r.target_commitish === sourceCommit && git(root, 'rev-list', '--count', sourceCommit) === r.tag_name.slice(1));
-    const assets = inventory(api, `releases/${release.id}/assets`);
-    const version = release.tag_name.slice(1);
-    const installerName = platform === 'windows' ? 'TasksWindows-win-x64-Setup.exe' : `Tasks-${version}.apk`;
-    let installerHash;
+    const publication = baseline(platform, releases, api, root, head);
+    if (publication === null) continue;
+    const { sourceCommit, release, version, installer, checksum, metadata } = publication;
+    let installerHash = metadata.sha256;
     if (platform === 'windows') {
-      const checksum = assets.find(a => a.name === 'TasksWindows-win-x64-Setup.exe.sha256');
       if (!Number.isSafeInteger(checksum.id) || checksum.id < 1 || checksum.size > 65536) throw Error('Invalid publication checksum asset.');
       const text = api(`releases/assets/${checksum.id}`, { binaryText: true });
-      if (typeof text !== 'string' || text.length > 65536 || !/^[a-fA-F0-9]{64}  TasksWindows-win-x64-Setup\.exe$/.test(text.trim())) throw Error('Windows publication checksum mismatch.');
-      installerHash = text.trim().slice(0, 64).toLowerCase();
-    } else {
-      const manifest = assets.find(a => a.name === 'tasks-release.json') ?? assets.find(a => a.name === 'daymark-release.json');
-      installerHash = api(`releases/assets/${manifest.id}`, { binaryJson: true }).sha256;
+      const line = typeof text === 'string' && text.length <= 65536 ? text.trim() : '';
+      const digest = line.slice(0, 64);
+      if (!/^[a-fA-F0-9]{64}$/.test(digest) || line !== `${digest}  ${installer.name}`) throw Error('Windows publication checksum mismatch.');
+      installerHash = digest.toLowerCase();
     }
-    const installer = assets.find(a => a.name === installerName);
     if (installer.digest != null && installer.digest !== `sha256:${installerHash}`) throw Error('Published installer digest mismatch.');
-    const url = name => {
-      const asset = assets.find(a => a.name === name);
-      const expected = `https://github.com/${repository}/releases/download/${release.tag_name}/${name}`;
-      if (asset?.browser_download_url !== expected) throw Error('Invalid published download URL.');
+    const url = asset => {
+      const expected = `https://github.com/${repository}/releases/download/${release.tag_name}/${asset.name}`;
+      if (asset.browser_download_url !== expected) throw Error('Invalid published download URL.');
       return expected;
     };
-    downloads[platform] = { version: platform === 'windows' ? `0.1.${version}` : version, tag: release.tag_name, sourceCommit,
-      url: url(platform === 'windows' ? 'TasksWindows-win-x64-Setup.exe' : `Tasks-${version}.apk`),
-      checksum: url(platform === 'windows' ? 'TasksWindows-win-x64-Setup.exe.sha256' : 'SHA256SUMS') };
+    downloads[platform] = { version, tag: release.tag_name, sourceCommit, url: url(installer), checksum: url(checksum) };
   }
   return { inventory: downloads, releases };
 }

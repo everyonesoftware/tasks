@@ -76,6 +76,18 @@ test('Windows publication baselines do not require retired installer aliases', t
   }
 });
 
+test('Windows baselines accept a complete exact-version setup pair without legacy aliases', t => {
+  const f = fixture(t), p = publication(f.base, 1, 'windows');
+  p.assets.length = 4;
+  p.assets[2].name = 'TasksWindows-0.1.1-win-x64-Setup.exe';
+  p.assets[3].name = 'TasksWindows-0.1.1-win-x64-Setup.exe.sha256';
+  const result = selectBuilds({ root: f.root, api: publicApi([p]) });
+  assert.equal(result.windows.baseline, f.base);
+  assert.equal(result.windows.build, false);
+  p.assets[3].name = 'TasksWindows-win-x64-Setup.exe.sha256';
+  assert.equal(selectBuilds({ root: f.root, api: publicApi([p]) }).windows.baseline, null);
+});
+
 test('publication metadata is identity-checked before it can suppress a build', t => {
   const f = fixture(t);
   for (const mutate of [
