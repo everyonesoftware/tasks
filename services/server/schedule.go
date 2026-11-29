@@ -6,6 +6,37 @@ import "time"
 // valid calendar date 0001-01-01 and cannot represent a missing occurrence.
 var noDate = time.Date(0, 1, 1, 0, 0, 0, 0, time.UTC)
 
+func taskAround(task map[string]any, start, on time.Time) (time.Time, time.Time) {
+	repeat, interval := task["repeat"].(string), task["interval"].(int)
+	weekdays, _ := task["weekdays"].([]int)
+	if repeat != "weekly" || len(weekdays) == 0 {
+		return around(start, repeat, interval, on)
+	}
+
+	// Each selected weekday is an independent weekly series in the same
+	// Monday-anchored active weeks. Skip dates before start in the first week.
+	daysSinceMonday := (int(start.Weekday()) + 6) % 7
+	monday := start.AddDate(0, 0, -daysSinceMonday)
+	latest, next := noDate, noDate
+	for _, day := range weekdays {
+		first := monday.AddDate(0, 0, day-1)
+		if first.Before(start) {
+			first = first.AddDate(0, 0, interval*7)
+		}
+		if first.Year() > 9999 {
+			continue
+		}
+		prev, following := around(first, repeat, interval, on)
+		if prev.After(latest) {
+			latest = prev
+		}
+		if following != noDate && (next == noDate || following.Before(next)) {
+			next = following
+		}
+	}
+	return latest, next
+}
+
 // around uses year-zero dates for missing occurrences. Calendar arithmetic retains the
 // original day anchor, not the previously clamped month's day.
 func around(start time.Time, repeat string, interval int, on time.Time) (time.Time, time.Time) {

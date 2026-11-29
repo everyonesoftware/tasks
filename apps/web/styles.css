@@ -411,6 +411,66 @@ textarea {
   color:var(--muted);
   font-size:14px;
   margin-top:5px}
+#weekdays {
+  border:0;
+  padding:0;
+  margin:16px 0 0;
+  min-width:0}
+#weekdays legend {
+  padding:0 0 7px}
+.week-strip {
+  display:grid;
+  grid-template-columns:repeat(7,minmax(0,1fr));
+  border:1px solid #617277;
+  border-radius:9px;
+  background:var(--sidebar)}
+.week-strip label {
+  position:relative;
+  display:flex;
+  flex-direction:column;
+  justify-content:center;
+  align-items:center;
+  gap:4px;
+  margin:0;
+  min-height:50px;
+  font-size:clamp(.7rem,3.7vw,.875rem);
+  font-weight:600;
+  cursor:pointer;
+  touch-action:manipulation}
+.week-strip label:first-child { border-radius:8px 0 0 8px }
+.week-strip label:last-child { border-radius:0 8px 8px 0 }
+.week-strip label + label { border-left:1px solid #617277 }
+.week-strip label:hover { background:var(--panel) }
+.week-strip label:has(:checked) { color:var(--accent); background:var(--soft) }
+.week-strip label:has(:focus-visible) { outline:2px solid var(--accent); outline-offset:-3px }
+.week-strip input {
+  position:absolute;
+  inset:0;
+  margin:0;
+  height:100%;
+  opacity:0;
+  cursor:inherit}
+.weekday-check {
+  display:grid;
+  place-items:center;
+  width:14px;
+  height:14px;
+  border:1px solid #879598;
+  border-radius:50%;
+  color:transparent;
+  font-size:10px;
+  line-height:1}
+.week-strip input:checked ~ .weekday-check {
+  background:var(--accent);
+  border-color:var(--accent);
+  color:var(--on)}
+#weekly-preview {
+  padding:9px 12px;
+  margin-top:10px;
+  border-radius:6px;
+  background:var(--panel)}
+#weekly-preview p { margin:0 }
+#weekly-preview time { white-space:nowrap }
 footer {
   display:flex;
   justify-content:flex-end;

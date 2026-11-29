@@ -47,7 +47,7 @@ func (s *Store) State(on string) (map[string]any, error) {
 		if err != nil {
 			return nil, err
 		}
-		latest, next := around(start, task["repeat"].(string), task["interval"].(int), date)
+		latest, next := taskAround(task, start, date)
 		occurrence := func(due time.Time) map[string]any {
 			out := map[string]any{}
 			for _, k := range []string{"title", "notes", "category", "repeat", "interval", "priority"} {
@@ -77,7 +77,7 @@ func (s *Store) State(on string) (map[string]any, error) {
 			if err != nil {
 				return nil, err
 			}
-			scheduled, _ := around(start, task["repeat"].(string), task["interval"].(int), due)
+			scheduled, _ := taskAround(task, start, due)
 			if !due.Equal(latest) && scheduled.Equal(due) {
 				today = append(today, occurrence(due))
 			}
@@ -108,5 +108,5 @@ func (s *Store) State(on string) (map[string]any, error) {
 			completed++
 		}
 	}
-	return map[string]any{"date": on, "tasks": tasks, "today": today, "upcoming": upcoming, "progress": map[string]any{"completed": completed, "total": len(today)}}, nil
+	return map[string]any{"date": on, "supportsWeekdays": true, "tasks": tasks, "today": today, "upcoming": upcoming, "progress": map[string]any{"completed": completed, "total": len(today)}}, nil
 }

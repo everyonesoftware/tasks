@@ -11,6 +11,34 @@ public class TaskWorkspaceTests
     private static DayState Snapshot(TaskItem task, params Occurrence[] today) => new("2026-11-15", [task], today, [], new(0, today.Length));
 
     [Fact]
+    public void Legacy_weekly_task_opens_with_its_original_weekday_in_the_save_payload()
+    {
+        var workspace = new TaskWorkspace();
+        var state = Snapshot(TaskRecord());
+        workspace.Update(Session, Date, state);
+        workspace.OpenTask("a", "routines", null);
+        Assert.True(workspace.BeginEdit(state));
+        var json = System.Text.Json.JsonSerializer.Serialize(workspace.Draft!.ToPayload(), new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+        Assert.Contains("\"weekdays\":[7]", json);
+    }
+
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 7)]
+    public void Legacy_edit_keeps_the_selected_day_on_compatible_servers_or_follows_the_start_on_older_servers(bool supportsWeekdays, int selected)
+    {
+        var workspace = new TaskWorkspace();
+        var state = Snapshot(TaskRecord()) with { SupportsWeekdays = supportsWeekdays };
+        workspace.Update(Session, Date, state);
+        workspace.OpenTask("a", "routines", null);
+        Assert.True(workspace.BeginEdit(state));
+        Assert.Single(workspace.Draft!.Weekdays, 7);
+        workspace.Draft.StartDate = "2026-11-16";
+        Assert.Single(workspace.Draft.Weekdays, selected);
+        if (!supportsWeekdays) Assert.Null(workspace.Draft.ToPayload(false).Weekdays);
+    }
+
+    [Fact]
     public void Opening_details_remembers_the_real_list_and_occurrence_without_a_focus_mutation()
     {
         var workspace = new TaskWorkspace();

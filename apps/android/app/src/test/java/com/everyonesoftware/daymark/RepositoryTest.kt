@@ -166,6 +166,29 @@ class RepositoryTest {
    }
   } finally { server.shutdown() }
  }
+ @Test fun weekdayWritesRequireAnExplicitServerCapability() = runBlocking {
+  val server=MockWebServer();server.start()
+  try {
+   val repo=TasksRepository(server.url("/").toString(),MemoryStore())
+   val date="2026-11-14"
+   val implicit=TaskDraft(title="Read",repeat="weekly",startDate=date).json().apply {remove("weekdays")}
+   val explicit=org.json.JSONObject(implicit.toString()).put("weekdays",org.json.JSONArray("[1,3,5]"))
+   server.enqueue(MockResponse().setBody(FIXTURE));repo.refresh(date)
+   server.enqueue(MockResponse().setBody("{}"));server.enqueue(MockResponse().setBody(FIXTURE))
+   assertFalse(repo.write("PUT","/api/tasks/a",explicit,date))
+   assertEquals(1,server.requestCount)
+   assertTrue(repo.write("PUT","/api/tasks/a",implicit,date))
+   server.takeRequest()
+   assertFalse(org.json.JSONObject(server.takeRequest().body.readUtf8()).has("weekdays"))
+   server.takeRequest()
+
+   val capable=FIXTURE.replaceFirst("{","{\"supportsWeekdays\":true,")
+   server.enqueue(MockResponse().setBody(capable));repo.refresh(date);server.takeRequest()
+   server.enqueue(MockResponse().setBody("{}"));server.enqueue(MockResponse().setBody(capable))
+   assertTrue(repo.write("PUT","/api/tasks/a",explicit,date))
+   assertEquals("[1,3,5]",org.json.JSONObject(server.takeRequest().body.readUtf8()).getJSONArray("weekdays").toString())
+  } finally {server.shutdown()}
+ }
  @Test fun malformedRefreshCannotReplaceCacheOrEnableOfflineWrites() = runBlocking {
   val server = MockWebServer(); server.start()
   try {

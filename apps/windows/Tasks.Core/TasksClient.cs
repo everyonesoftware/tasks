@@ -178,7 +178,7 @@ public sealed class TasksClient : IDisposable
         await ConnectedOperation(async p =>
         {
             if (!canCreate()) throw new TasksClientException();
-            var created = await Request<TaskItem>(p, HttpMethod.Post, "/api/tasks", draft, cancellationToken).ConfigureAwait(false);
+            var created = await Request<TaskItem>(p, HttpMethod.Post, "/api/tasks", ScheduleForServer(draft), cancellationToken).ConfigureAwait(false);
             if (created is null || string.IsNullOrWhiteSpace(created.Id)) throw new TasksClientException();
             createdId = created.Id;
             acknowledged(created.Id);
@@ -188,7 +188,7 @@ public sealed class TasksClient : IDisposable
     }
     public Task EditTaskAsync(string taskId, TaskDraft draft, DateOnly date, CancellationToken cancellationToken = default) => ConnectedOperation(async p =>
     {
-        var updated = await Request<TaskItem>(p, HttpMethod.Put, "/api/tasks/" + Uri.EscapeDataString(taskId), draft, cancellationToken).ConfigureAwait(false);
+        var updated = await Request<TaskItem>(p, HttpMethod.Put, "/api/tasks/" + Uri.EscapeDataString(taskId), ScheduleForServer(draft), cancellationToken).ConfigureAwait(false);
         if (updated is null) throw new TasksClientException();
         State = await ReadState(p, date, cancellationToken).ConfigureAwait(false);
     }, cancellationToken);
@@ -200,11 +200,21 @@ public sealed class TasksClient : IDisposable
         if (!canEdit() || State?.Date != date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture))
             throw new TasksClientException();
         var current = State.Tasks.FirstOrDefault(t => t.Id == taskId) ?? throw new TasksClientException();
-        var payload = draft with { Notes = current.Notes, Category = current.Category, Priority = current.Priority };
+        var payload = ScheduleForServer(draft) with { Notes = current.Notes, Category = current.Category, Priority = current.Priority };
         var updated = await Request<TaskItem>(p, HttpMethod.Put, "/api/tasks/" + Uri.EscapeDataString(taskId), payload, cancellationToken).ConfigureAwait(false);
         if (updated is null) throw new TasksClientException();
         State = await ReadState(p, date, cancellationToken).ConfigureAwait(false);
     }, cancellationToken);
+    private TaskDraft ScheduleForServer(TaskDraft draft)
+    {
+        if (draft.Repeat != "weekly") return draft with { Weekdays = null };
+        if (draft.Weekdays is null || State?.SupportsWeekdays == true) return draft;
+        // A refresh may retire support while a write is waiting for the gate. An
+        // old server can only represent the weekday of the start date.
+        if (TaskEditDraft.MatchesStartWeekday(draft.Weekdays, draft.StartDate))
+            return draft with { Weekdays = null };
+        throw new TasksClientException();
+    }
     public Task ArchiveTaskAsync(string taskId, DateOnly date, CancellationToken cancellationToken = default) => ConnectedOperation(async p =>
     {
         using var request = new HttpRequestMessage(HttpMethod.Delete, p.Endpoint + "/api/tasks/" + Uri.EscapeDataString(taskId));

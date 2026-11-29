@@ -62,6 +62,17 @@ func (s *Store) AdoptLegacy(username string) (int64, error) {
 	})
 	return total, err
 }
+
+// A zero mask represents omitted weekdays (the legacy startDate weekday).
+func weekdayMask(task map[string]any) int {
+	days, _ := task["weekdays"].([]int)
+	mask := 0
+	for _, day := range days {
+		mask |= 1 << (day - 1)
+	}
+	return mask
+}
+
 func (s *Store) Create(data map[string]any) (map[string]any, error) {
 	if err := s.requireOwner(); err != nil {
 		return nil, err
@@ -72,25 +83,34 @@ func (s *Store) Create(data map[string]any) (map[string]any, error) {
 	}
 	task["id"] = uuid()
 	task["createdAt"] = utcNow()
-	_, err = s.db.Exec("INSERT INTO tasks(title,notes,category,repeat,interval,startDate,priority,id,createdAt,ownerId) VALUES(?,?,?,?,?,?,?,?,?,?)", task["title"], task["notes"], task["category"], task["repeat"], task["interval"], task["startDate"], task["priority"], task["id"], task["createdAt"], s.owner)
+	_, err = s.db.Exec("INSERT INTO tasks(title,notes,category,repeat,interval,startDate,priority,id,createdAt,ownerId,weekdayMask) VALUES(?,?,?,?,?,?,?,?,?,?,?)", task["title"], task["notes"], task["category"], task["repeat"], task["interval"], task["startDate"], task["priority"], task["id"], task["createdAt"], s.owner, weekdayMask(task))
 	if err != nil {
 		return nil, err
 	}
 	return task, nil
 }
 
-const taskColumns = "id,title,notes,category,repeat,interval,startDate,priority,createdAt,archived"
+const taskColumns = "id,title,notes,category,repeat,interval,startDate,priority,createdAt,archived,weekdayMask"
 
 type scanner interface{ Scan(...any) error }
 
 func scanTask(row scanner, archived bool) (map[string]any, error) {
 	var id, title, notes, category, repeat, start, created string
-	var interval, priority, archive int
-	err := row.Scan(&id, &title, &notes, &category, &repeat, &interval, &start, &priority, &created, &archive)
+	var interval, priority, archive, mask int
+	err := row.Scan(&id, &title, &notes, &category, &repeat, &interval, &start, &priority, &created, &archive, &mask)
 	if err != nil {
 		return nil, err
 	}
 	t := map[string]any{"id": id, "title": title, "notes": notes, "category": category, "repeat": repeat, "interval": interval, "startDate": start, "priority": priority, "createdAt": created}
+	if mask != 0 {
+		var days []int
+		for day := 1; day <= 7; day++ {
+			if mask&(1<<(day-1)) != 0 {
+				days = append(days, day)
+			}
+		}
+		t["weekdays"] = days
+	}
 	if archived {
 		t["archived"] = archive
 	}
@@ -106,7 +126,11 @@ func (s *Store) Update(id string, data map[string]any) (map[string]any, error) {
 	}
 	var task map[string]any
 	err = s.write(func(c *sql.Conn) error {
-		r, err := c.ExecContext(context.Background(), "UPDATE tasks SET title=?,notes=?,category=?,repeat=?,interval=?,startDate=?,priority=? WHERE id=? AND ownerId=? AND archived=0", fields["title"], fields["notes"], fields["category"], fields["repeat"], fields["interval"], fields["startDate"], fields["priority"], id, s.owner)
+		mask := weekdayMask(fields)
+		preserve := fields["repeat"] == "weekly" && mask == 0
+		r, err := c.ExecContext(context.Background(), `UPDATE tasks SET title=?,notes=?,category=?,repeat=?,interval=?,startDate=?,priority=?,
+			weekdayMask=CASE WHEN ? AND repeat='weekly' THEN weekdayMask ELSE ? END
+			WHERE id=? AND ownerId=? AND archived=0`, fields["title"], fields["notes"], fields["category"], fields["repeat"], fields["interval"], fields["startDate"], fields["priority"], preserve, mask, id, s.owner)
 		if err != nil {
 			return err
 		}

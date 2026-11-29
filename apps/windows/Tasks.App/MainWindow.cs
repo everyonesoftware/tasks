@@ -481,9 +481,10 @@ internal sealed class MainWindow : Window
             Find<TextBlock>("PageSubtitle").Text = "A task name and a schedule. Previous completions stay on your server.";
             if (taskEditor is null)
             {
-                taskEditor = new TaskEditor(draft, operations, SaveWorkspaceAsync, CancelWorkspaceEdit, isNew: workspace.TaskId is null);
+                taskEditor = new TaskEditor(draft, operations, SaveWorkspaceAsync, CancelWorkspaceEdit, Today, isNew: workspace.TaskId is null);
                 Find<StackPanel>("TaskEditorPanel").Children.Add(taskEditor.Panel);
             }
+            taskEditor.UpdateWeekdaySupport(state.SupportsWeekdays);
         }
         foreach (var (name, route, label) in new[] { ("TodayNav", "today", "Today"), ("UpcomingNav", "upcoming", "Upcoming"), ("RoutinesNav", "routines", "Routines"), ("SettingsNav", "settings", "Settings") })
         {

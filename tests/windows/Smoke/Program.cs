@@ -106,12 +106,43 @@ try
         Check(wire.Posts == 1 && creating.State!.Tasks.Count == 2, "retry does not duplicate real server task");
         foreach (var task in creating.State!.Tasks.ToArray()) await creating.ArchiveTaskAsync(task.Id, date);
     }
+    var firstWeekly = new DateOnly(2026, 11, 20);
+    await client.RefreshAsync(firstWeekly);
+    Check(client.State!.SupportsWeekdays, "real server advertises weekday editing");
+    var weekly = new TaskWorkspace();
+    weekly.Update(client.Session, firstWeekly, client.State);
+    weekly.BeginAdd("routines", new DateOnly(2026, 11, 18));
+    var weeklyDraft = weekly.Draft!;
+    weeklyDraft.Title = "Explicit weekly fixture";
+    weeklyDraft.Repeat = "weekly";
+    weeklyDraft.Interval = 2;
+    weeklyDraft.SetWeekday(3, false);
+    weeklyDraft.SetWeekday(5, true);
+    weeklyDraft.SetWeekday(1, true);
+    Check(await weekly.SaveAsync(client, weeklyDraft.ToPayload(), firstWeekly, () => firstWeekly), "real weekday create confirms dedicated details");
+    var weeklyId = weekly.TaskId!;
+    using (var reader = new TasksClient(vault))
+    {
+        Check(await reader.RestoreAsync(firstWeekly), "independent weekly restore");
+        Check(reader.State!.Tasks.Single().Weekdays?.SequenceEqual(new[] { 1, 5 }) == true, "ordered weekly create readback");
+        Check(reader.State.Today.Single().TaskId == weeklyId, "Friday in the anchor week is due");
+        await reader.RefreshAsync(firstWeekly.AddDays(3));
+        Check(reader.State!.Today.Single() is { DueDate: "2026-11-20", Overdue: true } &&
+            reader.State.Upcoming.Single().DueDate == "2026-11-30", "inactive week keeps the unfinished Friday overdue and skips upcoming to the next active Monday");
+    }
+    Check(weekly.BeginEdit(client.State), "real weekly reopen");
+    weekly.Draft!.SetWeekday(5, false);
+    weekly.Draft.SetWeekday(7, true);
+    Check(await weekly.SaveAsync(client, weekly.Draft.ToPayload(), firstWeekly, () => firstWeekly), "real weekday edit confirms dedicated details");
+    Check(client.State!.Tasks.Single().Weekdays?.SequenceEqual(new[] { 1, 7 }) == true && client.State.Today.Count == 0 &&
+        client.State.Upcoming.Single().DueDate == "2026-11-22", "weekly edit replaces due weekdays");
+    await client.ArchiveTaskAsync(weeklyId, firstWeekly);
     await client.SignOutAsync(); Check(client.State is null && client.Session is null && vault.Saved is null, "logout local clearing");
     using var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
     using var request = new HttpRequestMessage(HttpMethod.Get, endpoint + "/api/state?date=2026-11-15");
     request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
     using var response = await http.SendAsync(request); Check(response.StatusCode == HttpStatusCode.Unauthorized, "logout real remote revocation readback");
-    Console.WriteLine("PASS: real API login/create/exact-POST-identity/refresh/complete/undo/restore/isolation/edit-all-fields/dedicated-workspace-cancel-save/hidden-field-preservation/archive/history/acknowledged-create-failed-readback/concurrent-create/reconnect-no-duplicate/logout/revocation; disposable DB only. Native WinUI rendering is not exercised.");
+    Console.WriteLine("PASS: real API login/create/exact-POST-identity/refresh/complete/undo/restore/isolation/edit-all-fields/dedicated-workspace-cancel-save/hidden-field-preservation/archive/history/acknowledged-create-failed-readback/concurrent-create/reconnect-no-duplicate/weekly-create-edit-readback/logout/revocation; disposable DB only. Native WinUI rendering is not exercised.");
 }
 finally
 {

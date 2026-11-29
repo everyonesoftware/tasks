@@ -46,7 +46,7 @@ func (s *Store) completion(data map[string]any, undo bool) (map[string]any, erro
 		if err != nil {
 			return err
 		}
-		latest, _ := around(start, task["repeat"].(string), task["interval"].(int), due)
+		latest, _ := taskAround(task, start, due)
 		if due.After(on) || !latest.Equal(due) {
 			return apiError("Occurrence must be scheduled and not in the future")
 		}

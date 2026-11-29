@@ -1,10 +1,13 @@
+using System.Text.Json.Serialization;
+
 namespace Tasks.Core;
 public sealed record SessionProfile(string Endpoint, string Username, string Token, DateTimeOffset ExpiresAt);
-public sealed record TaskItem(string Id, string Title, string Notes, string Category, string Repeat, int Interval, string StartDate, int Priority, string CreatedAt);
+public sealed record TaskItem(string Id, string Title, string Notes, string Category, string Repeat, int Interval, string StartDate, int Priority, string CreatedAt, IReadOnlyList<int>? Weekdays = null);
 public sealed record Occurrence(string OccurrenceId, string TaskId, string Title, string Notes, string Category, string Repeat, int Interval, int Priority, string DueDate, bool Completed, bool Overdue, string? CompletedAt);
 public sealed record DailyProgress(int Completed, int Total);
-public sealed record DayState(string Date, IReadOnlyList<TaskItem> Tasks, IReadOnlyList<Occurrence> Today, IReadOnlyList<Occurrence> Upcoming, DailyProgress Progress);
-public sealed record TaskDraft(string Title, string Notes, string Category, string Repeat, int Interval, string StartDate, int Priority);
+public sealed record DayState(string Date, IReadOnlyList<TaskItem> Tasks, IReadOnlyList<Occurrence> Today, IReadOnlyList<Occurrence> Upcoming, DailyProgress Progress, bool SupportsWeekdays = false);
+public sealed record TaskDraft(string Title, string Notes, string Category, string Repeat, int Interval, string StartDate, int Priority,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<int>? Weekdays = null);
 public interface ISessionVault
 {
     Task<SessionProfile?> LoadAsync(CancellationToken cancellationToken = default);

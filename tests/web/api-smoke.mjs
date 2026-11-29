@@ -51,10 +51,18 @@ try {
   await new Promise((resolve,reject)=>{socket.addEventListener('open',resolve,{once:true});socket.addEventListener('error',reject,{once:true});});
   let sequence=0;
   const pending=new Map(), runtimeErrors=[];
-  let pausedHealth;
+  let pausedHealth, omitWeekdayCapability=false, weeklyWrites;
   socket.addEventListener('message',event=>{
     const reply=JSON.parse(event.data);
-    if(reply.method==='Fetch.requestPaused') pausedHealth=reply.params.requestId;
+    if(reply.method==='Fetch.requestPaused') {
+      const {requestId,request}=reply.params;
+      if (request.url.endsWith('/health')) pausedHealth=requestId;
+      else handleWeekdayCapability(reply.params).catch(error=>runtimeErrors.push(error.message));
+    }
+    if(reply.method==='Network.requestWillBeSent' && weeklyWrites) {
+      const {url,method,postData}=reply.params.request;
+      if (/\/api\/tasks(?:\/[^/]+)?$/.test(url) && ['POST','PUT'].includes(method) && postData) weeklyWrites.push(JSON.parse(postData));
+    }
     if(reply.method==='Runtime.exceptionThrown') runtimeErrors.push(reply.params.exceptionDetails.text);
     const entry=pending.get(reply.id);
     if(!entry)return;
@@ -72,6 +80,14 @@ try {
     const result=await cdp('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});
     assert.ok(!result.exceptionDetails,JSON.stringify(result.exceptionDetails));
     return result.result?.value;
+  }
+  async function handleWeekdayCapability({requestId,responseStatusCode}) {
+    if (omitWeekdayCapability && responseStatusCode===200) {
+      const {body,base64Encoded}=await cdp('Fetch.getResponseBody',{requestId});
+      const data=JSON.parse(base64Encoded ? Buffer.from(body,'base64').toString() : body);
+      delete data.supportsWeekdays;
+      await cdp('Fetch.fulfillRequest',{requestId,responseCode:200,responseHeaders:[{name:'Content-Type',value:'application/json'}],body:Buffer.from(JSON.stringify(data)).toString('base64')});
+    } else await cdp('Fetch.continueRequest',{requestId});
   }
   const wait=(expression)=>waitFor(()=>js(expression),expression);
   async function navigate() {
@@ -296,6 +312,140 @@ try {
   await js("document.querySelector('#confirm-archive').click()");await wait("document.querySelector('#notice').textContent.includes('Task archived')");
   assert.ok(!(await api('/api/state',undefined,token)).tasks.some(t=>t.title==='Created in browser'));
   checks.push('per-task archive menu uses existing confirmation and independent deletion readback');
+  const dayNames=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
+  const weekdaySelector='#weekdays input[type=checkbox]';
+  const selectedDays=()=>js(`Array.from(document.querySelectorAll('${weekdaySelector}:checked'), box=>box.getAttribute('aria-label'))`);
+  const setField=(id,value)=>js(`{
+    const field=document.getElementById(${JSON.stringify(id)});
+    field.value=${JSON.stringify(value)};
+    field.dispatchEvent(new Event('input',{bubbles:true}));
+    field.dispatchEvent(new Event('change',{bubbles:true}));
+  }`);
+  const dayBox=name=>`${weekdaySelector}[aria-label=${name}]`;
+  async function pointer(selector) {
+    const point=await js(`(()=>{const el=document.querySelector(${JSON.stringify(selector)});el.scrollIntoView({block:'center'});const r=el.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`);
+    await cdp('Input.dispatchMouseEvent',{type:'mousePressed',...point,button:'left',clickCount:1});
+    await cdp('Input.dispatchMouseEvent',{type:'mouseReleased',...point,button:'left',clickCount:1});
+  }
+  const todayUTC=new Date(`${today}T00:00:00Z`);
+  const daysToThursday=(4-todayUTC.getUTCDay()+7)%7+7;
+  function fixtureDate(days) {
+    const date=new Date(todayUTC);
+    date.setUTCDate(date.getUTCDate()+daysToThursday+days);
+    return date.toISOString().slice(0,10);
+  }
+  const previewDates=()=>js("Array.from(document.querySelectorAll('#weekly-preview time'),date=>date.dateTime)");
+  const weeklyTitle='Week strip browser acceptance';
+  await cdp('Emulation.setDeviceMetricsOverride',{width:320,height:740,deviceScaleFactor:1,mobile:true});
+  await js("document.querySelector('#add-task').click()");
+  assert.equal(await js("!!document.querySelector('#weekdays:not([hidden])')"),false,'nonweekly create has no visible Week strip');
+  await setField('title',weeklyTitle);
+  await setField('notes','Week strip notes');
+  await setField('category','Week strip category');
+  await setField('priority','2');
+  await setField('startDate',fixtureDate(0));
+  await setField('repeat','weekly');
+  assert.equal(await js("document.querySelector('#weekdays:not([hidden]) legend')?.textContent"),'Repeat on','Weekly shows the inline Week strip');
+  assert.equal(await js("document.querySelector('label[for=interval]').textContent"),'Interval (weeks)');
+  assert.deepEqual(await js(`Array.from(document.querySelectorAll('${weekdaySelector}'), box=>box.getAttribute('aria-label'))`),dayNames);
+  assert.deepEqual(await selectedDays(),['Thursday']);
+  await setField('startDate',fixtureDate(1));
+  assert.deepEqual(await selectedDays(),['Friday'],'automatic default follows the start date');
+  await js(`document.querySelector('${dayBox('Friday')}').focus()`);
+  await cdp('Input.dispatchKeyEvent',{type:'keyDown',key:' ',code:'Space',windowsVirtualKeyCode:32,text:' '});
+  await cdp('Input.dispatchKeyEvent',{type:'keyUp',key:' ',code:'Space',windowsVirtualKeyCode:32});
+  assert.deepEqual(await selectedDays(),[],'Space toggles the focused weekday independently');
+  await js("document.querySelector('#task-form').requestSubmit()");
+  assert.equal(await js("document.querySelector('#weekday-error:not([hidden])')?.textContent"),'Select at least one weekday.');
+  assert.equal(await js("document.activeElement.getAttribute('aria-label')"),'Monday');
+  assert.ok(!(await api('/api/state',undefined,token)).tasks.some(task=>task.title===weeklyTitle));
+  for (const day of ['Friday','Wednesday','Monday']) await pointer(`${dayBox(day)} + .weekday-abbr`);
+  await setField('startDate',fixtureDate(0));
+  await setField('interval','2');
+  assert.deepEqual(await selectedDays(),['Monday','Wednesday','Friday'],'explicit days survive date/interval changes');
+  assert.equal(await js("document.querySelector('#weekly-rule').textContent"),'Every 2 weeks on Mon, Wed, Fri');
+  assert.match(await js("document.querySelector('#weekly-preview').textContent"),/First 3:/);
+  assert.deepEqual(await previewDates(),[1,11,13].map(fixtureDate));
+  await setField('repeat','daily');
+  assert.ok(await js("document.querySelector('#weekdays').hidden && document.querySelector('#weekly-preview').hidden"));
+  await setField('repeat','weekly');
+  assert.deepEqual(await selectedDays(),['Monday','Wednesday','Friday'],'mode switches do not discard the weekly draft');
+  assert.ok(await js(`(()=>{
+    const days=[...document.querySelectorAll('${weekdaySelector}')];
+    const dialog=document.querySelector('#task-dialog');
+    const bounds=dialog.getBoundingClientRect();
+    const segments=days.map(box=>box.parentElement.getBoundingClientRect());
+    return segments.every((rect,i)=>rect.top===segments[0].top && rect.left>=bounds.left && rect.right<=bounds.right &&
+      rect.height>=44 && (!i || rect.left>=segments[i-1].right-1) &&
+      days[i].parentElement.querySelector('.weekday-check').getBoundingClientRect().top >=
+        days[i].parentElement.querySelector('.weekday-abbr').getBoundingClientRect().bottom) &&
+      dialog.scrollWidth===dialog.clientWidth;
+  })()`),'320px width fits one row of seven hit targets with checks below the abbreviations');
+  await js("document.querySelector('#weekdays').scrollIntoView({block:'center'})");
+  const weeklyScreenshot=join(root,'web-week-strip-320.png');
+  await writeFile(weeklyScreenshot,Buffer.from((await cdp('Page.captureScreenshot',{format:'png'})).data,'base64'));
+
+  // Simulate a server rollback after the editor opened, but preserve real reads/writes otherwise.
+  weeklyWrites=[];
+  omitWeekdayCapability=true;
+  await cdp('Fetch.enable',{patterns:[{urlPattern:'*/api/state*',requestStage:'Response'}]});
+  await js("document.querySelector('#task-form').requestSubmit()");
+  await wait("document.querySelector('#form-error:not([hidden])')?.textContent.includes('does not support weekday schedules')");
+  assert.deepEqual(weeklyWrites,[],'an unsupported server receives no silent lossy write');
+  assert.deepEqual(await selectedDays(),['Monday','Wednesday','Friday']);
+  omitWeekdayCapability=false;
+  await cdp('Fetch.disable');
+  await js("document.querySelector('#task-form').requestSubmit()");
+  await wait("!document.querySelector('#task-dialog').open && document.querySelector('#notice').textContent==='Task added.'");
+  assert.deepEqual(weeklyWrites.map(body=>body.weekdays),[[1,3,5]],'weekly request uses sorted ISO weekdays');
+  async function readTask(title) {
+    return (await api('/api/state',undefined,token)).tasks.find(task=>task.title===title);
+  }
+  const savedWeekly=await readTask(weeklyTitle);
+  assert.deepEqual(savedWeekly.weekdays,[1,3,5]);
+  assert.deepEqual([savedWeekly.notes,savedWeekly.category,savedWeekly.priority],['Week strip notes','Week strip category',2]);
+  const startState=await api(`/api/state?date=${fixtureDate(0)}`,undefined,token);
+  assert.equal(startState.supportsWeekdays,true);
+  assert.equal(startState.upcoming.find(row=>row.taskId===savedWeekly.id)?.dueDate,fixtureDate(1));
+
+  async function openRoutine(id) {
+    await js(`document.querySelector('[data-view=routines]').click();
+      { const edit=document.querySelector('[data-edit="${id}"]');edit.closest('.task-menu').querySelector('[data-menu-trigger]').click();edit.click(); }`);
+  }
+  await openRoutine(savedWeekly.id);
+  assert.deepEqual(await selectedDays(),['Monday','Wednesday','Friday']);
+  assert.match(await js("document.querySelector('#weekly-preview').textContent"),/Next 3:/);
+  assert.deepEqual(await previewDates(),[1,11,13].map(fixtureDate));
+  await pointer(`${dayBox('Wednesday')} + .weekday-abbr`);
+  await pointer(`${dayBox('Sunday')} + .weekday-abbr`);
+  await js("document.querySelector('#task-form').requestSubmit()");
+  await wait("!document.querySelector('#task-dialog').open && document.querySelector('#notice').textContent==='Task updated.'");
+  assert.deepEqual((await readTask(weeklyTitle)).weekdays,[1,5,7]);
+  await openRoutine(savedWeekly.id);
+  assert.deepEqual(await selectedDays(),['Monday','Friday','Sunday']);
+  await setField('repeat','daily');
+  omitWeekdayCapability=true;
+  await cdp('Fetch.enable',{patterns:[{urlPattern:'*/api/state*',requestStage:'Response'}]});
+  await js("document.querySelector('#task-form').requestSubmit()");
+  await wait("!document.querySelector('#task-dialog').open && document.querySelector('#notice').textContent==='Task updated.'");
+  assert.equal(Object.hasOwn(weeklyWrites.at(-1),'weekdays'),false,'nonweekly request omits weekdays, even on the old server path');
+  assert.equal((await readTask(weeklyTitle)).weekdays,undefined);
+  omitWeekdayCapability=false;
+  await cdp('Fetch.disable');
+  weeklyWrites=null;
+
+  const legacy=await api('/api/tasks',{title:'Legacy weekly fixture',repeat:'weekly',interval:1,startDate:today},token);
+  await api('/api/occurrences/complete',{taskId:legacy.id,dueDate:today,date:today},token);
+  await js("window.dispatchEvent(new Event('focus'))");
+  await wait(`!!document.querySelector('[data-edit="${legacy.id}"]')`);
+  await openRoutine(legacy.id);
+  const legacyDay=(todayUTC.getUTCDay()+6)%7;
+  assert.deepEqual(await selectedDays(),[dayNames[legacyDay]],'legacy weekly task opens with its original start weekday');
+  await pointer(`${dayBox(dayNames[(legacyDay+2)%7])} + .weekday-abbr`);
+  await js("document.querySelector('#task-form').requestSubmit()");
+  await wait("!document.querySelector('#task-dialog').open && document.querySelector('#notice').textContent==='Task updated.'");
+  assert.ok((await api('/api/export',undefined,token)).completions.some(row=>row.taskId===legacy.id && row.dueDate===today),'editing a legacy schedule retains existing completion');
+  checks.push('320px inline weekly editor, default and explicit days, empty validation, capability guard, create/edit/reopen, recurrence readback, legacy history and nonweekly payload');
   await js("document.querySelector('[data-view=today]').click()");
   for(const [width,height] of [[320,740],[390,844],[1440,1000]]) {
     await cdp('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:width<760});
@@ -329,7 +479,7 @@ try {
   assert.equal(await js("document.querySelector('#occurrence-title').textContent+document.querySelector('#occurrence-content').textContent"),'','sign-out clears hidden popup task data');
   checks.push('offline logout survives reload, explicit re-login and server logout revokes cookie');
   assert.deepEqual(runtimeErrors,[],'no uncaught browser exceptions');
-  const result={passed:true,scope:'Actual Go HTTP API and real Chromium; isolated accounts/database only',checks,screenshot,currentPopupScreenshot,settingsScreenshots,unavailableScreenshot};
+  const result={passed:true,scope:'Actual Go HTTP API and real Chromium; isolated accounts/database only',checks,screenshot,currentPopupScreenshot,settingsScreenshots,unavailableScreenshot,weeklyScreenshot};
   await writeFile(join(root,'web-result.json'),JSON.stringify(result,null,2)+'\n');
   console.log(JSON.stringify(result,null,2));
 } finally {

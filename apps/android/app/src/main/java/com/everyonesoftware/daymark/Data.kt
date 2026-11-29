@@ -3,9 +3,9 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-data class Task(val id: String, val title: String, val notes: String, val category: String, val repeat: String, val interval: Int, val startDate: String, val priority: Int, val createdAt: String = "") : java.io.Serializable
+data class Task(val id: String, val title: String, val notes: String, val category: String, val repeat: String, val interval: Int, val startDate: String, val priority: Int, val createdAt: String = "", val weekdays: List<Int>? = null) : java.io.Serializable
 data class Occurrence(val occurrenceId: String, val taskId: String, val title: String, val notes: String, val category: String, val repeat: String, val interval: Int, val priority: Int, val dueDate: String, val completed: Boolean, val overdue: Boolean, val completedAt: String? = null)
-data class DayState(val date: String, val tasks: List<Task>, val today: List<Occurrence>, val upcoming: List<Occurrence>, val completed: Int, val total: Int)
+data class DayState(val date: String, val tasks: List<Task>, val today: List<Occurrence>, val upcoming: List<Occurrence>, val completed: Int, val total: Int, val supportsWeekdays: Boolean = false)
 fun DayState.detailsOccurrence(taskId: String, selectedOccurrence: String?, origin: String): Occurrence? {
  val candidates=if(origin=="Upcoming") upcoming+today else today+upcoming
  return candidates.find {it.taskId==taskId && it.occurrenceId==selectedOccurrence}
@@ -22,12 +22,19 @@ class MemoryStore : Store { private val values = mutableMapOf<String,String>(); 
 fun parseState(raw: String): DayState {
  val root = org.json.JSONObject(raw)
  fun tasks() = root.getJSONArray("tasks").let { a -> (0 until a.length()).map { i -> a.getJSONObject(i).let { t ->
-  Task(t.getString("id"), t.getString("title"), t.getString("notes"), t.getString("category"), t.getString("repeat"), t.getInt("interval"), t.getString("startDate"), t.getInt("priority"), t.getString("createdAt"))
+  val repeat=t.getString("repeat")
+  val weekdays=if(!t.has("weekdays")) null else t.getJSONArray("weekdays").let { days ->
+   require(repeat=="weekly" && days.length() in 1..7)
+   (0 until days.length()).map { days.get(it) }.map { day ->
+    require(day is Int && day in 1..7);day
+   }.also { require(it==it.distinct().sorted()) }
+  }
+  Task(t.getString("id"), t.getString("title"), t.getString("notes"), t.getString("category"), repeat, t.getInt("interval"), t.getString("startDate"), t.getInt("priority"), t.getString("createdAt"), weekdays)
  } } }
  fun occurrences(key: String) = root.getJSONArray(key).let { a -> (0 until a.length()).map { i -> a.getJSONObject(i).let { t ->
   Occurrence(t.getString("occurrenceId"), t.getString("taskId"), t.getString("title"), t.getString("notes"), t.getString("category"), t.getString("repeat"), t.getInt("interval"), t.getInt("priority"), t.getString("dueDate"), t.getBoolean("completed"), t.getBoolean("overdue"), if(t.isNull("completedAt")) null else t.getString("completedAt"))
  } } }
- return DayState(root.getString("date"), tasks(), occurrences("today"), occurrences("upcoming"), root.getJSONObject("progress").getInt("completed"), root.getJSONObject("progress").getInt("total"))
+ return DayState(root.getString("date"), tasks(), occurrences("today"), occurrences("upcoming"), root.getJSONObject("progress").getInt("completed"), root.getJSONObject("progress").getInt("total"), supportsWeekdays=root.opt("supportsWeekdays")==true)
 }
 class TasksRepository(val baseUrl: String, private val store: Store, private val token: String = "") {
  private val gate=Mutex()
@@ -38,6 +45,7 @@ class TasksRepository(val baseUrl: String, private val store: Store, private val
  suspend fun write(method: String, path: String, body: org.json.JSONObject?, date: String): Boolean = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { gate.withLock {
   if (!snapshot.online || snapshot.data?.date != date) return@withLock false
   if(method=="POST" && path=="/api/tasks" && savedTaskId!=null) return@withLock false
+  if(body?.has("weekdays")==true && snapshot.data?.supportsWeekdays!=true) return@withLock false
   if(method in listOf("PUT","DELETE") && path.startsWith("/api/tasks/")) {
    val id=java.net.URLDecoder.decode(path.removePrefix("/api/tasks/"),"UTF-8")
    if(snapshot.data?.tasks?.none {it.id==id}!=false) return@withLock false

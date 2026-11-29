@@ -1,7 +1,18 @@
 package com.everyonesoftware.daymark
+import java.time.LocalDate
 import org.junit.Assert.*
 import org.junit.Test
 class TaskDraftTest {
+ @Test fun weeklyPreviewStopsAtLastSupportedDate() {
+  val draft=TaskDraft(title="Boundary",repeat="weekly",startDate="9999-12-29",weekdays=setOf(3,4,5,6,7))
+  val last=LocalDate.parse("9999-12-31")
+  val dates=listOf(LocalDate.parse("9999-12-29"),LocalDate.parse("9999-12-30"),last)
+  assertEquals(dates,draft.weeklyPreview(null))
+  assertEquals(dates.drop(1),draft.weeklyPreview(dates[1]))
+  assertEquals(listOf(last),draft.weeklyPreview(last))
+  assertEquals(emptyList<LocalDate>(),draft.copy(weekdays=setOf(3,4,6,7)).weeklyPreview(last))
+  assertEquals(emptyList<LocalDate>(),draft.weeklyPreview(LocalDate.MAX))
+ }
  @Test fun simplifiedEditPreservesLatestHiddenValuesWithoutChangingScheduleAnchor() {
   val task=Task("a","Original","  Existing notes\n","Work","monthly",3,"2026-01-31",2)
   val draft=TaskDraft(title="Changed",repeat="monthly",interval="3",startDate="2026-01-31")

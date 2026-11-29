@@ -30,7 +30,7 @@ async function browser(fetcher) {
     focus(){}
     closest(){return this;}
   }
-  for(const id of ['view','navigation','add-task','connection','notice','task-form','archive-copy','repeat','content','shell','sidebar','app-top']) nodes.set(id,new Element(id));
+  for(const id of ['view','navigation','add-task','connection','notice','task-form','archive-copy','repeat','startDate','interval','weekdays','weekday-error','weekly-rule','weekly-dates','content','shell','sidebar','app-top']) nodes.set(id,new Element(id));
   globalThis.document={querySelector:s=>nodes.get(s.replace(/^[#.]/,''))||null,querySelectorAll:()=>[],addEventListener:(name,fn)=>events.set(name,fn),activeElement:null,hidden:false,body:new Element('body')};
   globalThis.window={addEventListener:(name,fn)=>windowEvents.set(name,fn),confirm:()=>true};
   globalThis.location={origin:'http://localhost'};

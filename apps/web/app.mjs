@@ -1,4 +1,4 @@
-import {orderWaiting, deferOccurrence, readCachedState, canMutate, isCurrentRefresh, escapeHTML as esc} from './state.mjs';
+import {orderWaiting, deferOccurrence, readCachedState, canMutate, isCurrentRefresh, weekdayOf, nextWeeklyDates, escapeHTML as esc} from './state.mjs';
 
 import {occurrenceActions, createCompletedDisclosure} from './interactions.mjs';
 const $ = selector => document.querySelector(selector);
@@ -14,6 +14,10 @@ let browserStorage;
 try { browserStorage = localStorage; } catch { /* Storage is never required. */ }
 const localDate = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; };
 const dateLabel = date => new Date(`${date}T12:00:00`).toLocaleDateString(undefined, {weekday:'long',month:'long',day:'numeric',year:'numeric'});
+const weeklyDateLabel = new Intl.DateTimeFormat(undefined, {timeZone:'UTC',weekday:'short',month:'short',day:'numeric'});
+const weekdayBoxes = [...document.querySelectorAll('#weekdays input[type=checkbox]')];
+let automaticWeekday = true;
+const selectedWeekdays = () => weekdayBoxes.filter(box=>box.checked).map(box=>Number(box.value));
 const schedule = task => task.repeat === 'once' ? 'One time' : `Every ${task.interval > 1 ? `${task.interval} ` : ''}${({daily:'day',weekly:'week',monthly:'month',yearly:'year'})[task.repeat]}${task.interval > 1 ? 's' : ''}`;
 let state = null, connected = false, pending = false, refreshing = false;
 let view = 'today', editingId = null, archiveId = null, returnFocus = null;
@@ -31,7 +35,12 @@ const connection = createConnection({storage:browserStorage,onClear:()=> {
   archiveId = null; if (!keepDraft) returnFocus = null; occurrenceIdOpen = null;
   if (!connection.session) completedDisclosure.reset();
   for (const dialog of document.querySelectorAll('dialog')) if (!(keepDraft && dialog.id === 'task-dialog')) dialog.close();
-  if (!keepDraft) $('#task-form').reset();
+  if (!keepDraft) {
+    $('#task-form').reset();
+    setError('#weekday-error','');
+    $('#weekly-rule').textContent = '';
+    $('#weekly-dates').replaceChildren();
+  }
   $('#archive-copy').textContent = '';
   for (const id of ['#occurrence-title','#occurrence-content','#occurrence-error']) if ($(id)) $(id).textContent = '';
   if (!$('#setup-form') && !$('#auth-form')) $('#view').replaceChildren();
@@ -200,14 +209,60 @@ function openTask(id, trigger) {
   if (!task) return;
   $('#task-form').reset();
   for (const key of ['title','notes','category','repeat','interval','startDate','priority']) $('#task-form').elements[key].value = task[key];
+  // A saved weekly schedule stays anchored to its original selection, even if its start changes.
+  automaticWeekday = task.repeat !== 'weekly';
+  const savedDays = task.weekdays ?? [weekdayOf(task.startDate)];
+  for (const box of weekdayBoxes) box.checked = !automaticWeekday && savedDays.includes(Number(box.value));
   $('#task-dialog-title').textContent = id ? 'Edit task' : 'Add task';
   $('#save-task').textContent = id ? 'Save changes' : 'Add task';
-  setError('#form-error',''); updateInterval(); openDialog('#task-dialog',trigger); $('#title').focus();
+  setError('#form-error',''); setWeekdayError(false);
+  updateScheduleDraft(); openDialog('#task-dialog',trigger); $('#title').focus();
 }
-function updateInterval() {
+function setWeekdayError(invalid) {
+  setError('#weekday-error',invalid ? 'Select at least one weekday.' : '');
+  for (const box of weekdayBoxes) {
+    if (invalid) {
+      box.setAttribute('aria-invalid','true');
+      box.setAttribute('aria-describedby','weekday-error');
+    } else {
+      box.removeAttribute('aria-invalid');
+      box.removeAttribute('aria-describedby');
+    }
+  }
+}
+function updateScheduleDraft() {
   const repeat = $('#repeat').value;
-  $('#interval').disabled = repeat === 'once';
-  $('#interval-unit').textContent = ({once:'interval',daily:'days',weekly:'weeks',monthly:'months',yearly:'years'})[repeat];
+  const intervalField = $('#interval');
+  intervalField.disabled = repeat === 'once';
+  $('#interval-label').textContent = ({once:'Every interval',daily:'Every days',weekly:'Interval (weeks)',monthly:'Every months',yearly:'Every years'})[repeat];
+  const weekly = repeat === 'weekly';
+  $('#weekdays').hidden = $('#weekly-preview').hidden = !weekly;
+  $('#start-date-label').textContent = weekly ? 'Start date' : 'First due date';
+  if (!weekly) { setWeekdayError(false); return; }
+  const start = $('#startDate').value;
+  if (automaticWeekday) {
+    const startDay = weekdayOf(start);
+    for (const box of weekdayBoxes) box.checked = Number(box.value) === startDay;
+  }
+  const weekdays = selectedWeekdays();
+  if (weekdays.length) setWeekdayError(false);
+  const interval = Number(intervalField.value);
+  const names = weekdayBoxes.filter(box=>box.checked).map(box=>box.nextElementSibling.textContent);
+  $('#weekly-rule').textContent = !weekdays.length ? 'No weekdays selected' : !intervalField.validity.valid ?
+    'Enter an interval from 1 to 365' : `${interval === 1 ? 'Every week' : `Every ${interval} weeks`} on ${names.join(', ')}`;
+  const dates = nextWeeklyDates(start, editingId ? localDate() : start, interval, weekdays);
+  const dateList = $('#weekly-dates');
+  dateList.replaceChildren();
+  if (dates.length) {
+    dateList.append(`${editingId ? 'Next' : 'First'} ${dates.length}: `);
+    dates.forEach((date,index)=> {
+      const time = document.createElement('time');
+      time.dateTime = date;
+      time.textContent = weeklyDateLabel.format(new Date(`${date}T00:00:00Z`));
+      if (index) dateList.append(' · ');
+      dateList.append(time);
+    });
+  }
 }
 async function mutate(path, method, body, afterSuccess, errorTarget) {
   if (!connected || pending) return;
@@ -215,12 +270,24 @@ async function mutate(path, method, body, afterSuccess, errorTarget) {
   mutationVersion += 1;
   pending = true; notify(''); render();
   try {
+    if (body?.weekdays) {
+      // An older server may accept the write but silently discard weekdays. Check just before writing.
+      acceptState(await request(`/api/state?date=${localDate()}`));
+      if (state?.supportsWeekdays !== true) throw new Error('This server does not support weekday schedules. Update your Tasks server before saving a weekly schedule.');
+    }
     const result = await request(path, {method, ...(body ? {body:JSON.stringify(body)} : {})});
     if (result?.today) acceptState(result);
     else {
       // The write succeeded, but only a successful read can verify the active lists.
       try { acceptState(await request(`/api/state?date=${localDate()}`)); }
       catch { connected = false; throw new Error('Change saved, but refreshing failed. Reconnect to verify your tasks before making more changes.'); }
+    }
+    if (body?.weekdays) {
+      const saved = state?.tasks.find(task=>task.id === result?.id);
+      if (!saved || saved.repeat !== body.repeat || saved.startDate !== body.startDate || saved.interval !== body.interval ||
+          saved.weekdays?.join(',') !== body.weekdays.join(',')) {
+        throw new Error('The server did not confirm this weekly schedule. Check the saved task before retrying.');
+      }
     }
     afterSuccess();
   } catch (error) {
@@ -333,15 +400,22 @@ document.addEventListener('submit', async event => {
 });
 $('#task-form').addEventListener('submit', event => {
   event.preventDefault();
-  if (!connected || pending) return;
+  if (!$('#task-dialog').open || !connected || pending) return;
   const fields = $('#task-form').elements;
   const body = Object.fromEntries(['title','notes','category','repeat','startDate'].map(key=>[key,fields[key].value]));
   body.title = body.title.trim(); body.category = body.category.trim() || 'Personal';
   body.interval = body.repeat === 'once' ? 1 : Number(fields.interval.value); body.priority = Number(fields.priority.value);
   if (!body.title) { setError('#form-error','Enter a task title.'); $('#title').focus(); return; }
+  if (body.repeat === 'weekly') {
+    body.weekdays = selectedWeekdays();
+    if (!body.weekdays.length) { setWeekdayError(true); weekdayBoxes[0].focus(); return; }
+  }
+  setError('#form-error','');
   mutate(editingId ? `/api/tasks/${encodeURIComponent(editingId)}` : '/api/tasks', editingId ? 'PUT' : 'POST', body, ()=> { $('#task-dialog').close(); notify(editingId ? 'Task updated.' : 'Task added.'); }, '#form-error');
 });
-$('#repeat').addEventListener('change', updateInterval);
+$('#repeat').addEventListener('change', updateScheduleDraft);
+for (const id of ['#startDate','#interval']) $(id).addEventListener('input', updateScheduleDraft);
+$('#weekdays').addEventListener('change', ()=> { automaticWeekday = false; updateScheduleDraft(); });
 for (const dialog of document.querySelectorAll('dialog')) {
   dialog.addEventListener('cancel', event => { if (pending) event.preventDefault(); });
   dialog.addEventListener('close', ()=> {

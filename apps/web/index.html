@@ -24,8 +24,22 @@
 <h2 id="task-dialog-title">Add task</h2>
 <p id="form-error" class="error" role="alert" hidden></p>
 <label for="title">Task title</label><input id="title" name="title" required maxlength="200" autocomplete="off">
-<div class="form-grid"><div><label for="repeat">Repeat</label><select id="repeat" name="repeat"><option value="once">Does not repeat</option><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option><option value="yearly">Yearly</option></select></div><div><label for="interval">Every <span id="interval-unit">interval</span></label><input id="interval" name="interval" type="number" min="1" max="365" step="1" required value="1"><span class="field-hint" id="interval-hint">Used for repeating tasks.</span></div></div>
-<label for="startDate">First due date</label><input id="startDate" name="startDate" type="date" required>
+<div class="form-grid"><div><label for="repeat">Repeat</label><select id="repeat" name="repeat"><option value="once">Does not repeat</option><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option><option value="yearly">Yearly</option></select></div><div><label for="interval" id="interval-label">Every interval</label><input id="interval" name="interval" type="number" min="1" max="365" step="1" required value="1"><span class="field-hint" id="interval-hint">Used for repeating tasks.</span></div></div>
+<fieldset id="weekdays" hidden>
+<legend>Repeat on</legend>
+<div class="week-strip">
+<label><input type="checkbox" value="1" aria-label="Monday"><span class="weekday-abbr" aria-hidden="true">Mon</span><span class="weekday-check" aria-hidden="true">✓</span></label>
+<label><input type="checkbox" value="2" aria-label="Tuesday"><span class="weekday-abbr" aria-hidden="true">Tue</span><span class="weekday-check" aria-hidden="true">✓</span></label>
+<label><input type="checkbox" value="3" aria-label="Wednesday"><span class="weekday-abbr" aria-hidden="true">Wed</span><span class="weekday-check" aria-hidden="true">✓</span></label>
+<label><input type="checkbox" value="4" aria-label="Thursday"><span class="weekday-abbr" aria-hidden="true">Thu</span><span class="weekday-check" aria-hidden="true">✓</span></label>
+<label><input type="checkbox" value="5" aria-label="Friday"><span class="weekday-abbr" aria-hidden="true">Fri</span><span class="weekday-check" aria-hidden="true">✓</span></label>
+<label><input type="checkbox" value="6" aria-label="Saturday"><span class="weekday-abbr" aria-hidden="true">Sat</span><span class="weekday-check" aria-hidden="true">✓</span></label>
+<label><input type="checkbox" value="7" aria-label="Sunday"><span class="weekday-abbr" aria-hidden="true">Sun</span><span class="weekday-check" aria-hidden="true">✓</span></label>
+</div>
+<p class="error" id="weekday-error" role="alert" hidden></p>
+</fieldset>
+<label for="startDate" id="start-date-label">First due date</label><input id="startDate" name="startDate" type="date" required>
+<div id="weekly-preview" aria-live="polite" hidden><p id="weekly-rule"></p><p id="weekly-dates" class="field-hint"></p></div>
 <div class="form-grid"><div><label for="category">Category</label><input id="category" name="category" maxlength="60" value="Personal"></div><div><label for="priority">Priority</label><select id="priority" name="priority"><option value="0">Normal</option><option value="1">Medium</option><option value="2">High</option></select></div></div>
 <label for="notes">Notes <span class="muted">(optional)</span></label><textarea id="notes" name="notes" maxlength="2000" rows="4"></textarea>
 <footer><button type="button" data-close="task-dialog">Cancel</button><button type="submit" class="primary" id="save-task">Add task</button></footer>

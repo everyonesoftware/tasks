@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -43,7 +44,7 @@ func taskFields(data map[string]any) (map[string]any, error) {
 	if data == nil {
 		return nil, apiError("Expected a JSON object")
 	}
-	allowed := map[string]bool{"title": true, "notes": true, "category": true, "repeat": true, "interval": true, "startDate": true, "priority": true}
+	allowed := map[string]bool{"title": true, "notes": true, "category": true, "repeat": true, "interval": true, "startDate": true, "priority": true, "weekdays": true}
 	for k := range data {
 		if !allowed[k] {
 			return nil, apiError("Unknown task field")
@@ -87,6 +88,16 @@ func taskFields(data map[string]any) (map[string]any, error) {
 		return nil, apiError("Invalid repeat")
 	}
 	result["repeat"] = repeat
+	if value, present := data["weekdays"]; present {
+		if repeat != "weekly" {
+			return nil, apiError("weekdays is only allowed for weekly tasks")
+		}
+		days, err := taskWeekdays(value)
+		if err != nil {
+			return nil, err
+		}
+		result["weekdays"] = days
+	}
 	for _, f := range []struct {
 		name                string
 		fallback, low, high int
@@ -112,4 +123,36 @@ func taskFields(data map[string]any) (map[string]any, error) {
 	}
 	result["startDate"] = date.Format("2006-01-02")
 	return result, nil
+}
+
+func taskWeekdays(value any) ([]int, error) {
+	invalid := apiError("weekdays must be a nonempty array of distinct integers from 1 to 7")
+	var days []int
+	switch entries := value.(type) {
+	case []any: // JSON decoder uses json.Number to retain exact integer syntax.
+		if len(entries) == 0 || len(entries) > 7 {
+			return nil, invalid
+		}
+		for _, entry := range entries {
+			number, ok := entry.(json.Number)
+			if !ok || len(number) != 1 || number[0] < '1' || number[0] > '7' {
+				return nil, invalid
+			}
+			days = append(days, int(number[0]-'0'))
+		}
+	case []int:
+		if len(entries) == 0 || len(entries) > 7 {
+			return nil, invalid
+		}
+		days = slices.Clone(entries)
+	default:
+		return nil, invalid
+	}
+	slices.Sort(days)
+	for i, day := range days {
+		if day < 1 || day > 7 || (i > 0 && day == days[i-1]) {
+			return nil, invalid
+		}
+	}
+	return days, nil
 }

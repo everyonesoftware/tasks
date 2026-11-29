@@ -17,7 +17,8 @@ Task fields:
 - `category`: string, max 60, default `Personal`
 - `repeat`: `once` | `daily` | `weekly` | `monthly` | `yearly`
 - `interval`: integer 1..365, default 1
-- `startDate`: ISO local date; anchors weekday/day-of-month/annual recurrence
+- `startDate`: ISO local date; anchors recurrence and is the earliest possible due date
+- `weekdays`: optional for `weekly` tasks only. Nonempty array of distinct ISO weekday integers (`1` Monday through `7` Sunday). Input may be unsorted; task responses and exports return selected days in ascending order. Reject `null`, empty arrays, duplicates, out-of-range values, non-integers, and any presence on a nonweekly task. Legacy weekly tasks omit the field and use the weekday of `startDate`.
 - `priority`: integer 0..2 (2=high), default 0
 - `createdAt`: UTC ISO timestamp, assigned by server
 
@@ -28,6 +29,7 @@ State:
 ```
 {
   "date": "2026-11-14",
+  "supportsWeekdays": true,
   "tasks": [Task],
   "today": [Occurrence],
   "upcoming": [Occurrence],
@@ -35,11 +37,14 @@ State:
 }
 ```
 
+`supportsWeekdays` is a top-level State capability, not a task or occurrence field. Clients must see `true` from the connected server before sending explicit weekdays; absence means the server does not advertise support. Occurrences never include `weekdays`; read it from the corresponding task.
+
 ## Scheduling rules
 
 - Start with NO sample tasks in real user data.
 - Due list: at most one latest scheduled occurrence per task on or before requested date. An incomplete prior occurrence carries forward as overdue, not many duplicates for missed daily cycles. Older superseded missed cycles are not resurfaced. Today includes completed occurrences due today, plus overdue occurrences completed on the requested date. A completed previous-date occurrence is not counted tomorrow.
-- Daily = every N calendar days, weekly = every N*7 days, monthly = every N months, yearly = every N years, anchored at `startDate`. Clamp month-end/leap day but retain the original anchor (Jan 31 -> Feb 28 -> Mar 31; Feb 29 annual -> Feb 28 in non-leap years).
+- Daily = every N calendar days, monthly = every N months, yearly = every N years, anchored at `startDate`. Clamp month-end/leap day but retain the original anchor (Jan 31 -> Feb 28 -> Mar 31; Feb 29 annual -> Feb 28 in non-leap years).
+- Weekly without `weekdays` repeats every N weeks on the weekday of `startDate`. Weekly with `weekdays` repeats on the selected days in every Nth week, counting the Monday-to-Sunday week containing `startDate` as the first active week. No occurrences fall before `startDate`, even in that first week. For example, interval 2, `startDate` `2026-01-08` (Thursday), and `[1,3,5]` are first due on January 9, then January 19, 21, and 23, 2026.
 - One-time tasks do not recur.
 - Sort today's incomplete occurrences by dueDate ascending, then priority descending, then createdAt/id; completed occurrences last. UI suggests the first incomplete occurrence, but lets the user pick any waiting occurrence.
 - `upcoming` contains the next scheduled occurrence strictly after requested date, one per task, sorted dueDate/priority. Future one-time tasks appear; completed one-time tasks do not.
@@ -50,19 +55,19 @@ State:
 ## Routes
 
 - `GET /api/state?date=YYYY-MM-DD` -> State. Missing date uses server local current date.
-- `POST /api/tasks` -> 201 Task. Input fields title, notes, category, repeat, interval, startDate, priority as above. title and startDate required; repeat defaults once.
-- `PUT /api/tasks/{id}` -> 200 Task. Full editable-field replacement using same validation/defaults as create.
+- `POST /api/tasks` -> 201 Task. Input fields title, notes, category, repeat, interval, startDate, priority, weekdays as above. title and startDate required; repeat defaults once.
+- `PUT /api/tasks/{id}` -> 200 Task. Full editable-field replacement using the same validation/defaults as create, except that omitting `weekdays` on a weekly-to-weekly edit preserves any explicit selection. A supplied valid array replaces that selection. Changing away from weekly clears the selection; changing back without `weekdays` uses the implicit weekday.
 - `DELETE /api/tasks/{id}` -> 204. Archive, not destructive erase.
 - `POST /api/occurrences/complete` -> 200 State. Body `{ "taskId": "...", "dueDate": "...", "date": "..." }`.
 - `POST /api/occurrences/undo` -> 200 State. Same body. Idempotent.
-- `GET /api/export` -> JSON download `{ "schemaVersion":1, "tasks":[raw active and archived tasks], "completions":[raw completion records] }`. For personal backups, no imports in v0.1.
+- `GET /api/export` -> JSON download `{ "schemaVersion":1, "tasks":[active and archived tasks], "completions":[raw completion records] }`. Explicit `weekdays` are retained on exported weekly tasks, including archived ones; schedule edits and archival do not rewrite completion history. For personal backups, no imports in v0.1.
 - `GET /health` -> 200 `{ "status":"ok", "version":"0.1.0" }`.
 
 ## Client requirements
 
 - Focus + queue dark slate/mint visual vocabulary from `mockups/daymark-focus-v8.html`. Current task, top-right three-dot menu containing Not now, Mark done bottom-right, progress bar. No calendar strip or removed helper/footer copy. Actual app has no mockup size controls or variant tabs.
 - Today, Upcoming, Routines navigation. Native Windows and Android use the selected dedicated-page interaction from `mockups/tasks-detail-explorations-v1.html`: activating a task, including the Current task title, opens Task details in the workspace, not a task-action popup. Edit switches that page to Task Edit; a confirmed save returns to refreshed details, Cancel returns without changing saved values, and Back returns to the originating list. New tasks use the same simplified page editor. Web retains its existing dialog/action interaction until separately migrated.
-- Native task lists, details and editors show task name and scheduling information without Category, Priority or Description/Notes. Repeat, custom interval and first due date remain editable. Existing hidden notes/category/priority are preserved on edits; new tasks retain protocol defaults. These are UI simplifications, not an API-schema change or deletion of stored values. First due date is the schedule anchor (`startDate`), not an independently editable next occurrence. Details display only real available occurrence information; they must not invent completion history.
+- Native task lists, details and editors show task name and scheduling information without Category, Priority or Description/Notes. Repeat, custom interval and first due date remain editable. Existing hidden notes/category/priority are preserved on edits; new tasks retain protocol defaults. These are UI simplifications, not an API-schema change or deletion of stored values. The editable `startDate` is the schedule anchor, not an independently editable next occurrence; the first actual due date may be later when explicit weekdays are selected. Details display only real available occurrence information; they must not invent completion history.
 - Not now changes the suggestion without completing or changing schedules. Inspecting a task never changes focus. An explicit Make current / Work on this action changes only in-memory focus ordering, not the schedule or completion state. Incomplete eligible Today occurrences offer that action and Mark done; completed Today occurrences offer Undo completion. Future, stale, missing and no-longer-eligible occurrences cannot be focused/completed/undone through a stale detail page.
 - Accessible task options retain editing and confirmed archiving; the current task retains its top-right three-dot Not now menu. Editing replaces the existing task's editable fields, never creates a duplicate. Archiving retains completion history. Recurring-task edits apply to the task's schedule, not just the selected occurrence. Native task details/editor pages are real platform controls, not WebViews or shipped mockup HTML.
 - Completed today is a collapsible section with a completion count. Its expanded/collapsed choice survives ordinary refresh and navigation within the same day; it resets for a different date or account and must not persist task data or focus order.

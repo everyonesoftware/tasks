@@ -241,6 +241,94 @@ class TasksScreenTest {
   compose.onNodeWithText("A new task").assertExists()
   compose.runOnIdle {assertEquals("",saved?.notes);assertEquals("Personal",saved?.category);assertEquals(0,saved?.priority)}
  }
+ @Test fun createWeekStripPreviewsAndSavesExplicitDays() {
+  var saved: TaskDraft?=null
+  compose.setContent {TasksTheme {TasksScreen(ui(fixture().copy(supportsWeekdays=true)),Actions(onSave={_,draft,_->saved=draft}))}}
+  compose.onNodeWithText("Add task").performClick()
+  compose.onNodeWithContentDescription("Wednesday").assertDoesNotExist()
+  compose.onNodeWithText("Task name").performTextReplacement("Water garden")
+  val start=compose.onNodeWithText("Start date (YYYY-MM-DD)")
+  start.performScrollTo().performTextReplacement("2026-12-08")
+  compose.onNodeWithText("One time").performScrollTo().performClick()
+  compose.onNodeWithText("Every week").performClick()
+  compose.onNodeWithContentDescription("Tuesday").performScrollTo().assertIsOn()
+  start.performScrollTo().performTextReplacement("2026-12-09")
+  compose.onNodeWithContentDescription("Tuesday").assertIsOff()
+  compose.onNodeWithContentDescription("Wednesday").assertIsOn().performClick().assertIsOff()
+  compose.onNodeWithText("Add task").performScrollTo().performClick()
+  compose.onNodeWithText("Select at least one weekday.").performScrollTo().assertIsDisplayed()
+  compose.runOnIdle {assertNull(saved)}
+  start.performScrollTo().performTextReplacement("2026-12-08")
+  compose.onNodeWithContentDescription("Tuesday").assertIsOff()
+  for(day in listOf("Friday","Monday","Wednesday")) compose.onNodeWithContentDescription(day).performScrollTo().performClick().assertIsOn()
+  compose.onNodeWithText("First 3: Wed, Dec 9 · Fri, Dec 11 · Mon, Dec 14").performScrollTo().assertIsDisplayed()
+  val interval=compose.onNodeWithText("Repeat interval (1–365)")
+  interval.performScrollTo().performTextReplacement("0")
+  compose.onNodeWithText("First 3:",substring=true).assertDoesNotExist()
+  interval.performTextReplacement("2")
+  compose.onNodeWithText("Every 2 weeks on Mon, Wed, Fri").performScrollTo().assertIsDisplayed()
+  compose.onNodeWithText("First 3: Wed, Dec 9 · Fri, Dec 11 · Mon, Dec 21").performScrollTo().assertIsDisplayed()
+  compose.onNodeWithText("Add task").performScrollTo().performClick()
+  compose.runOnIdle {assertEquals("[1,3,5]",saved?.json()?.getJSONArray("weekdays")?.toString())}
+ }
+ @Test fun editWeeklyPreviewLabelsOnlyAvailableDates() {
+  val task=task().copy(repeat="weekly",interval=1,startDate="9999-12-31",weekdays=listOf(3,4,5))
+  val state=ui(fixture(listOf(task),listOf(occurrence(task))).copy(supportsWeekdays=true))
+  compose.setContent {TasksTheme {TasksScreen(state,Actions())}}
+  compose.onNodeWithText(task.title).performScrollTo().performClick();openEdit()
+  val start=compose.onNodeWithText("Start date (YYYY-MM-DD)")
+  compose.onNodeWithText("Next 1: Fri, Dec 31").performScrollTo().assertIsDisplayed()
+  start.performScrollTo().performTextReplacement("9999-12-30")
+  compose.onNodeWithText("Next 2: Thu, Dec 30 · Fri, Dec 31").performScrollTo().assertIsDisplayed()
+  start.performScrollTo().performTextReplacement("9999-12-29")
+  compose.onNodeWithText("Next 3: Wed, Dec 29 · Thu, Dec 30 · Fri, Dec 31").performScrollTo().assertIsDisplayed()
+  start.performScrollTo().performTextReplacement("9999-12-31")
+  compose.onNodeWithContentDescription("Friday").performScrollTo().performClick().assertIsOff()
+  compose.onNodeWithText("Every week on Wed, Thu").performScrollTo().assertIsDisplayed()
+  compose.onNodeWithText("Next ",substring=true).assertDoesNotExist()
+ }
+ @Test fun editLegacyWeekdayReopensSavedPatternAndPreviewsFromToday() {
+  val today=LocalDate.parse(date)
+  val anchor=today.minusDays(today.dayOfWeek.value-1L).minusWeeks(1)
+  val task=task().copy(repeat="weekly",interval=2,startDate=anchor.plusDays(2).toString())
+  val state=mutableStateOf(ui(fixture(listOf(task),listOf(occurrence(task))).copy(supportsWeekdays=true)))
+  val format=java.time.format.DateTimeFormatter.ofPattern("EEE, MMM d",java.util.Locale.US)
+  fun preview(vararg offsets: Long)="Next 3: "+offsets.joinToString(" · "){anchor.plusDays(it).format(format)}
+  compose.setContent {TasksTheme {TasksScreen(state.value,Actions(onSave={original,draft,done ->
+   assertEquals(task.id,original?.id)
+   val saved=org.json.JSONObject(draft.preservingHidden(task).json().toString())
+   saved.put("id",task.id).put("createdAt",task.createdAt)
+   val data=parseState("""{"date":"$date","supportsWeekdays":true,"tasks":[$saved],"today":[],"upcoming":[],"progress":{"completed":0,"total":0}}""")
+   state.value=ui(data);done()
+  }))}}
+  compose.onNodeWithText(task.title).performScrollTo().performClick();openEdit()
+  compose.onNodeWithContentDescription("Wednesday").performScrollTo().assertIsOn()
+  compose.onNodeWithText(preview(16,30,44)).performScrollTo().assertIsDisplayed()
+  compose.onNodeWithContentDescription("Monday").performScrollTo().performClick()
+  compose.onNodeWithContentDescription("Friday").performClick()
+  compose.onNodeWithText("Save changes").performScrollTo().performClick()
+  compose.onNodeWithText("Task details").assertExists();openEdit()
+  for(day in listOf("Monday","Wednesday","Friday")) compose.onNodeWithContentDescription(day).performScrollTo().assertIsOn()
+  compose.onNodeWithText(preview(14,16,18)).performScrollTo().assertIsDisplayed()
+ }
+ @Test fun legacyServerOffersStartWeekdayOnlyAndAllowsWeeklySave() {
+  var saved: TaskDraft?=null
+  val state=ui(fixture())
+  compose.setContent {TasksTheme {TasksScreen(state,Actions(onSave={_,draft,_->saved=draft}))}}
+  compose.onNodeWithText("Add task").performClick()
+  compose.onNodeWithText("Task name").performTextReplacement("Legacy routine")
+  compose.onNodeWithText("Start date (YYYY-MM-DD)").performScrollTo().performTextReplacement("2026-12-08")
+  compose.onNodeWithText("One time").performScrollTo().performClick()
+  compose.onNodeWithText("Every week").performClick()
+  compose.onNodeWithContentDescription("Monday").performScrollTo().assertIsOff().assertIsNotEnabled()
+  compose.onNodeWithContentDescription("Tuesday").assertIsOn().assertIsNotEnabled()
+  compose.onNodeWithText("This server repeats on the start date’s weekday. Update the server to choose other days.").performScrollTo().assertIsDisplayed()
+  compose.onNodeWithText("Add task").performScrollTo().performClick()
+  compose.runOnIdle {
+   assertEquals("weekly",saved?.repeat)
+   assertEquals(false,saved?.json(supportsWeekdays=false)?.has("weekdays"))
+  }
+ }
  @Test fun oneTimeSelectionAfterInvalidRecurringIntervalSavesNormalizedPayloadAndReopens() {
   val task=task();val state=mutableStateOf(ui(fixture(listOf(task),listOf(occurrence(task)))))
   var payload: TaskDraft?=null

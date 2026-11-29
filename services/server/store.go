@@ -44,7 +44,7 @@ func Open(path string) (*Store, error) {
 		if e != nil {
 			return e
 		}
-		found := false
+		columns := map[string]bool{}
 		for rows.Next() {
 			var cid, nn, pk int
 			var name, typ string
@@ -53,19 +53,40 @@ func Open(path string) (*Store, error) {
 				rows.Close()
 				return e
 			}
-			if name == "ownerId" {
-				found = true
-			}
+			columns[name] = true
 		}
 		e = rows.Err()
 		rows.Close()
 		if e != nil {
 			return e
 		}
-		if !found {
+		if !columns["ownerId"] {
 			if _, e = c.ExecContext(context.Background(), "ALTER TABLE tasks ADD COLUMN ownerId TEXT REFERENCES users(id)"); e != nil {
 				return e
 			}
+		}
+		if !columns["weekdayMask"] {
+			if _, e = c.ExecContext(context.Background(), "ALTER TABLE tasks ADD COLUMN weekdayMask INTEGER NOT NULL DEFAULT 0 CHECK(weekdayMask BETWEEN 0 AND 127)"); e != nil {
+				return e
+			}
+		}
+		// A rolled-back server updates repeat without writing weekdayMask. Normalize
+		// in SQLite so those edits succeed without retaining stale weekdays.
+		if _, e = c.ExecContext(context.Background(), `
+CREATE TRIGGER IF NOT EXISTS tasks_nonweekly_mask_insert
+AFTER INSERT ON tasks
+WHEN NEW.repeat <> 'weekly' AND NEW.weekdayMask <> 0
+BEGIN
+	UPDATE tasks SET weekdayMask=0 WHERE rowid=NEW.rowid;
+END;
+CREATE TRIGGER IF NOT EXISTS tasks_nonweekly_mask_update
+AFTER UPDATE OF repeat, weekdayMask ON tasks
+WHEN NEW.repeat <> 'weekly' AND NEW.weekdayMask <> 0
+BEGIN
+	UPDATE tasks SET weekdayMask=0 WHERE rowid=NEW.rowid;
+END;
+UPDATE tasks SET weekdayMask=0 WHERE repeat <> 'weekly' AND weekdayMask <> 0;`); e != nil {
+			return e
 		}
 		_, e = c.ExecContext(context.Background(), "CREATE INDEX IF NOT EXISTS tasks_owner ON tasks(ownerId)")
 		return e

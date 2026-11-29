@@ -1,6 +1,8 @@
 package com.everyonesoftware.daymark
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -8,13 +10,19 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -26,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 private val Slate = Color(0xFF202B30)
 private val Panel = Color(0xFF2B393F)
@@ -33,6 +42,9 @@ private val Mint = Color(0xFFBEDFC7)
 private val Muted = Color(0xFFA4B4B4)
 private val Focus = Color(0xFF30453E)
 private val Ink = Color(0xFFEDF2ED)
+private val Weekdays = listOf("Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday")
+private val CompactWeekdays = listOf("M","Tu","W","Th","F","Sa","Su")
+private val PreviewDateFormat = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US)
 
 @Composable fun TasksTheme(content: @Composable () -> Unit) {
  MaterialTheme(colorScheme=darkColorScheme(primary=Mint,onPrimary=Color(0xFF1F392B),background=Slate,onBackground=Ink,surface=Panel,onSurface=Ink,surfaceVariant=Color(0xFF344B41),onSurfaceVariant=Muted,outline=Color(0xFF647579)),
@@ -72,7 +84,7 @@ private fun schedule(repeat: String, interval: Int): String = when(repeat) {
    if(value==null) actions.onFinishCreateEditor()
    createSubmitted=false
    original=value
-   draft=value?.let { TaskDraft(it.title,it.notes,it.category,it.repeat,it.interval.toString(),it.startDate,it.priority) } ?: TaskDraft()
+   draft=value?.let { TaskDraft.fromTask(it,data?.supportsWeekdays==true) } ?: TaskDraft()
    editor=true
   }
   fun back() { if(!state.busy) { if(editor) { if(original==null) actions.onFinishCreateEditor();createSubmitted=false;editor=false;original=null;draft=TaskDraft() } else { selectedId=null;occurrenceId=null } } }
@@ -86,7 +98,7 @@ private fun schedule(repeat: String, interval: Int): String = when(repeat) {
   }
   if(editor || selectedId!=null) {
    Surface(Modifier.fillMaxSize().safeDrawingPadding(),color=Slate) {
-    if(editor) TaskEditorPage(original,draft,{draft=it},state.busy,state.editorBusy,writable && !pendingCreate && (original==null || task!=null),state.snapshot.error,pendingCreate,onRefresh=actions.onRefresh,onDismiss=::back,onSave={ value ->
+    if(editor) TaskEditorPage(original,draft,{draft=it},state.busy,state.editorBusy,writable && !pendingCreate && (original==null || task!=null),state.snapshot.error,pendingCreate,data?.supportsWeekdays,onRefresh=actions.onRefresh,onDismiss=::back,onSave={ value ->
      if(original==null) createSubmitted=true
      actions.onSave(original,value) {
       if(original!=null) {occurrenceId=null;editor=false;original=null;draft=TaskDraft()}
@@ -224,17 +236,42 @@ private fun schedule(repeat: String, interval: Int): String = when(repeat) {
  }
 }
 
-@Composable private fun TaskEditorPage(task: Task?, draft: TaskDraft, update: (TaskDraft)->Unit, busy: Boolean, fieldBusy: Boolean, writable: Boolean, networkError: String?, pendingCreate: Boolean, onRefresh: ()->Unit, onDismiss: ()->Unit, onSave: (TaskDraft)->Unit) {
+@Composable private fun TaskEditorPage(task: Task?, draft: TaskDraft, update: (TaskDraft)->Unit, busy: Boolean, fieldBusy: Boolean, writable: Boolean, networkError: String?, pendingCreate: Boolean, supportsWeekdays: Boolean?, onRefresh: ()->Unit, onDismiss: ()->Unit, onSave: (TaskDraft)->Unit) {
  var submitted by remember {mutableStateOf(false)}
+ val fieldsEnabled=!fieldBusy && !pendingCreate
+ val error=draft.error(supportsWeekdays==true)
  Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(22.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {
   TextButton(onClick=onDismiss,enabled=!busy) {Text(if(task==null) "← Back" else "← Task details")}
   Text(if(task==null) "New task" else "Edit task",style=MaterialTheme.typography.headlineLarge)
-  OutlinedTextField(draft.title,{update(draft.copy(title=it.take(200)))},label={Text("Task name")},modifier=Modifier.fillMaxWidth(),enabled=!fieldBusy && !pendingCreate,singleLine=true)
-  ChoiceField("Repeat",schedule(draft.repeat,1),listOf("once","daily","weekly","monthly","yearly").map {it to schedule(it,1)},!fieldBusy && !pendingCreate) {update(draft.copy(repeat=it,interval=if(it=="once") "1" else draft.interval))}
-  if(draft.repeat!="once") OutlinedTextField(draft.interval,{update(draft.copy(interval=it))},label={Text("Repeat interval (1–365)")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),modifier=Modifier.fillMaxWidth(),enabled=!fieldBusy && !pendingCreate,singleLine=true)
-  OutlinedTextField(draft.startDate,{update(draft.copy(startDate=it))},label={Text("Start date (YYYY-MM-DD)")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Ascii),modifier=Modifier.fillMaxWidth(),enabled=!fieldBusy && !pendingCreate,singleLine=true)
+  OutlinedTextField(draft.title,{update(draft.copy(title=it.take(200)))},label={Text("Task name")},modifier=Modifier.fillMaxWidth(),enabled=fieldsEnabled,singleLine=true)
+  ChoiceField("Repeat",schedule(draft.repeat,1),listOf("once","daily","weekly","monthly","yearly").map {it to schedule(it,1)},fieldsEnabled) {update(draft.copy(repeat=it,interval=if(it=="once") "1" else draft.interval))}
+  if(draft.repeat!="once") OutlinedTextField(draft.interval,{update(draft.copy(interval=it))},label={Text("Repeat interval (1–365)")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),modifier=Modifier.fillMaxWidth(),enabled=fieldsEnabled,singleLine=true)
+  if(draft.repeat=="weekly") {
+   val chosen=draft.selectedWeekdays
+   WeekStrip(chosen,fieldsEnabled && supportsWeekdays==true) {day,checked ->
+    update(draft.copy(weekdays=if(checked) chosen+day else chosen-day))
+   }
+   if(supportsWeekdays==false) Text("This server repeats on the start date’s weekday. Update the server to choose other days.",style=MaterialTheme.typography.bodySmall,color=Muted)
+  }
+  OutlinedTextField(draft.startDate,{update(draft.copy(startDate=it))},label={Text("Start date (YYYY-MM-DD)")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Ascii),modifier=Modifier.fillMaxWidth(),enabled=fieldsEnabled,singleLine=true)
+  if(draft.repeat=="weekly") {
+   val days=draft.selectedWeekdays.sorted()
+   val interval=draft.interval.toIntOrNull()?.takeIf {it in 1..365}
+   val summary=when {
+    interval==null -> "Enter an interval from 1 to 365"
+    days.isEmpty() -> "No weekdays selected"
+    else -> schedule("weekly",interval)+" on "+days.joinToString(", ") {Weekdays[it-1].take(3)}
+   }
+   val dates=draft.weeklyPreview(if(task==null) null else LocalDate.now())
+   Surface(color=Panel,shape=RoundedCornerShape(8.dp)) {
+    Column(Modifier.fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+     Text(summary,color=Mint)
+     if(dates.isNotEmpty()) Text("${if(task==null) "First" else "Next"} ${dates.size}: "+dates.joinToString(" · ") {it.format(PreviewDateFormat)},style=MaterialTheme.typography.bodySmall,color=Muted)
+    }
+   }
+  }
   Text(if(task==null) "A task name and a schedule." else "Changes apply to the entire task schedule, not just this occurrence. Previous completions are retained.",style=MaterialTheme.typography.bodySmall,color=Muted)
-  if(submitted) draft.error()?.let {Text(it,color=MaterialTheme.colorScheme.error)}
+  if(submitted) error?.let {Text(it,color=MaterialTheme.colorScheme.error)}
   networkError?.let {Text(it,color=MaterialTheme.colorScheme.error)}
   if(pendingCreate) Text("Created task is not available. Retry refresh or return to the list.",color=Mint)
   if(pendingCreate || networkError!=null) TextButton(onClick=onRefresh,enabled=!busy) {Text("Refresh")}
@@ -242,7 +279,41 @@ private fun schedule(repeat: String, interval: Int): String = when(repeat) {
   if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End,verticalAlignment=Alignment.CenterVertically) {
    TextButton(onClick=onDismiss,enabled=!busy) {Text("Cancel")}
-   Button(onClick={submitted=true;if(draft.error()==null) onSave(draft)},enabled=writable) {Text(if(task==null) "Add task" else "Save changes")}
+   Button(onClick={submitted=true;if(error==null) onSave(draft)},enabled=writable) {Text(if(task==null) "Add task" else "Save changes")}
+  }
+ }
+}
+@Composable private fun WeekStrip(selected: Set<Int>, enabled: Boolean, onToggle: (Int,Boolean)->Unit) {
+ val border=MaterialTheme.colorScheme.outline
+ Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {
+  Text("Repeat on",style=MaterialTheme.typography.bodySmall,color=Muted)
+  Surface(shape=RoundedCornerShape(8.dp),color=Panel,border=androidx.compose.foundation.BorderStroke(1.dp,border)) {
+   BoxWithConstraints(Modifier.fillMaxWidth()) {
+    val compact=maxWidth<(360f*LocalDensity.current.fontScale).dp
+    Row(Modifier.fillMaxWidth()) {
+     Weekdays.forEachIndexed { index, name ->
+      val day=index+1
+      val checked=day in selected
+      Column(Modifier.weight(1f).heightIn(min=50.dp)
+       .background(if(checked) Focus else Panel)
+       .drawBehind { if(index>0) drawLine(border,Offset(0f,0f),Offset(0f,size.height),1.dp.toPx()) }
+       .toggleable(value=checked,enabled=enabled,role=Role.Checkbox,onValueChange={onToggle(day,it)})
+       .semantics { contentDescription=name }
+       .padding(vertical=6.dp),
+       horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(3.dp,Alignment.CenterVertically)) {
+       Text(if(compact) CompactWeekdays[index] else name.take(3),modifier=Modifier.clearAndSetSemantics {},
+        style=MaterialTheme.typography.bodySmall,fontWeight=FontWeight.SemiBold,maxLines=1,color=if(checked) Mint else Muted)
+       Canvas(Modifier.size(14.dp)) {
+        if(checked) {
+         drawCircle(Mint)
+         drawLine(Focus,Offset(size.width*.27f,size.height*.52f),Offset(size.width*.43f,size.height*.67f),1.5.dp.toPx())
+         drawLine(Focus,Offset(size.width*.43f,size.height*.67f),Offset(size.width*.75f,size.height*.34f),1.5.dp.toPx())
+        } else drawCircle(border,radius=(size.minDimension-1.dp.toPx())/2,style=androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
+       }
+      }
+     }
+    }
+   }
   }
  }
 }

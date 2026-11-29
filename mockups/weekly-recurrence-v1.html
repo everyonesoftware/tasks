@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tasks — Weekly recurrence mockups</title>
+<style>
+:root{color-scheme:dark;--base:#10151a;--panel:#1b242c;--field:#151d24;--line:#3d4b56;--ink:#eff3f2;--muted:#abb8c0;--mint:#bedfc7;--green:#253d34;--error:#ffb6ab;font:15px/1.5 system-ui,sans-serif}
+*{box-sizing:border-box}body{margin:0;background:var(--base);color:var(--ink)}button,select,input,textarea{font:inherit;color:inherit}button{cursor:pointer}button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--mint);outline-offset:3px}[hidden]{display:none!important}h1,h2,h3,p{margin:0}h1{font-size:clamp(2rem,5vw,3.25rem);line-height:1.06;letter-spacing:-.045em}h2{font-size:1.55rem;letter-spacing:-.025em}h3{font-size:1.12rem}main{width:min(1120px,calc(100% - 48px));margin:auto;padding:44px 0 40px}.intro{display:grid;gap:12px}.eyebrow,.step{font-size:.74rem;letter-spacing:.13em;font-weight:760;text-transform:uppercase;color:var(--mint)}.lead,.caption,.muted,.hint{color:var(--muted)}.lead{max-width:56ch}.toolbar{margin:25px 0 15px;display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}.toolbar fieldset{margin:0;padding:0;border:0;min-width:0}.toolbar legend{font-size:.78rem;color:var(--muted);padding:0 0 5px}.segments{display:flex;gap:5px;flex-wrap:wrap}.segments button,.secondary{background:var(--field);border:1px solid var(--line);border-radius:8px;padding:8px 12px}.segments [aria-pressed=true]{background:var(--green);border-color:#749784;color:var(--mint)}.caption{font-size:.91rem;margin:0 0 21px;min-height:1.5em}.board{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;align-items:start}.sample-head{display:flex;align-items:center;gap:10px;margin-bottom:9px}.sample-head .step{font-variant-numeric:tabular-nums}.window{border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--panel)}.chrome{background:#141c23;border-bottom:1px solid #35434f;padding:9px 16px;display:flex;justify-content:space-between;align-items:center;gap:10px;color:var(--muted);font-size:.8rem}.brand{color:var(--ink);font-weight:700;display:flex;align-items:center;gap:8px}.mark{border-radius:5px;width:18px;height:18px;background:var(--mint);color:#142019;display:grid;place-items:center;font-size:12px}.screen{padding:17px 20px 18px}.screen h2{margin:0 0 12px}.field{display:grid;gap:4px;min-width:0}.field label,.days legend,.disclosure-title{font-weight:650;font-size:.88rem}.field input,.field select,.field textarea{border:1px solid var(--line);border-radius:7px;min-width:0;width:100%;background:var(--field);padding:8px 9px;min-height:40px}.field textarea{resize:vertical}.schedule-fields{display:grid;grid-template-columns:1fr 1fr;gap:11px}.schedule-fields:has(#unused),.schedule-fields.one{grid-template-columns:1fr}form{display:grid;gap:10px}.days{margin:0;padding:0;border:0;min-width:0}.days legend{padding:0;margin-bottom:5px}.daygrid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}.day{position:relative;display:flex;justify-content:center;align-items:center;min-height:40px;cursor:pointer;border:1px solid var(--line);border-radius:7px;background:var(--field);font-size:.81rem;user-select:none}.day input{position:absolute;opacity:0;width:1px;height:1px}.day:has(:checked){border-color:#9bbfa6;color:#e5f4e8;background:var(--green);font-weight:750;box-shadow:inset 0 -2px #99bea4}.day:focus-within{outline:2px solid var(--mint);outline-offset:2px}.day b{font-size:.65rem;margin-right:3px}.short{display:none}.hint,.error{font-size:.83rem}.error{color:var(--error);margin-top:4px}.disclosure{width:100%;text-align:left;background:var(--field);border:1px solid var(--line);border-radius:8px;padding:9px 11px;display:flex;justify-content:space-between;align-items:center;gap:8px}.disclosure span{display:block}.preview{background:#16231f;border:1px solid #3b5146;border-radius:8px;padding:9px 11px}.preview p:first-child{font-weight:700;color:var(--mint)}.preview p+p{margin-top:2px}.web-extra{border:0;padding:0;margin:0;display:grid;gap:10px;min-width:0}.actions{margin-top:3px;padding-top:11px;border-top:1px solid #3b4851;display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}.primary{background:var(--mint);color:#15241b;border:1px solid var(--mint);border-radius:8px;padding:8px 13px;font-weight:750}.back{padding:0;margin:0 0 5px;background:none;border:0;color:var(--mint);font-size:.85rem}.workspace{display:grid;gap:12px;min-height:215px;align-content:start}.workspace h2{margin-bottom:0}.workspace button{justify-self:start}.notes{margin-top:24px;border-top:1px solid var(--line);padding-top:13px;display:grid;gap:5px;color:var(--muted);font-size:.89rem}.notes strong{color:var(--ink)}.board[data-platform=android] .window{max-width:418px;margin:auto;border-radius:22px}.board[data-platform=android] .sample-head{max-width:418px;margin-inline:auto}.board[data-platform=android] .field input,.board[data-platform=android] .field select,.board[data-platform=android] .day,.board[data-platform=android] .actions button{min-height:48px}.board[data-platform=android] .chrome{padding:11px 16px}.board:not([data-platform=web]) .web-extra{display:none}.board[data-platform=web] .screen h2{padding-bottom:8px;border-bottom:1px solid var(--line)}
+@media(max-width:800px){main{padding-top:29px}.board{grid-template-columns:1fr}.caption{margin-bottom:15px}}@media(max-width:445px){main{width:calc(100% - 24px)}.screen{padding-inline:12px}.daygrid{gap:4px}.day b{margin-right:1px}.long{display:none}.short{display:inline}.toolbar{margin-top:18px}.board[data-platform=android] .day{font-size:.85rem}}
+/* All treatments use the same seven checkbox controls. */
+.day .indicator{display:grid;place-items:center;flex:none;font-size:.72rem;line-height:1;color:transparent;margin:0}
+.day:has(:checked) .indicator{color:inherit}
+.day .full{display:none}
+.day:hover{filter:brightness(1.15)}
+.board[data-style=pills] .day{border-radius:999px;background:transparent;min-height:38px;gap:3px}
+.board[data-style=pills] .day .indicator{display:none}
+.board[data-style=pills] .day:has(:checked){background:var(--mint);color:#172a20;border-color:var(--mint);box-shadow:none}
+.board[data-style=pills] .day:has(:checked) .indicator{display:grid}
+.board[data-style=rail] .daygrid{gap:0;border:1px solid var(--line);border-radius:9px;background:var(--field)}
+.board[data-style=rail] .day{border:0;border-radius:0;min-height:50px;gap:5px;flex-direction:column;background:transparent}
+.board[data-style=rail] .day:first-child{border-radius:8px 0 0 8px}
+.board[data-style=rail] .day:last-child{border-radius:0 8px 8px 0}
+.board[data-style=rail] .day:not(:first-child){border-left:1px solid var(--line)}
+.board[data-style=rail] .day:has(:checked){background:#23382f;box-shadow:none;color:var(--mint)}
+.board[data-style=rail] .indicator{width:13px;height:13px;border-radius:50%;border:1px solid #78868f;order:1;font-size:9px}
+.board[data-style=rail] .day:has(:checked) .indicator{color:#172a20;background:var(--mint);border-color:var(--mint)}
+.board[data-style=rail] .day:focus-within{z-index:1;outline-offset:-2px}
+.board[data-style=checks] .daygrid{grid-template-columns:repeat(3,minmax(0,1fr));column-gap:12px;row-gap:2px}
+.board[data-style=checks] .day{border:0;background:transparent;box-shadow:none;justify-content:flex-start;gap:8px;min-height:34px;padding:2px 4px;font-size:.86rem}
+.board[data-style=checks] .day:has(:checked){color:var(--ink);font-weight:650}
+.board[data-style=checks] .indicator{width:16px;height:16px;border:1px solid #86939b;border-radius:4px;background:var(--field)}
+.board[data-style=checks] .day:has(:checked) .indicator{background:var(--mint);border-color:var(--mint);color:#18271e}
+.board[data-style=checks] .day .full{display:inline}
+.board[data-style=checks] .day :is(.short,.long){display:none}
+.board[data-platform=android] :is(.day,.day:has(:checked)){min-height:48px}
+.board[data-platform=android][data-style=rail] .day{min-height:50px}
+.weekly{container-type:inline-size}
+@container (max-width:360px){
+ .board[data-style=checks] .daygrid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .board:not([data-style=checks]) .day .long{display:none}
+ .board:not([data-style=checks]) .day .short{display:inline}
+}
+@container (max-width:278px){
+ .board[data-style=pills] .daygrid{grid-template-columns:repeat(4,minmax(0,1fr))}
+ .board[data-style=pills] .day .long{display:inline}
+ .board[data-style=pills] .day .short{display:none}
+}
+</style>
+</head>
+<body>
+<main>
+<header class="intro"><p class="eyebrow">Tasks / Weekday picker study · 02</p><h1>Three styles for inline weekdays</h1><p class="lead">Switch styles to compare the same Create and Edit forms. Your selected days stay put.</p></header>
+<div class="toolbar">
+<fieldset><legend>Picker style</legend><div class="segments" id="styles"><button type="button" data-value="pills" aria-pressed="true">A · Soft pills</button><button type="button" data-value="rail" aria-pressed="false">B · Week strip</button><button type="button" data-value="checks" aria-pressed="false">C · Checkboxes</button></div></fieldset>
+<fieldset><legend>Platform</legend><div class="segments" id="platforms"><button type="button" data-value="windows" aria-pressed="true">Windows</button><button type="button" data-value="android" aria-pressed="false">Android</button><button type="button" data-value="web" aria-pressed="false">Web</button></div></fieldset>
+</div>
+<p class="caption" id="caption">Soft pills: selected days fill with mint and gain a checkmark; unselected days stay outlined.</p>
+<div class="board" id="board" data-platform="windows" data-style="pills"></div>
+<section class="notes" aria-label="Proposed behavior"><p><strong>Single-day schedules:</strong> When switching to Weekly, preselect the weekday from the start date. An existing Monday-only task opens with Monday selected.</p><p><strong>Start date:</strong> A weekly task first comes due on the first selected day on or after the start date. For intervals longer than a week, count from the Monday of the start week.</p><p><strong>Editing:</strong> Update the task’s schedule, not a single occurrence. Keep previous completions.</p><p>Sample tasks only. Saves are simulated and reset on reload.</p></section>
+</main>
+<template id="sample">
+<section class="sample"><header class="sample-head"><span class="step"></span><h3></h3></header>
+<div class="window"><div class="chrome"><span class="brand"><span class="mark" aria-hidden="true">✓</span> Tasks</span><span class="chrome-trailing"></span></div>
+<div class="screen"><button type="button" class="back" data-dismiss></button><h2 tabindex="-1"></h2>
+<form novalidate>
+<div class="field"><label data-for="title">Task name</label><input data-id="title" name="title" required maxlength="200"></div>
+<div class="schedule-fields"><div class="field"><label data-for="repeat">Repeat</label><select data-id="repeat" name="repeat"><option value="once">Does not repeat</option><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option><option value="yearly">Yearly</option></select></div><div class="field interval"><label data-for="interval">Interval (<span data-unit>weeks</span>)</label><input type="number" name="interval" data-id="interval" min="1" max="365" required></div></div>
+<div class="weekly"><fieldset class="days"><legend>Repeat on</legend><div class="daygrid"></div><p class="error day-error" role="alert" hidden>Select at least one weekday.</p></fieldset></div>
+<div class="field"><label data-for="start">Start date</label><input data-id="start" name="start" type="date" required></div>
+<div class="preview" aria-live="polite"><p class="rule"></p><p class="hint dates"></p></div>
+<div class="web-extra"><div class="schedule-fields"><div class="field"><label data-for="category">Category</label><input name="category" data-id="category" value="Personal"></div><div class="field"><label data-for="priority">Priority</label><select name="priority" data-id="priority"><option>Normal</option><option>Medium</option><option>High</option></select></div></div><div class="field"><label data-for="notes">Notes (optional)</label><textarea data-id="notes" name="notes" rows="2"></textarea></div></div>
+<p class="hint scope" hidden>Changes apply to the task’s schedule. Previous completions are kept.</p>
+<footer class="actions"><button type="button" class="secondary" data-dismiss>Cancel</button><button type="submit" class="primary"></button></footer>
+</form><div class="workspace" hidden><p class="result" role="status"></p><p class="hint saved-rule"></p><button type="button" class="primary reopen"></button></div></div></div></section>
+</template>
+<script>
+const DAYS=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
+const SHORT=DAYS.map(s=>s.slice(0,3));
+const BASE='2026-12-07', REVIEW='2026-12-07', DAY=86400000;
+const dayNumber=value=>new Date(value+'T00:00:00Z').getTime();
+const weekday=ms=>(new Date(ms).getUTCDay()+6)%7;
+const dateFormat=new Intl.DateTimeFormat('en-US',{timeZone:'UTC',weekday:'short',month:'short',day:'numeric'});
+const board=document.querySelector('#board');
+let platform='windows';
+function nextDates(start, floor, interval, days){
+ const origin=dayNumber(start), anchor=origin-weekday(origin)*DAY;
+ const lower=Math.max(origin,dayNumber(floor));
+ const firstWeek=Math.floor((lower-anchor)/(7*DAY));
+ const dates=[];
+ for(let w=firstWeek-(firstWeek%interval);dates.length<3;w+=interval){
+  for(const d of days){const candidate=anchor+(w*7+d)*DAY;if(candidate>=lower) dates.push(candidate);if(dates.length===3)break;}
+ }
+ return dates.map(ms=>dateFormat.format(ms)).join(' · ');
+}
+function sample(mode,index){
+ const section=document.querySelector('#sample').content.firstElementChild.cloneNode(true);
+ const $=selector=>section.querySelector(selector);
+ const form=$('form'), fields=form.elements, back=$('.back');
+ const create=mode==='create';
+ const seed={title:'Water the garden',repeat:'weekly',interval:'1',start:BASE,days:create?[0,2,4]:[0],category:'Personal',priority:'Normal',notes:''};
+ let saved=create?null:seed, invalid=false, automatic=create, illustrating=true;
+ section.dataset.mode=mode;
+ section.querySelectorAll('[data-id]').forEach(el=>el.id=mode+'-'+el.dataset.id);
+ section.querySelectorAll('[data-for]').forEach(el=>el.htmlFor=mode+'-'+el.dataset.for);
+ section.querySelectorAll('[data-dismiss]').forEach(el=>el.addEventListener('click',cancel));
+ $('.step').textContent='0'+index;
+ $('h3').textContent=create?'Create a task':'Edit an existing task';
+
+ const inputDays=DAYS.map((label,i)=>{
+  const chip=document.createElement('label');chip.className='day';
+  chip.innerHTML=`<input type="checkbox" aria-label="${label}"><b class="indicator" aria-hidden="true">✓</b><span class="long" aria-hidden="true">${SHORT[i]}</span><span class="short" aria-hidden="true">${['M','Tu','W','Th','F','Sa','Su'][i]}</span><span class="full" aria-hidden="true">${label}</span>`;
+  $('.daygrid').append(chip);
+  const box=chip.firstElementChild;
+  box.addEventListener('change',()=>{automatic=false;illustrating=false;if(chosen().length)invalid=false;update();});return box;
+ });
+ const chosen=()=>inputDays.flatMap((box,i)=>box.checked?[i]:[]);
+ const draft=()=>({...Object.fromEntries(['title','repeat','interval','start','category','priority','notes'].map(key=>[key,fields[key].value])),days:chosen()});
+ function rule(d){
+  const n=Number(d.interval);
+  if(d.repeat==='once')return 'Does not repeat';
+  if(!Number.isInteger(n)||n<1||n>365)return 'Enter an interval from 1 to 365';
+  if(d.repeat==='weekly')return d.days.length?`${n===1?'Every week':`Every ${n} weeks`} on ${d.days.map(i=>SHORT[i]).join(', ')}`:'No weekdays selected';
+  const unit={daily:'day',monthly:'month',yearly:'year'}[d.repeat];return n===1?`Every ${unit}`:`Every ${n} ${unit}s`;
+ }
+ function syncAutomatic(){const i=Number.isFinite(dayNumber(fields.start.value))?weekday(dayNumber(fields.start.value)):0;inputDays.forEach((box,j)=>box.checked=i===j);}
+ function load(d){for(const [key,val] of Object.entries(d)){if(key!=='days')fields[key].value=val;}inputDays.forEach((box,i)=>box.checked=d.days.includes(i));}
+ function update(){
+  const d=draft(), weekly=d.repeat==='weekly', one=d.repeat==='once';
+  $('.weekly').hidden=!weekly;
+  inputDays.forEach(box=>box.setAttribute('aria-invalid',String(weekly&&invalid)));
+  $('.day-error').hidden=!weekly||!invalid;
+  $('.interval').hidden=one;fields.interval.disabled=one;$('.schedule-fields').classList.toggle('one',one);
+  $('[data-unit]').textContent=({daily:'days',weekly:'weeks',monthly:'months',yearly:'years'})[d.repeat]||'';
+  $('.preview').hidden=!weekly;
+  $('.rule').textContent=rule(d);
+  const showDates=d.days.length&&Number.isFinite(dayNumber(d.start))&&fields.interval.validity.valid;
+  $('.dates').hidden=!showDates;
+  if(weekly&&showDates) $('.dates').textContent=`${create?'First':'Next'} 3: ${nextDates(d.start,create?d.start:REVIEW,Number(d.interval),d.days)}`;
+  $('.scope').hidden=create||!weekly;
+  $('.chrome-trailing').setAttribute('aria-hidden','true');
+  $('.chrome-trailing').textContent=({windows:'—     □     ×',android:'Routines',web:'Routines / Task editor'})[platform];
+  back.hidden=platform==='web'||form.hidden;back.textContent=create?'← Back':'← Task details';
+  if(!form.hidden)$('h2').textContent=create?(platform==='android'?'New task':'Add task'):'Edit task';
+  form.querySelector('[type=submit]').textContent=create?'Add task':'Save changes';
+ }
+ function exit(message){form.hidden=true;back.hidden=true;$('.workspace').hidden=false;$('h2').textContent=saved?saved.title:'Routines';$('.result').textContent=message;$('.saved-rule').textContent=saved?rule(saved):'';$('.reopen').textContent=create?'Add another task':'Edit task';$('h2').focus();}
+ function cancel(){exit(saved?'No changes saved.':'Draft discarded.');}
+ form.addEventListener('input',event=>{
+  if(event.target===fields.start&&automatic&&!illustrating)syncAutomatic();
+  if(event.target===fields.start&&illustrating){illustrating=false;automatic=false;}
+  if(event.target===fields.repeat){if(fields.repeat.value==='once')fields.interval.value='1';if(fields.repeat.value==='weekly'&&automatic&&!illustrating)syncAutomatic();}
+  update();
+ });
+
+ form.addEventListener('submit',event=>{
+  event.preventDefault();
+  if(!form.reportValidity())return;
+  if(fields.repeat.value==='weekly'&&!chosen().length){invalid=true;update();inputDays[0].focus();return;}
+  saved=draft();exit(create?'Task added in this mockup.':'Schedule saved in this mockup.');
+ });
+ $('.reopen').addEventListener('click',()=>{
+  if(create)saved=null;
+  load(create?{...seed,title:'',repeat:'once',days:[0]}:saved);
+  invalid=false;illustrating=false;automatic=create;form.hidden=false;$('.workspace').hidden=true;update();fields.title.focus();
+ });
+ load(seed);board.append(section);update();return update;
+}
+const refresh=[sample('create',1),sample('edit',2)];
+function switcher(id,choose){const group=document.querySelector(id);group.addEventListener('click',event=>{const button=event.target.closest('button');if(!button)return;group.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b===button)));choose(button.dataset.value);refresh.forEach(render=>render());});}
+const captions={pills:'Soft pills: selected days fill with mint and gain a checkmark; unselected days stay outlined.',rail:'Week strip: a single Monday–Sunday track with a check beneath each selected day.',checks:'Checkboxes: full weekday names and familiar checkboxes, with more space for each label.'};
+switcher('#styles',value=>{board.dataset.style=value;document.querySelector('#caption').textContent=captions[value];});
+switcher('#platforms',value=>{platform=value;board.dataset.platform=value;});
+</script>
+</body>
+</html>

@@ -80,8 +80,9 @@ class TasksViewModel(application: Application): AndroidViewModel(application) {
  private fun saveTask(task: Task?,draft: TaskDraft,success: ()->Unit) {
   val latest=task?.let { original -> repository?.snapshot?.data?.tasks?.find {it.id==original.id} ?: return }
   val payload=draft.preservingHidden(latest)
-  if(payload.error()!=null) return
-  write(if(latest==null) "POST" else "PUT",if(latest==null) "/api/tasks" else "/api/tasks/${encode(latest.id)}",payload.json(),success)
+  val supportsWeekdays=repository?.snapshot?.data?.supportsWeekdays==true
+  if(payload.error(supportsWeekdays)!=null) return
+  write(if(latest==null) "POST" else "PUT",if(latest==null) "/api/tasks" else "/api/tasks/${encode(latest.id)}",payload.json(supportsWeekdays),success)
  }
  private fun login(url: String,user: String,password: String,confirmed: Boolean) {
   if(mutable.value.busy || validateBaseUrl(url,BuildConfig.DEBUG)==null) return
