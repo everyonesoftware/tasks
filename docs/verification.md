@@ -1,3 +1,12 @@
+# Recurring completion windows
+
+- Opt-in daily, weekly and monthly windows preserve existing fixed-date schedules and completion records during SQLite migration. The next recurrence is the exclusive deadline. Today uses the earliest effective deadline unless the user explicitly changes focus.
+- The full Go suite passed in an isolated Linux container. The focused SQLite, recurrence and migration tests also passed with the Windows race detector; the Windows static server build and `go vet ./...` passed.
+- Real Chromium and the real Windows managed client passed against disposable Go APIs/databases, covering saved mode, deadline order, completion and reset. Chromium also checked that removing server support blocks the write without losing the draft. Windows native compilation, managed/source suites, Android JVM tests, debug/instrumentation APK builds and Android lint passed. Native UI interaction was not exercised on either platform.
+- No release, deployment or live database change was made.
+
+---
+
 # Versioned Windows installer filename
 
 - Windows staging, lifecycle CI, publication and download tables now use `TasksWindows-0.1.N-win-x64-Setup.exe` and its matching checksum. Publication discovery still accepts the historical unversioned installer/checksum pair. The transition guard, Velopack feed/full package and Android filenames are unchanged.

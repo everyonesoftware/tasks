@@ -25,6 +25,10 @@
 <p id="form-error" class="error" role="alert" hidden></p>
 <label for="title">Task title</label><input id="title" name="title" required maxlength="200" autocomplete="off">
 <div class="form-grid"><div><label for="repeat">Repeat</label><select id="repeat" name="repeat"><option value="once">Does not repeat</option><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option><option value="yearly">Yearly</option></select></div><div><label for="interval" id="interval-label">Every interval</label><input id="interval" name="interval" type="number" min="1" max="365" step="1" required value="1"><span class="field-hint" id="interval-hint">Used for repeating tasks.</span></div></div>
+<div id="completion-window" hidden>
+<label for="completionWindow"><input id="completionWindow" type="checkbox" aria-describedby="completion-window-help">Complete any time before reset</label>
+<p id="completion-window-help" class="field-hint">The first scheduled date opens the window. Finish before the next scheduled date starts a new one.</p>
+</div>
 <fieldset id="weekdays" hidden>
 <legend>Repeat on</legend>
 <div class="week-strip">

@@ -1,6 +1,6 @@
 # Tasks authenticated connection + Android update contract
 
-This supersedes the unauthenticated/offline-cache assumptions in `api.md`. Existing task/occurrence JSON shapes and recurrence rules stay unchanged. All task data/history remains on the server; clients may hold it in memory only while authenticated and connected. No persistent task payloads or task-order caches on devices. On connection loss/sign-out/account switch clear task state, disable access/writes, and remove legacy task caches.
+This supersedes the unauthenticated/offline-cache assumptions in `api.md`. Task and occurrence shapes remain backward compatible; `api.md` defines recurrence and the optional completion-window fields. All task data/history remains on the server; clients may hold it in memory only while authenticated and connected. No persistent task payloads or task-order caches on devices. On connection loss/sign-out/account switch clear task state, disable access/writes, and remove legacy task caches.
 
 The server is Go 1.26.11+ with pure-Go SQLite. Build from the repository root with `CGO_ENABLED=0 go build -o bin/tasks ./cmd/tasks`; `go run ./cmd/tasks` accepts the same CLI commands. The Tasks rebrand preserves technical compatibility identifiers and signing/storage identity; see `docs/rebranding.md`.
 

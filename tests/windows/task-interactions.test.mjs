@@ -89,6 +89,6 @@ test('Edit uses the guarded draft editor', () => {
   assert.match(workspace, /client\.EditWorkspaceTaskAsync\(/);
   assert.match(code, /client\.ArchiveTaskAsync\(/);
   assert.match(code, /workspace.BeginEdit\(client.State\)/);
-  assert.match(workspace, /ConfirmSaved\(client.State, savedId\)/);
+  assert.match(workspace, /ConfirmSaved\(client.State, savedId, payload.CompletionWindow\)/);
   assert.match(code, /editorSubmission: true/);
 });

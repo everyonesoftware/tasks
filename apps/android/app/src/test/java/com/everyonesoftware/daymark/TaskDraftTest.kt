@@ -3,6 +3,12 @@ import java.time.LocalDate
 import org.junit.Assert.*
 import org.junit.Test
 class TaskDraftTest {
+ @Test fun editingRoundTripsWindowModeWithoutChangingTheOpeningDate() {
+  val raw="""{"date":"2026-02-02","today":[],"upcoming":[],"progress":{"completed":0,"total":0},"tasks":[{"id":"fixture","title":"Monthly","notes":"","category":"Personal","repeat":"monthly","interval":1,"startDate":"2026-01-31","priority":0,"createdAt":"2026-01-31T00:00:00Z","completionWindow":true}]}"""
+  val body=TaskDraft.fromTask(parseState(raw).tasks.single(),true).json()
+  assertTrue(body.optBoolean("completionWindow"))
+  assertEquals("2026-01-31",body.getString("startDate"))
+ }
  @Test fun weeklyPreviewStopsAtLastSupportedDate() {
   val draft=TaskDraft(title="Boundary",repeat="weekly",startDate="9999-12-29",weekdays=setOf(3,4,5,6,7))
   val last=LocalDate.parse("9999-12-31")

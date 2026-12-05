@@ -70,6 +70,11 @@ func Open(path string) (*Store, error) {
 				return e
 			}
 		}
+		if !columns["completionWindow"] {
+			if _, e = c.ExecContext(context.Background(), "ALTER TABLE tasks ADD COLUMN completionWindow INTEGER NOT NULL DEFAULT 0 CHECK(completionWindow IN (0,1))"); e != nil {
+				return e
+			}
+		}
 		// A rolled-back server updates repeat without writing weekdayMask. Normalize
 		// in SQLite so those edits succeed without retaining stale weekdays.
 		if _, e = c.ExecContext(context.Background(), `
@@ -84,6 +89,12 @@ AFTER UPDATE OF repeat, weekdayMask ON tasks
 WHEN NEW.repeat <> 'weekly' AND NEW.weekdayMask <> 0
 BEGIN
 	UPDATE tasks SET weekdayMask=0 WHERE rowid=NEW.rowid;
+END;
+CREATE TRIGGER IF NOT EXISTS tasks_clear_unsupported_window
+AFTER UPDATE OF repeat ON tasks
+WHEN NEW.repeat NOT IN ('daily','weekly','monthly') AND NEW.completionWindow <> 0
+BEGIN
+	UPDATE tasks SET completionWindow=0 WHERE rowid=NEW.rowid;
 END;
 UPDATE tasks SET weekdayMask=0 WHERE repeat <> 'weekly' AND weekdayMask <> 0;`); e != nil {
 			return e

@@ -33,7 +33,9 @@ public class MutationTests
         using var c = new TasksClient(new ClientTests.Vault(), h); await c.SignInAsync("https://example.test", "u", "password", ClientTests.Date);
         var occurrence = c.State!.Today[0];
         if (undo) await c.UndoAsync(occurrence, ClientTests.Date); else await c.CompleteAsync(occurrence, ClientTests.Date);
-        Assert.Equal(!undo, c.State!.Today[0].Completed); Assert.Equal("b", c.Current!.TaskId);
+        Assert.Equal(!undo, c.State!.Today[0].Completed);
+        // Without an explicit focus override, undo returns the item to its server-ranked position.
+        Assert.Equal(undo ? "a" : "b", c.Current!.TaskId);
         using var json = JsonDocument.Parse(body!); Assert.Equal("a", json.RootElement.GetProperty("taskId").GetString()); Assert.Equal("2026-11-15", json.RootElement.GetProperty("date").GetString());
         Assert.Equal(undo ? "/api/occurrences/undo" : "/api/occurrences/complete", h.Paths[^1]);
         h.Respond = (_, _) => Task.FromResult(ClientTests.Reply("secret", HttpStatusCode.InternalServerError));

@@ -50,6 +50,12 @@ func (s *Store) completion(data map[string]any, undo bool) (map[string]any, erro
 		if due.After(on) || !latest.Equal(due) {
 			return apiError("Occurrence must be scheduled and not in the future")
 		}
+		if task["completionWindow"] == true {
+			active, _ := taskAround(task, start, on)
+			if active != due {
+				return apiError("This completion window has already reset")
+			}
+		}
 		if undo {
 			_, err = c.ExecContext(context.Background(), "DELETE FROM completions WHERE taskId=? AND dueDate=?", id, due.Format("2006-01-02"))
 		} else {

@@ -411,6 +411,19 @@ textarea {
   color:var(--muted);
   font-size:14px;
   margin-top:5px}
+#completion-window label {
+  display:flex;
+  align-items:center;
+  gap:10px;
+  min-height:44px;
+  margin-bottom:0;
+  cursor:pointer}
+#completion-window input {
+  width:20px;
+  min-height:0;
+  height:20px;
+  margin:0;
+  accent-color:var(--accent)}
 #weekdays {
   border:0;
   padding:0;

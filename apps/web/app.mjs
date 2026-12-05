@@ -17,7 +17,9 @@ const dateLabel = date => new Date(`${date}T12:00:00`).toLocaleDateString(undefi
 const weeklyDateLabel = new Intl.DateTimeFormat(undefined, {timeZone:'UTC',weekday:'short',month:'short',day:'numeric'});
 const weekdayBoxes = [...document.querySelectorAll('#weekdays input[type=checkbox]')];
 let automaticWeekday = true;
+let originalWindow = false;
 const selectedWeekdays = () => weekdayBoxes.filter(box=>box.checked).map(box=>Number(box.value));
+const canUseWindow = repeat => ['daily','weekly','monthly'].includes(repeat);
 const schedule = task => task.repeat === 'once' ? 'One time' : `Every ${task.interval > 1 ? `${task.interval} ` : ''}${({daily:'day',weekly:'week',monthly:'month',yearly:'year'})[task.repeat]}${task.interval > 1 ? 's' : ''}`;
 let state = null, connected = false, pending = false, refreshing = false;
 let view = 'today', editingId = null, archiveId = null, returnFocus = null;
@@ -95,7 +97,8 @@ async function refresh() {
 }
 function disabled() { return canMutate(state, connected, pending, localDate()) ? '' : 'disabled'; }
 function metadata(row, due = false) {
-  return `${esc(schedule(row))} · ${esc(row.category)}${row.priority ? ` · ${row.priority === 2 ? 'High' : 'Medium'} priority` : ''}${due ? ` · Due ${esc(row.dueDate)}` : ''}${row.overdue ? ` · Overdue since ${esc(row.dueDate)}` : ''}`;
+  const timing = row.deadline ? ` · Resets ${esc(row.deadline)}` : due ? ` · Due ${esc(row.dueDate)}` : '';
+  return `${esc(schedule(row))} · ${esc(row.category)}${row.priority ? ` · ${row.priority === 2 ? 'High' : 'Medium'} priority` : ''}${timing}${row.overdue ? ` · Overdue since ${esc(row.dueDate)}` : ''}`;
 }
 function render() {
   const focused = document.activeElement;
@@ -181,7 +184,12 @@ function renderToday() {
     focus = `<section class="focus-card empty"><span class="focus-eyebrow">${total ? 'Today, complete' : 'Nothing due today'}</span><h2>${total ? 'You’ve made room for the rest of your day.' : 'A little breathing room.'}</h2><p>Your upcoming tasks will be here when they’re due.</p></section>`;
   }
   const emptyQueue = !state.tasks.length ? '<h2 class="queue-title">Waiting tasks</h2><p class="muted">No tasks yet. Your queue will build as you add them.</p>' : '';
-  $('#view').innerHTML = `<h1>One thing at a time.</h1><p class="page-sub">${esc(dateLabel(state.date))} · ${waiting.length} ${waiting.length === 1 ? 'task' : 'tasks'} remaining</p>${progress}<div class="work-layout">${focus}<section class="queue" aria-label="The rest of today">${waiting.length > 1 ? `<h2 class="queue-title">Still to come <span>${waiting.length-1} tasks</span></h2>${waiting.slice(1).map((row,i)=>`<div class="queue-item"><button class="queue-row" data-pick="${esc(row.occurrenceId)}" data-focus-key="pick-${esc(row.occurrenceId)}" ${pending ? 'disabled' : ''}><span class="queue-number">${String(i+2).padStart(2,'0')}</span><span class="row-copy"><strong>${esc(row.title)}</strong><small>${metadata(row)}</small></span><span aria-hidden="true">›</span></button>${taskMenu(row.taskId,row.title)}</div>`).join('')}` : emptyQueue}</section></div>${done.length ? `<details id="completed" class="completed"><summary>Completed today (${done.length})</summary>${done.map(row=>`<div class="done-row"><span aria-hidden="true">✓</span><button class="completed-task" data-pick="${esc(row.occurrenceId)}" data-focus-key="pick-${esc(row.occurrenceId)}">${esc(row.title)}</button><button data-undo="${esc(row.occurrenceId)}" data-focus-key="undo-${esc(row.occurrenceId)}" aria-label="Undo completion of ${esc(row.title)}" ${disabled()}>Undo</button>${taskMenu(row.taskId,row.title)}</div>`).join('')}</details>` : ''}`;
+  const completedRows = done.map(row => {
+    const canUndo = occurrenceActions(state, row.occurrenceId, connected, false, state.date).undo;
+    const undo = canUndo ? `<button data-undo="${esc(row.occurrenceId)}" data-focus-key="undo-${esc(row.occurrenceId)}" aria-label="Undo completion of ${esc(row.title)}" ${disabled()}>Undo</button>` : '';
+    return `<div class="done-row"><span aria-hidden="true">✓</span><button class="completed-task" data-pick="${esc(row.occurrenceId)}" data-focus-key="pick-${esc(row.occurrenceId)}">${esc(row.title)}</button>${undo}${taskMenu(row.taskId,row.title)}</div>`;
+  }).join('');
+  $('#view').innerHTML = `<h1>One thing at a time.</h1><p class="page-sub">${esc(dateLabel(state.date))} · ${waiting.length} ${waiting.length === 1 ? 'task' : 'tasks'} remaining</p>${progress}<div class="work-layout">${focus}<section class="queue" aria-label="The rest of today">${waiting.length > 1 ? `<h2 class="queue-title">Still to come <span>${waiting.length-1} tasks</span></h2>${waiting.slice(1).map((row,i)=>`<div class="queue-item"><button class="queue-row" data-pick="${esc(row.occurrenceId)}" data-focus-key="pick-${esc(row.occurrenceId)}" ${pending ? 'disabled' : ''}><span class="queue-number">${String(i+2).padStart(2,'0')}</span><span class="row-copy"><strong>${esc(row.title)}</strong><small>${metadata(row)}</small></span><span aria-hidden="true">›</span></button>${taskMenu(row.taskId,row.title)}</div>`).join('')}` : emptyQueue}</section></div>${done.length ? `<details id="completed" class="completed"><summary>Completed today (${done.length})</summary>${completedRows}</details>` : ''}`;
 }
 function renderUpcoming() {
   let previous = '';
@@ -209,6 +217,7 @@ function openTask(id, trigger) {
   if (!task) return;
   $('#task-form').reset();
   for (const key of ['title','notes','category','repeat','interval','startDate','priority']) $('#task-form').elements[key].value = task[key];
+  originalWindow = $('#completionWindow').checked = task.completionWindow === true;
   // A saved weekly schedule stays anchored to its original selection, even if its start changes.
   automaticWeekday = task.repeat !== 'weekly';
   const savedDays = task.weekdays ?? [weekdayOf(task.startDate)];
@@ -236,8 +245,11 @@ function updateScheduleDraft() {
   intervalField.disabled = repeat === 'once';
   $('#interval-label').textContent = ({once:'Every interval',daily:'Every days',weekly:'Interval (weeks)',monthly:'Every months',yearly:'Every years'})[repeat];
   const weekly = repeat === 'weekly';
+  const window = canUseWindow(repeat) && $('#completionWindow').checked;
+  $('#completion-window').hidden = !canUseWindow(repeat) || (state?.supportsCompletionWindows !== true && !window && !originalWindow);
   $('#weekdays').hidden = $('#weekly-preview').hidden = !weekly;
-  $('#start-date-label').textContent = weekly ? 'Start date' : 'First due date';
+  $('#weekdays legend').textContent = window ? 'Reset on' : 'Repeat on';
+  $('#start-date-label').textContent = weekly || window ? 'Start date' : 'First due date';
   if (!weekly) { setWeekdayError(false); return; }
   const start = $('#startDate').value;
   if (automaticWeekday) {
@@ -249,12 +261,12 @@ function updateScheduleDraft() {
   const interval = Number(intervalField.value);
   const names = weekdayBoxes.filter(box=>box.checked).map(box=>box.nextElementSibling.textContent);
   $('#weekly-rule').textContent = !weekdays.length ? 'No weekdays selected' : !intervalField.validity.valid ?
-    'Enter an interval from 1 to 365' : `${interval === 1 ? 'Every week' : `Every ${interval} weeks`} on ${names.join(', ')}`;
+    'Enter an interval from 1 to 365' : `${window ? 'Resets ' : ''}${interval === 1 ? (window ? 'every week' : 'Every week') : `${window ? 'every' : 'Every'} ${interval} weeks`} on ${names.join(', ')}`;
   const dates = nextWeeklyDates(start, editingId ? localDate() : start, interval, weekdays);
   const dateList = $('#weekly-dates');
   dateList.replaceChildren();
   if (dates.length) {
-    dateList.append(`${editingId ? 'Next' : 'First'} ${dates.length}: `);
+    dateList.append(`${editingId ? 'Next' : 'First'} ${dates.length}${window ? ' window starts' : ''}: `);
     dates.forEach((date,index)=> {
       const time = document.createElement('time');
       time.dateTime = date;
@@ -270,10 +282,11 @@ async function mutate(path, method, body, afterSuccess, errorTarget) {
   mutationVersion += 1;
   pending = true; notify(''); render();
   try {
-    if (body?.weekdays) {
-      // An older server may accept the write but silently discard weekdays. Check just before writing.
+    if (body?.weekdays || typeof body?.completionWindow === 'boolean') {
+      // Recheck capabilities before sending an explicitly selected scheduling option.
       acceptState(await request(`/api/state?date=${localDate()}`));
-      if (state?.supportsWeekdays !== true) throw new Error('This server does not support weekday schedules. Update your Tasks server before saving a weekly schedule.');
+      if (body.weekdays && state?.supportsWeekdays !== true) throw new Error('This server does not support weekday schedules. Update your Tasks server before saving a weekly schedule.');
+      if (typeof body.completionWindow === 'boolean' && state?.supportsCompletionWindows !== true) throw new Error('Update your Tasks server before saving a completion window.');
     }
     const result = await request(path, {method, ...(body ? {body:JSON.stringify(body)} : {})});
     if (result?.today) acceptState(result);
@@ -287,6 +300,12 @@ async function mutate(path, method, body, afterSuccess, errorTarget) {
       if (!saved || saved.repeat !== body.repeat || saved.startDate !== body.startDate || saved.interval !== body.interval ||
           saved.weekdays?.join(',') !== body.weekdays.join(',')) {
         throw new Error('The server did not confirm this weekly schedule. Check the saved task before retrying.');
+      }
+    }
+    if (typeof body?.completionWindow === 'boolean') {
+      const saved = state?.tasks.find(task=>task.id === result?.id);
+      if (!saved || (saved.completionWindow === true) !== body.completionWindow) {
+        throw new Error('The server did not confirm the completion window. Check the saved task before retrying.');
       }
     }
     afterSuccess();
@@ -405,6 +424,7 @@ $('#task-form').addEventListener('submit', event => {
   const body = Object.fromEntries(['title','notes','category','repeat','startDate'].map(key=>[key,fields[key].value]));
   body.title = body.title.trim(); body.category = body.category.trim() || 'Personal';
   body.interval = body.repeat === 'once' ? 1 : Number(fields.interval.value); body.priority = Number(fields.priority.value);
+  if (canUseWindow(body.repeat) && (originalWindow || $('#completionWindow').checked)) body.completionWindow = $('#completionWindow').checked;
   if (!body.title) { setError('#form-error','Enter a task title.'); $('#title').focus(); return; }
   if (body.repeat === 'weekly') {
     body.weekdays = selectedWeekdays();
@@ -414,6 +434,7 @@ $('#task-form').addEventListener('submit', event => {
   mutate(editingId ? `/api/tasks/${encodeURIComponent(editingId)}` : '/api/tasks', editingId ? 'PUT' : 'POST', body, ()=> { $('#task-dialog').close(); notify(editingId ? 'Task updated.' : 'Task added.'); }, '#form-error');
 });
 $('#repeat').addEventListener('change', updateScheduleDraft);
+$('#completionWindow').addEventListener('change', updateScheduleDraft);
 for (const id of ['#startDate','#interval']) $(id).addEventListener('input', updateScheduleDraft);
 $('#weekdays').addEventListener('change', ()=> { automaticWeekday = false; updateScheduleDraft(); });
 for (const dialog of document.querySelectorAll('dialog')) {

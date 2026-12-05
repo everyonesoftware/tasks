@@ -26,7 +26,7 @@ test('task activation opens a dedicated page, never a task dialog', () => {
 test('acknowledged create stays bound to editor until exact readback', () => {
  assert.match(screen, /createSubmitted/);
  assert.match(screen, /savedTaskId/);
- assert.match(screen, /data\?\.tasks\?\.find \{it\.id==state\.savedTaskId\}/);
+ assert.match(screen, /data\?\.tasks\?\.any \{it\.id==state\.savedTaskId && \(expectedWindow==null \|\| it\.completionWindow==expectedWindow\)\}/);
  assert.match(screen, /Created task is not available/);
  assert.match(screen, /onFinishCreateEditor/);
 });

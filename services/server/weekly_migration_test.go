@@ -44,6 +44,9 @@ INSERT INTO completions VALUES('legacy','2026-01-08','2026-01-08','2026-01-08T01
 	if _, present := tasks[0]["weekdays"]; present {
 		t.Fatalf("legacy task must omit explicit weekdays: %v", tasks[0])
 	}
+	if _, present := tasks[0]["completionWindow"]; present {
+		t.Fatalf("migration must not infer a completion window: %v", tasks[0])
+	}
 	today, upcoming := state["today"].([]map[string]any), state["upcoming"].([]map[string]any)
 	if len(today) != 1 || today[0]["occurrenceId"] != "legacy@2026-01-08" || today[0]["completed"] != true ||
 		len(upcoming) != 1 || upcoming[0]["occurrenceId"] != "legacy@2026-01-22" {

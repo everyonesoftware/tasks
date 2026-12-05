@@ -41,7 +41,7 @@ public sealed class TaskWorkspace
         var weekdays = task.Weekdays;
         if (state!.SupportsWeekdays && task.Repeat == "weekly" && weekdays is null && TaskEditDraft.ParseDate(task.StartDate) is { } start)
             weekdays = [TaskEditDraft.Weekday(start)];
-        Draft = new(new(task.Title, task.Notes, task.Category, task.Repeat, task.Interval, task.StartDate, task.Priority, weekdays));
+        Draft = new(new(task.Title, task.Notes, task.Category, task.Repeat, task.Interval, task.StartDate, task.Priority, weekdays, task.CompletionWindow ? true : null));
         Mode = "edit";
         return true;
     }
@@ -83,12 +83,12 @@ public sealed class TaskWorkspace
                 ReferenceEquals(Draft, draft) && TaskId == taskId && session == invocationSession && date == invocationDate,
             cancellationToken);
         if (invocationSession != client.Session || invocationDate != currentDate() || !ReferenceEquals(Draft, draft)) return false;
-        return savedId is not null && ConfirmSaved(client.State, savedId);
+        return savedId is not null && ConfirmSaved(client.State, savedId, payload.CompletionWindow);
     }
 
-    public bool ConfirmSaved(DayState? state, string taskId)
+    public bool ConfirmSaved(DayState? state, string taskId, bool? completionWindow = null)
     {
-        if (!IsCurrent(state) || state!.Tasks.All(t => t.Id != taskId)) return false;
+        if (!IsCurrent(state) || state!.Tasks.All(t => t.Id != taskId || (completionWindow is { } window && t.CompletionWindow != window))) return false;
         var occurrences = state!.Today.Concat(state.Upcoming).Where(o => o.TaskId == taskId).ToArray();
         if (occurrences.All(o => o.OccurrenceId != OccurrenceId))
             OccurrenceId = (Origin == "upcoming" ? state.Upcoming.FirstOrDefault(o => o.TaskId == taskId) : null)?.OccurrenceId
@@ -119,6 +119,8 @@ public sealed class TaskEditDraft(TaskDraft original)
     public string Repeat { get; set; } = original.Repeat;
     public double Interval { get; set; } = original.Interval;
     public string? StartDate { get; set; } = original.StartDate;
+    public bool? CompletionWindow { get; set; } = original.CompletionWindow;
+    public bool CanUseCompletionWindow => Repeat is "daily" or "weekly" or "monthly";
     public IReadOnlyList<int> Weekdays => selectedWeekdays?.ToArray() ?? [ParseDate(StartDate) is { } start ? Weekday(start) : 1];
 
     internal static DateOnly? ParseDate(string? value) => DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) ? date : null;
@@ -166,7 +168,7 @@ public sealed class TaskEditDraft(TaskDraft original)
         return new(summary, dates);
     }
 
-    public TaskDraft ToPayload(bool supportsWeekdays = true)
+    public TaskDraft ToPayload(bool supportsWeekdays = true, bool supportsCompletionWindows = true)
     {
         var interval = Repeat == "once" ? 1 : Interval;
         if (string.IsNullOrWhiteSpace(Title) || !new[] { "once", "daily", "weekly", "monthly", "yearly" }.Contains(Repeat) ||
@@ -178,6 +180,9 @@ public sealed class TaskEditDraft(TaskDraft original)
         if (!supportsWeekdays && weekdays is not null && !MatchesStartWeekday(weekdays, StartDate))
             throw new ArgumentException("This server cannot save the selected weekdays. Reconnect to a compatible server before saving this schedule.");
         if (!supportsWeekdays) weekdays = null;
-        return original with { Title = Title.Trim(), Repeat = Repeat, Interval = (int)interval, StartDate = StartDate!, Weekdays = weekdays };
+        var window = CanUseCompletionWindow ? CompletionWindow : null;
+        if (window is not null && !supportsCompletionWindows)
+            throw new ArgumentException("Update your Tasks server before saving a completion window.");
+        return original with { Title = Title.Trim(), Repeat = Repeat, Interval = (int)interval, StartDate = StartDate!, Weekdays = weekdays, CompletionWindow = window };
     }
 }

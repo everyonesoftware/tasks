@@ -7,6 +7,7 @@ test('popup actions revalidate the latest occurrence and current date',()=>{
   const actions=(s,id='one',connected=true,pending=false,date=state.date)=>occurrenceActions(s,id,connected,pending,date);
   assert.deepEqual(actions(state),{makeCurrent:true,complete:true,undo:false});
   assert.deepEqual(actions({...state,today:[{...row,completed:true}]}),{makeCurrent:false,complete:false,undo:true});
+  assert.deepEqual(actions({...state,today:[{...row,dueDate:'2026-11-17',deadline:state.date,completed:true}]}),{makeCurrent:false,complete:false,undo:false});
   for(const result of [actions(state,'future'),actions(state,'removed'),actions(state,'one',false),actions(state,'one',true,true),actions(state,'one',true,false,'2026-11-19'),actions(null)]) assert.deepEqual(result,{makeCurrent:false,complete:false,undo:false});
 });
 test('completed disclosure retains explicit choice without a rendered list and resets for date or account',()=>{

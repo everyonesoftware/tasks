@@ -18,6 +18,9 @@ internal sealed class TaskEditor
     private readonly TextBox title;
     private readonly NumberBox interval;
     private readonly CalendarDatePicker date;
+    private readonly CheckBox completionWindow = new() { Content = "Complete any time before reset", Tag = "window", MinHeight = 44 };
+    private readonly TextBlock windowHelp = new() { Text = "The first scheduled date opens the window. Finish before the next scheduled date starts a new one.", TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock weekLabel = new() { Text = "Repeat on" };
     private readonly TaskEditDraft draft;
     private readonly bool isNew;
     private readonly DateOnly today;
@@ -33,6 +36,7 @@ internal sealed class TaskEditor
     private readonly TextBlock error = new() { TextWrapping = TextWrapping.Wrap, Foreground = new SolidColorBrush(Color.FromArgb(255, 242, 181, 173)) };
     private bool saving;
     private bool supportsWeekdays;
+    private bool supportsCompletionWindows;
     private bool updatingWeek;
 
     public TaskEditor(TaskEditDraft draft, EditorOperationGate operations, Func<TaskDraft, Task> save, Action cancelEdit, DateOnly today, bool isNew)
@@ -56,6 +60,15 @@ internal sealed class TaskEditor
         if (DateOnly.TryParseExact(draft.StartDate, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var firstDue))
             date.Date = new DateTimeOffset(firstDue.ToDateTime(TimeOnly.MinValue));
         BuildWeek(operations);
+        completionWindow.IsChecked = draft.CompletionWindow == true;
+        void WindowChanged(object sender, RoutedEventArgs args)
+        {
+            draft.CompletionWindow = completionWindow.IsChecked == true ? true : draft.CompletionWindow is not null ? false : null;
+            error.Text = string.Empty;
+            RefreshWeek();
+        }
+        completionWindow.Checked += WindowChanged;
+        completionWindow.Unchecked += WindowChanged;
         title.TextChanged += (_, _) => draft.Title = title.Text;
         repeat.SelectionChanged += (_, _) =>
         {
@@ -84,7 +97,7 @@ internal sealed class TaskEditor
             if (saving || !operations.CanSubmit) return;
             TaskDraft payload;
             // Verification uses only the acknowledged ID, even if support changed since the write.
-            try { payload = draft.ToPayload(supportsWeekdays || draft.AcknowledgedCreationId is not null); }
+            try { payload = draft.ToPayload(supportsWeekdays || draft.AcknowledgedCreationId is not null, supportsCompletionWindows || draft.AcknowledgedCreationId is not null); }
             catch (ArgumentException ex) { error.Text = ex.Message; return; }
             saving = true;
             error.Text = string.Empty;
@@ -95,7 +108,8 @@ internal sealed class TaskEditor
         };
         title.Tag = "name"; repeat.Tag = "repeat"; interval.Tag = "interval"; date.Tag = "date";
         cancel.Tag = "cancel"; submit.Tag = "submit";
-        foreach (var element in new UIElement[] { title, repeat, interval, week, date, weekPreview, error, cancel, submit }) Panel.Children.Add(element);
+        foreach (var element in new UIElement[] { title, repeat, interval, completionWindow, windowHelp, week, date, weekPreview, error, cancel, submit }) Panel.Children.Add(element);
+        RefreshWeek();
         UpdateSubmission(operations);
     }
 
@@ -158,24 +172,29 @@ internal sealed class TaskEditor
             for (var i = 0; i < labels.Length; i++) labels[i].Text = args.NewSize.Width < 250 ? compact[i] : names[i][..3];
         };
         AutomationProperties.SetLiveSetting(rule, AutomationLiveSetting.Polite);
-        week.Children.Add(new TextBlock { Text = "Repeat on" });
+        week.Children.Add(weekLabel);
         week.Children.Add(new Border { Child = weekGrid, BorderBrush = line, BorderThickness = new(1), CornerRadius = new(8) });
         weekPreview.Children.Add(rule);
         weekPreview.Children.Add(dueDates);
     }
 
-    public void UpdateWeekdaySupport(bool available)
+    public void UpdateScheduleSupport(bool weekdays, bool windows)
     {
-        if (supportsWeekdays == available) return;
-        supportsWeekdays = available;
+        if (supportsWeekdays == weekdays && supportsCompletionWindows == windows) return;
+        supportsWeekdays = weekdays;
+        supportsCompletionWindows = windows;
         RefreshWeek();
     }
 
     private void RefreshWeek()
     {
         var visible = supportsWeekdays && draft.Repeat == "weekly";
+        var windowVisible = draft.CanUseCompletionWindow && (supportsCompletionWindows || draft.CompletionWindow is not null);
+        var window = windowVisible && draft.CompletionWindow == true;
+        completionWindow.Visibility = windowHelp.Visibility = windowVisible ? Visibility.Visible : Visibility.Collapsed;
+        weekLabel.Text = window ? "Reset on" : "Repeat on";
         week.Visibility = weekPreview.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
-        date.Header = visible ? "Start date" : "First due date";
+        date.Header = visible || window ? "Start date" : "First due date";
         interval.Header = visible ? "Interval (weeks)" : "Every (number of intervals)";
         if (!visible) return;
         var selected = draft.Weekdays;
@@ -191,7 +210,7 @@ internal sealed class TaskEditor
         finally { updatingWeek = false; }
         var preview = draft.PreviewWeek(isNew ? DateOnly.MinValue : today);
         rule.Text = preview.Summary;
-        dueDates.Text = $"{(isNew ? "First" : "Next")} {preview.Dates.Count}: {string.Join(" · ", preview.Dates.Select(d => d.ToString("ddd, MMM d", CultureInfo.InvariantCulture)))}";
+        dueDates.Text = $"{(isNew ? "First" : "Next")} {preview.Dates.Count}{(window ? " window starts" : "")}: {string.Join(" · ", preview.Dates.Select(d => d.ToString("ddd, MMM d", CultureInfo.InvariantCulture)))}";
         dueDates.Visibility = preview.Dates.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -227,7 +246,7 @@ internal sealed class TaskEditor
     {
         if (Panel.XamlRoot is null || Panel.Visibility != Visibility.Visible) return;
         (EditorControls().FirstOrDefault(c => c.Tag as string == key && c.IsEnabled && c.Visibility == Visibility.Visible
-                && (c is not ToggleButton || week.Visibility == Visibility.Visible))
+                && (c.Tag is not string tag || !tag.StartsWith("weekday:", StringComparison.Ordinal) || week.Visibility == Visibility.Visible))
             ?? (title.IsEnabled ? title : submit)).Focus(FocusState.Programmatic);
     });
 }

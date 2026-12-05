@@ -12,6 +12,6 @@ export function createCompletedDisclosure() {
 
 // Resolve against the latest server snapshot; never trust an open popup's old row.
 export function occurrenceActions(state, id, connected, pending, date) {
-  const row = connected && !pending && state?.date === date ? state.today.find(row=>row.occurrenceId === id && row.dueDate <= date) : null;
+  const row = connected && !pending && state?.date === date ? state.today.find(row=>row.occurrenceId === id && row.dueDate <= date && (!row.deadline || date < row.deadline)) : null;
   return {makeCurrent:Boolean(row && !row.completed),complete:Boolean(row && !row.completed),undo:Boolean(row?.completed)};
 }

@@ -90,7 +90,8 @@ private fun schedule(repeat: String, interval: Int): String = when(repeat) {
   fun back() { if(!state.busy) { if(editor) { if(original==null) actions.onFinishCreateEditor();createSubmitted=false;editor=false;original=null;draft=TaskDraft() } else { selectedId=null;occurrenceId=null } } }
   BackHandler(enabled=editor || selectedId!=null) { back() }
   LaunchedEffect(data,pendingCreate,state.savedTaskId) {
-   if(pendingCreate && data?.tasks?.find {it.id==state.savedTaskId}!=null) {
+   val expectedWindow=draft.completionWindow.takeIf {draft.canUseCompletionWindow}
+   if(pendingCreate && data?.tasks?.any {it.id==state.savedTaskId && (expectedWindow==null || it.completionWindow==expectedWindow)}==true) {
     selectedId=state.savedTaskId;occurrenceId=null
     editor=false;original=null;draft=TaskDraft();createSubmitted=false
     actions.onFinishCreateEditor()
@@ -98,7 +99,7 @@ private fun schedule(repeat: String, interval: Int): String = when(repeat) {
   }
   if(editor || selectedId!=null) {
    Surface(Modifier.fillMaxSize().safeDrawingPadding(),color=Slate) {
-    if(editor) TaskEditorPage(original,draft,{draft=it},state.busy,state.editorBusy,writable && !pendingCreate && (original==null || task!=null),state.snapshot.error,pendingCreate,data?.supportsWeekdays,onRefresh=actions.onRefresh,onDismiss=::back,onSave={ value ->
+    if(editor) TaskEditorPage(original,draft,{draft=it},state.busy,state.editorBusy,writable && !pendingCreate && (original==null || task!=null),state.snapshot.error,pendingCreate,data?.supportsWeekdays,data?.supportsCompletionWindows==true,onRefresh=actions.onRefresh,onDismiss=::back,onSave={ value ->
      if(original==null) createSubmitted=true
      actions.onSave(original,value) {
       if(original!=null) {occurrenceId=null;editor=false;original=null;draft=TaskDraft()}
@@ -149,14 +150,14 @@ private fun schedule(repeat: String, interval: Int): String = when(repeat) {
        } else CurrentTask(current,waiting.size>1,writable,actions,onOpen={open(current.taskId,current.occurrenceId)})
       }
       if(waiting.size>1) item { Text("STILL TO COME",style=MaterialTheme.typography.bodySmall,color=Muted) }
-      items(waiting.drop(1),key={it.occurrenceId}) { item -> TaskRow(item.title,schedule(item.repeat,item.interval)+(if(item.overdue) " · Overdue ${item.dueDate}" else "")) {open(item.taskId,item.occurrenceId)} }
+      items(waiting.drop(1),key={it.occurrenceId}) { item -> TaskRow(item.title,schedule(item.repeat,item.interval)+(item.deadline?.let {" · Resets $it"} ?: if(item.overdue) " · Overdue ${item.dueDate}" else "")) {open(item.taskId,item.occurrenceId)} }
       val done=data.today.filter {it.completed}
       if(done.isNotEmpty()) item { TextButton(onClick={expanded.value=!expanded.value},modifier=Modifier.fillMaxWidth().semantics {stateDescription=if(expanded.value) "Expanded" else "Collapsed"}) {Text("Completed today (${done.size})")} }
-      if(expanded.value) items(done,key={"done:${it.occurrenceId}"}) { item -> TaskRow(item.title,"Completed · ${item.dueDate}") {open(item.taskId,item.occurrenceId)} }
+      if(expanded.value) items(done,key={"done:${it.occurrenceId}"}) { item -> TaskRow(item.title,item.deadline?.let {"Completed · Resets $it"} ?: "Completed · ${item.dueDate}") {open(item.taskId,item.occurrenceId)} }
      }
      "Upcoming" -> {
       if(data.upcoming.isEmpty()) item {Text("No upcoming tasks",color=Muted)}
-      items(data.upcoming,key={it.occurrenceId}) {item -> TaskRow(item.title,"${item.dueDate} · ${schedule(item.repeat,item.interval)}") {open(item.taskId,item.occurrenceId)} }
+      items(data.upcoming,key={it.occurrenceId}) {item -> TaskRow(item.title,item.deadline?.let {"Opens ${item.dueDate} · Resets $it"} ?: "${item.dueDate} · ${schedule(item.repeat,item.interval)}") {open(item.taskId,item.occurrenceId)} }
      }
      "Routines" -> {
       if(data.tasks.isEmpty()) item {Text("No tasks yet",color=Muted)}
@@ -197,6 +198,7 @@ private fun schedule(repeat: String, interval: Int): String = when(repeat) {
    Text(item.title,style=MaterialTheme.typography.headlineLarge,modifier=Modifier.fillMaxWidth().clickable(onClick=onOpen).padding(vertical=8.dp))
    Text("View task →",color=Mint,style=MaterialTheme.typography.bodySmall)
    Text(schedule(item.repeat,item.interval),style=MaterialTheme.typography.bodySmall,color=Muted)
+   item.deadline?.let {Text("Resets $it",style=MaterialTheme.typography.bodySmall,color=Muted)}
    if(item.overdue) Text("Overdue · ${item.dueDate}",style=MaterialTheme.typography.bodySmall,color=Mint)
    Row(Modifier.fillMaxWidth().padding(top=14.dp),horizontalArrangement=Arrangement.End) {Button(onClick={actions.onComplete(item)},enabled=writable,shape=RoundedCornerShape(8.dp),modifier=Modifier.heightIn(min=48.dp)) {Text("Mark done")} }
   }
@@ -216,14 +218,14 @@ private fun schedule(repeat: String, interval: Int): String = when(repeat) {
    Text(schedule(task.repeat,task.interval),color=Mint)
    Text("Starts ${task.startDate}",color=Muted)
    val occurrence=data?.detailsOccurrence(task.id,selectedOccurrence,origin)
-   if(occurrence!=null) Text("${if(occurrence.overdue) "Overdue" else "Due"} ${occurrence.dueDate}",color=Muted)
+   if(occurrence!=null) Text(occurrence.deadline?.let {"Resets $it"} ?: "${if(occurrence.overdue) "Overdue" else "Due"} ${occurrence.dueDate}",color=Muted)
    Text("History",style=MaterialTheme.typography.titleLarge)
    if(task.createdAt.isNotBlank()) Text("Created ${task.createdAt}",style=MaterialTheme.typography.bodySmall,color=Muted)
    val available=data?.today.orEmpty().filter {it.taskId==task.id && it.completed}
    available.forEach {Text("Completed ${it.completedAt ?: "occurrence due ${it.dueDate}"}",style=MaterialTheme.typography.bodySmall)}
    Text("Only history available in the current server snapshot is shown. Full completion history is not available here.",style=MaterialTheme.typography.bodySmall,color=Muted)
    error?.let {Text(it,color=MaterialTheme.colorScheme.error)}
-   if(occurrence!=null && occurrence.dueDate<=data!!.date) {
+   if(occurrence!=null && occurrence.isOpenOn(data!!.date)) {
     if(occurrence.completed) OutlinedButton(onClick={actions.onUndo(occurrence)},enabled=writable) {Text("Undo completion")}
     else {
      if(current) Text("Current task",color=Mint) else OutlinedButton(onClick={actions.onPick(occurrence)},enabled=writable) {Text("Make current")}
@@ -236,19 +238,29 @@ private fun schedule(repeat: String, interval: Int): String = when(repeat) {
  }
 }
 
-@Composable private fun TaskEditorPage(task: Task?, draft: TaskDraft, update: (TaskDraft)->Unit, busy: Boolean, fieldBusy: Boolean, writable: Boolean, networkError: String?, pendingCreate: Boolean, supportsWeekdays: Boolean?, onRefresh: ()->Unit, onDismiss: ()->Unit, onSave: (TaskDraft)->Unit) {
+@Composable private fun TaskEditorPage(task: Task?, draft: TaskDraft, update: (TaskDraft)->Unit, busy: Boolean, fieldBusy: Boolean, writable: Boolean, networkError: String?, pendingCreate: Boolean, supportsWeekdays: Boolean?, supportsCompletionWindows: Boolean, onRefresh: ()->Unit, onDismiss: ()->Unit, onSave: (TaskDraft)->Unit) {
  var submitted by remember {mutableStateOf(false)}
  val fieldsEnabled=!fieldBusy && !pendingCreate
- val error=draft.error(supportsWeekdays==true)
+ val window=draft.canUseCompletionWindow && draft.completionWindow==true
+ val error=draft.error(supportsWeekdays==true,supportsCompletionWindows)
  Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(22.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {
   TextButton(onClick=onDismiss,enabled=!busy) {Text(if(task==null) "← Back" else "← Task details")}
   Text(if(task==null) "New task" else "Edit task",style=MaterialTheme.typography.headlineLarge)
   OutlinedTextField(draft.title,{update(draft.copy(title=it.take(200)))},label={Text("Task name")},modifier=Modifier.fillMaxWidth(),enabled=fieldsEnabled,singleLine=true)
   ChoiceField("Repeat",schedule(draft.repeat,1),listOf("once","daily","weekly","monthly","yearly").map {it to schedule(it,1)},fieldsEnabled) {update(draft.copy(repeat=it,interval=if(it=="once") "1" else draft.interval))}
   if(draft.repeat!="once") OutlinedTextField(draft.interval,{update(draft.copy(interval=it))},label={Text("Repeat interval (1–365)")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),modifier=Modifier.fillMaxWidth(),enabled=fieldsEnabled,singleLine=true)
+  if(draft.canUseCompletionWindow && (supportsCompletionWindows || draft.completionWindow!=null)) {
+   Column {
+    Row(Modifier.fillMaxWidth().heightIn(min=48.dp).toggleable(value=window,enabled=fieldsEnabled,role=Role.Checkbox,onValueChange={update(draft.copy(completionWindow=it))}),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+     Checkbox(checked=window,onCheckedChange=null,enabled=fieldsEnabled)
+     Text("Complete any time before reset")
+    }
+    Text("The first scheduled date opens the window. Finish before the next scheduled date starts a new one.",style=MaterialTheme.typography.bodySmall,color=Muted)
+   }
+  }
   if(draft.repeat=="weekly") {
    val chosen=draft.selectedWeekdays
-   WeekStrip(chosen,fieldsEnabled && supportsWeekdays==true) {day,checked ->
+   WeekStrip(chosen,fieldsEnabled && supportsWeekdays==true,window) {day,checked ->
     update(draft.copy(weekdays=if(checked) chosen+day else chosen-day))
    }
    if(supportsWeekdays==false) Text("This server repeats on the start date’s weekday. Update the server to choose other days.",style=MaterialTheme.typography.bodySmall,color=Muted)
@@ -266,7 +278,7 @@ private fun schedule(repeat: String, interval: Int): String = when(repeat) {
    Surface(color=Panel,shape=RoundedCornerShape(8.dp)) {
     Column(Modifier.fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
      Text(summary,color=Mint)
-     if(dates.isNotEmpty()) Text("${if(task==null) "First" else "Next"} ${dates.size}: "+dates.joinToString(" · ") {it.format(PreviewDateFormat)},style=MaterialTheme.typography.bodySmall,color=Muted)
+     if(dates.isNotEmpty()) Text("${if(task==null) "First" else "Next"} ${dates.size}${if(window) " window starts" else ""}: "+dates.joinToString(" · ") {it.format(PreviewDateFormat)},style=MaterialTheme.typography.bodySmall,color=Muted)
     }
    }
   }
@@ -283,10 +295,10 @@ private fun schedule(repeat: String, interval: Int): String = when(repeat) {
   }
  }
 }
-@Composable private fun WeekStrip(selected: Set<Int>, enabled: Boolean, onToggle: (Int,Boolean)->Unit) {
+@Composable private fun WeekStrip(selected: Set<Int>, enabled: Boolean, window: Boolean, onToggle: (Int,Boolean)->Unit) {
  val border=MaterialTheme.colorScheme.outline
  Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {
-  Text("Repeat on",style=MaterialTheme.typography.bodySmall,color=Muted)
+  Text(if(window) "Reset on" else "Repeat on",style=MaterialTheme.typography.bodySmall,color=Muted)
   Surface(shape=RoundedCornerShape(8.dp),color=Panel,border=androidx.compose.foundation.BorderStroke(1.dp,border)) {
    BoxWithConstraints(Modifier.fillMaxWidth()) {
     val compact=maxWidth<(360f*LocalDensity.current.fontScale).dp

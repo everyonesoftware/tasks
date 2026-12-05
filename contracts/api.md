@@ -17,19 +17,23 @@ Task fields:
 - `category`: string, max 60, default `Personal`
 - `repeat`: `once` | `daily` | `weekly` | `monthly` | `yearly`
 - `interval`: integer 1..365, default 1
-- `startDate`: ISO local date; anchors recurrence and is the earliest possible due date
+- `startDate`: ISO local date; anchors recurrence. No scheduled date (fixed due date or window opening) is earlier than `startDate`.
 - `weekdays`: optional for `weekly` tasks only. Nonempty array of distinct ISO weekday integers (`1` Monday through `7` Sunday). Input may be unsorted; task responses and exports return selected days in ascending order. Reject `null`, empty arrays, duplicates, out-of-range values, non-integers, and any presence on a nonweekly task. Legacy weekly tasks omit the field and use the weekday of `startDate`.
+- `completionWindow`: optional boolean, off by default. `true` is allowed for `daily`, `weekly`, and `monthly` tasks. The task is available from the first scheduled date until the next scheduled date opens a new window. Off is omitted in task responses and exports. Existing tasks remain fixed-date unless explicitly changed.
 - `priority`: integer 0..2 (2=high), default 0
 - `createdAt`: UTC ISO timestamp, assigned by server
 
 Occurrence fields are flattened for rendering:
 `occurrenceId` (`taskId@dueDate`), `taskId`, `title`, `notes`, `category`, `repeat`, `interval`, `priority`, `dueDate`, `completed` (boolean), `completedAt` (UTC timestamp or null), `overdue` (boolean).
 
+Window occurrences also include `deadline` (the exclusive local reset date), when it is within the supported calendar range. For these occurrences, `dueDate` is the opening date and remains the identity used by complete/undo and stored completion records. Clients display the reset date, not the opening date, as the deadline.
+
 State:
 ```
 {
   "date": "2026-11-14",
   "supportsWeekdays": true,
+  "supportsCompletionWindows": true,
   "tasks": [Task],
   "today": [Occurrence],
   "upcoming": [Occurrence],
@@ -39,24 +43,28 @@ State:
 
 `supportsWeekdays` is a top-level State capability, not a task or occurrence field. Clients must see `true` from the connected server before sending explicit weekdays; absence means the server does not advertise support. Occurrences never include `weekdays`; read it from the corresponding task.
 
+Clients must see top-level `supportsCompletionWindows: true` before writing an explicit `completionWindow` value.
+
 ## Scheduling rules
 
 - Start with NO sample tasks in real user data.
-- Due list: at most one latest scheduled occurrence per task on or before requested date. An incomplete prior occurrence carries forward as overdue, not many duplicates for missed daily cycles. Older superseded missed cycles are not resurfaced. Today includes completed occurrences due today, plus overdue occurrences completed on the requested date. A completed previous-date occurrence is not counted tomorrow.
+- Fixed-date tasks: at most one latest scheduled incomplete occurrence per task on or before the requested date. An incomplete prior occurrence carries forward as overdue, not many duplicates for missed daily cycles. Older superseded missed cycles are not resurfaced. Today also includes completed occurrences due today, plus overdue occurrences completed on the requested date. A completed previous-date occurrence is not counted tomorrow.
 - Daily = every N calendar days, monthly = every N months, yearly = every N years, anchored at `startDate`. Clamp month-end/leap day but retain the original anchor (Jan 31 -> Feb 28 -> Mar 31; Feb 29 annual -> Feb 28 in non-leap years).
 - Weekly without `weekdays` repeats every N weeks on the weekday of `startDate`. Weekly with `weekdays` repeats on the selected days in every Nth week, counting the Monday-to-Sunday week containing `startDate` as the first active week. No occurrences fall before `startDate`, even in that first week. For example, interval 2, `startDate` `2026-01-08` (Thursday), and `[1,3,5]` are first due on January 9, then January 19, 21, and 23, 2026.
 - One-time tasks do not recur.
-- Sort today's incomplete occurrences by dueDate ascending, then priority descending, then createdAt/id; completed occurrences last. UI suggests the first incomplete occurrence, but lets the user pick any waiting occurrence.
+- Window tasks open at local midnight on each scheduled date and reset at local midnight on the next scheduled date. For a weekly task resetting Mondays, Monday opens the window and the following Monday starts a new one; finish by the end of Sunday. If multiple weekdays are selected, each is a reset boundary. Missed windows expire without becoming overdue. Completing a window removes it from the waiting list until it resets; completion is still shown on the day it was recorded.
+- Sort today's incomplete occurrences by effective deadline ascending (`deadline` for windows, `dueDate` otherwise), then priority descending, then createdAt/id; completed occurrences last. UI suggests the first incomplete occurrence, but manual focus actions can temporarily override the default order.
 - `upcoming` contains the next scheduled occurrence strictly after requested date, one per task, sorted dueDate/priority. Future one-time tasks appear; completed one-time tasks do not.
 - Completing an occurrence is idempotent and does not delete the task. Store `completedOn` (client date) and `completedAt` (UTC). Undo removes only that completion.
-- Mutation validation: task exists and active, dueDate is an actual scheduled occurrence, dueDate <= supplied client date; reject invalid/future completions. Archived tasks are excluded everywhere.
+- Mutation validation: task exists and active, dueDate is an actual scheduled occurrence, dueDate <= supplied client date; reject invalid/future completions. For window tasks the client date must also be before the reset; expired windows cannot be completed or undone. Archived tasks are excluded everywhere.
 - All writes use transactions and parameterized SQLite. Task edits keep id and creation timestamp. Updating a schedule does not manufacture completions. Archive deletes task from active lists, retaining history in database.
 
 ## Routes
 
 - `GET /api/state?date=YYYY-MM-DD` -> State. Missing date uses server local current date.
-- `POST /api/tasks` -> 201 Task. Input fields title, notes, category, repeat, interval, startDate, priority, weekdays as above. title and startDate required; repeat defaults once.
+- `POST /api/tasks` -> 201 Task. Input fields title, notes, category, repeat, interval, startDate, priority, weekdays, completionWindow as above. title and startDate required; repeat defaults once.
 - `PUT /api/tasks/{id}` -> 200 Task. Full editable-field replacement using the same validation/defaults as create, except that omitting `weekdays` on a weekly-to-weekly edit preserves any explicit selection. A supplied valid array replaces that selection. Changing away from weekly clears the selection; changing back without `weekdays` uses the implicit weekday.
+  Omitting `completionWindow` preserves the mode on a supported repeat; `false` explicitly disables it. Switching to once or yearly clears the mode. Edits never rewrite completion history.
 - `DELETE /api/tasks/{id}` -> 204. Archive, not destructive erase.
 - `POST /api/occurrences/complete` -> 200 State. Body `{ "taskId": "...", "dueDate": "...", "date": "..." }`.
 - `POST /api/occurrences/undo` -> 200 State. Same body. Idempotent.

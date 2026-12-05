@@ -484,7 +484,7 @@ internal sealed class MainWindow : Window
                 taskEditor = new TaskEditor(draft, operations, SaveWorkspaceAsync, CancelWorkspaceEdit, Today, isNew: workspace.TaskId is null);
                 Find<StackPanel>("TaskEditorPanel").Children.Add(taskEditor.Panel);
             }
-            taskEditor.UpdateWeekdaySupport(state.SupportsWeekdays);
+            taskEditor.UpdateScheduleSupport(state.SupportsWeekdays, state.SupportsCompletionWindows);
         }
         foreach (var (name, route, label) in new[] { ("TodayNav", "today", "Today"), ("UpcomingNav", "upcoming", "Upcoming"), ("RoutinesNav", "routines", "Routines"), ("SettingsNav", "settings", "Settings") })
         {
@@ -531,7 +531,9 @@ internal sealed class MainWindow : Window
         if (page == "upcoming")
         {
             foreach (var occurrence in state.Upcoming)
-                Find<StackPanel>("ListPanel").Children.Add(OccurrenceRow(occurrence, $"{occurrence.DueDate}  ·  {Schedule(occurrence.Repeat, occurrence.Interval)}"));
+                Find<StackPanel>("ListPanel").Children.Add(OccurrenceRow(occurrence, occurrence.Deadline is null
+                    ? $"{occurrence.DueDate}  ·  {Schedule(occurrence.Repeat, occurrence.Interval)}"
+                    : $"Opens {occurrence.DueDate}  ·  Resets {occurrence.Deadline}"));
             if (state.Upcoming.Count == 0) Find<StackPanel>("ListPanel").Children.Add(Secondary("No upcoming tasks."));
         }
         if (page == "routines")
@@ -539,7 +541,7 @@ internal sealed class MainWindow : Window
             foreach (var task in state.Tasks)
             {
                 var occurrence = state.Today.FirstOrDefault(o => o.TaskId == task.Id) ?? state.Upcoming.FirstOrDefault(o => o.TaskId == task.Id);
-                var metadata = $"{Schedule(task.Repeat, task.Interval)}  ·  First due {task.StartDate}";
+                var metadata = $"{Schedule(task.Repeat, task.Interval)}  ·  {(task.CompletionWindow ? "Starts" : "First due")} {task.StartDate}";
                 var row = Row(task.Title, metadata);
                 row.Tag = FocusKey(task.Id, occurrence?.OccurrenceId);
                 row.Click += (_, _) => OpenDetails(task.Id, occurrence?.OccurrenceId);
@@ -566,7 +568,7 @@ internal sealed class MainWindow : Window
         }
     }
 
-    private static string Metadata(Occurrence occurrence) => $"{Schedule(occurrence.Repeat, occurrence.Interval)}  ·  {(occurrence.Overdue ? "Overdue · " + occurrence.DueDate : "Due today")}";
+    private static string Metadata(Occurrence occurrence) => $"{Schedule(occurrence.Repeat, occurrence.Interval)}  ·  {(occurrence.Deadline is { } reset ? "Resets " + reset : occurrence.Overdue ? "Overdue · " + occurrence.DueDate : "Due today")}";
     private static string Schedule(string repeat, int interval) => repeat switch
     {
         "daily" => interval == 1 ? "Daily" : $"Every {interval} days",
@@ -675,11 +677,11 @@ internal sealed class MainWindow : Window
         edit.Click += async (_, _) => await EditAsync(task.Id);
         panel.Children.Add(edit);
         panel.Children.Add(Secondary(Schedule(task.Repeat, task.Interval)));
-        panel.Children.Add(Secondary("First due date: " + task.StartDate));
+        panel.Children.Add(Secondary((task.CompletionWindow ? "Start date: " : "First due date: ") + task.StartDate));
         var occurrence = workspace.ResolveOccurrence(client.State);
         if (occurrence is not null)
         {
-            panel.Children.Add(Secondary((occurrence.Completed ? "Completed occurrence due: " : "Occurrence due: ") + occurrence.DueDate));
+            panel.Children.Add(Secondary(occurrence.Deadline is { } reset ? "Resets " + reset : (occurrence.Completed ? "Completed occurrence due: " : "Occurrence due: ") + occurrence.DueDate));
             AddDetailActions(panel, occurrence);
         }
         panel.Children.Add(new TextBlock { Text = "Available history", FontSize = 20, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });

@@ -83,25 +83,32 @@ func (s *Store) Create(data map[string]any) (map[string]any, error) {
 	}
 	task["id"] = uuid()
 	task["createdAt"] = utcNow()
-	_, err = s.db.Exec("INSERT INTO tasks(title,notes,category,repeat,interval,startDate,priority,id,createdAt,ownerId,weekdayMask) VALUES(?,?,?,?,?,?,?,?,?,?,?)", task["title"], task["notes"], task["category"], task["repeat"], task["interval"], task["startDate"], task["priority"], task["id"], task["createdAt"], s.owner, weekdayMask(task))
+	window := task["completionWindow"] == true
+	if !window {
+		delete(task, "completionWindow")
+	}
+	_, err = s.db.Exec("INSERT INTO tasks(title,notes,category,repeat,interval,startDate,priority,id,createdAt,ownerId,weekdayMask,completionWindow) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)", task["title"], task["notes"], task["category"], task["repeat"], task["interval"], task["startDate"], task["priority"], task["id"], task["createdAt"], s.owner, weekdayMask(task), window)
 	if err != nil {
 		return nil, err
 	}
 	return task, nil
 }
 
-const taskColumns = "id,title,notes,category,repeat,interval,startDate,priority,createdAt,archived,weekdayMask"
+const taskColumns = "id,title,notes,category,repeat,interval,startDate,priority,createdAt,archived,weekdayMask,completionWindow"
 
 type scanner interface{ Scan(...any) error }
 
 func scanTask(row scanner, archived bool) (map[string]any, error) {
 	var id, title, notes, category, repeat, start, created string
-	var interval, priority, archive, mask int
-	err := row.Scan(&id, &title, &notes, &category, &repeat, &interval, &start, &priority, &created, &archive, &mask)
+	var interval, priority, archive, mask, window int
+	err := row.Scan(&id, &title, &notes, &category, &repeat, &interval, &start, &priority, &created, &archive, &mask, &window)
 	if err != nil {
 		return nil, err
 	}
 	t := map[string]any{"id": id, "title": title, "notes": notes, "category": category, "repeat": repeat, "interval": interval, "startDate": start, "priority": priority, "createdAt": created}
+	if window != 0 && supportsCompletionWindow(repeat) {
+		t["completionWindow"] = true
+	}
 	if mask != 0 {
 		var days []int
 		for day := 1; day <= 7; day++ {
@@ -128,9 +135,12 @@ func (s *Store) Update(id string, data map[string]any) (map[string]any, error) {
 	err = s.write(func(c *sql.Conn) error {
 		mask := weekdayMask(fields)
 		preserve := fields["repeat"] == "weekly" && mask == 0
+		window, explicitWindow := fields["completionWindow"].(bool)
+		preserveWindow := !explicitWindow && supportsCompletionWindow(fields["repeat"].(string))
 		r, err := c.ExecContext(context.Background(), `UPDATE tasks SET title=?,notes=?,category=?,repeat=?,interval=?,startDate=?,priority=?,
-			weekdayMask=CASE WHEN ? AND repeat='weekly' THEN weekdayMask ELSE ? END
-			WHERE id=? AND ownerId=? AND archived=0`, fields["title"], fields["notes"], fields["category"], fields["repeat"], fields["interval"], fields["startDate"], fields["priority"], preserve, mask, id, s.owner)
+			weekdayMask=CASE WHEN ? AND repeat='weekly' THEN weekdayMask ELSE ? END,
+			completionWindow=CASE WHEN ? THEN completionWindow ELSE ? END
+			WHERE id=? AND ownerId=? AND archived=0`, fields["title"], fields["notes"], fields["category"], fields["repeat"], fields["interval"], fields["startDate"], fields["priority"], preserve, mask, preserveWindow, window, id, s.owner)
 		if err != nil {
 			return err
 		}

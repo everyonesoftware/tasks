@@ -44,7 +44,7 @@ func taskFields(data map[string]any) (map[string]any, error) {
 	if data == nil {
 		return nil, apiError("Expected a JSON object")
 	}
-	allowed := map[string]bool{"title": true, "notes": true, "category": true, "repeat": true, "interval": true, "startDate": true, "priority": true, "weekdays": true}
+	allowed := map[string]bool{"title": true, "notes": true, "category": true, "repeat": true, "interval": true, "startDate": true, "priority": true, "weekdays": true, "completionWindow": true}
 	for k := range data {
 		if !allowed[k] {
 			return nil, apiError("Unknown task field")
@@ -88,6 +88,16 @@ func taskFields(data map[string]any) (map[string]any, error) {
 		return nil, apiError("Invalid repeat")
 	}
 	result["repeat"] = repeat
+	if value, present := data["completionWindow"]; present {
+		window, ok := value.(bool)
+		if !ok {
+			return nil, apiError("completionWindow must be true or false")
+		}
+		if window && !supportsCompletionWindow(repeat.(string)) {
+			return nil, apiError("Completion windows require a daily, weekly or monthly schedule")
+		}
+		result["completionWindow"] = window
+	}
 	if value, present := data["weekdays"]; present {
 		if repeat != "weekly" {
 			return nil, apiError("weekdays is only allowed for weekly tasks")

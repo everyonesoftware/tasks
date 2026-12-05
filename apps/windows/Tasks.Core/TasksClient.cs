@@ -64,6 +64,7 @@ public sealed class TasksClient : IDisposable
     private readonly object focusLock = new();
     private DayState? state;
     private List<string> order = [];
+    private bool focusOverridden;
     public DayState? State
     {
         get { lock (focusLock) return state; }
@@ -71,10 +72,10 @@ public sealed class TasksClient : IDisposable
         {
             lock (focusLock)
             {
-                if (value is null || state?.Date != value.Date) order.Clear();
+                if (value is null || state?.Date != value.Date) focusOverridden = false;
                 state = value;
                 var ids = value?.Today.Where(o => !o.Completed).Select(o => o.OccurrenceId).ToList() ?? [];
-                order = order.Where(ids.Contains).Concat(ids.Where(id => !order.Contains(id))).ToList();
+                order = focusOverridden ? order.Where(ids.Contains).Concat(ids.Where(id => !order.Contains(id))).ToList() : ids;
             }
         }
     }
@@ -207,6 +208,8 @@ public sealed class TasksClient : IDisposable
     }, cancellationToken);
     private TaskDraft ScheduleForServer(TaskDraft draft)
     {
+        if (draft.CompletionWindow is not null && State?.SupportsCompletionWindows != true)
+            throw new TasksClientException("Update your Tasks server before saving a completion window.");
         if (draft.Repeat != "weekly") return draft with { Weekdays = null };
         if (draft.Weekdays is null || State?.SupportsWeekdays == true) return draft;
         // A refresh may retire support while a write is waiting for the gate. An
@@ -260,11 +263,11 @@ public sealed class TasksClient : IDisposable
     }
     public void Select(string occurrenceId)
     {
-        lock (focusLock) { if (!order.Remove(occurrenceId)) return; order.Insert(0, occurrenceId); }
+        lock (focusLock) { if (!order.Remove(occurrenceId)) return; focusOverridden = true; order.Insert(0, occurrenceId); }
     }
     public void NotNow()
     {
-        lock (focusLock) { if (order.Count < 2) return; var first = order[0]; order.RemoveAt(0); order.Add(first); }
+        lock (focusLock) { if (order.Count < 2) return; focusOverridden = true; var first = order[0]; order.RemoveAt(0); order.Add(first); }
     }
     public void Dispose()
     {

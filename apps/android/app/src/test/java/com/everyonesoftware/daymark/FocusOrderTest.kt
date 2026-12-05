@@ -2,6 +2,11 @@ package com.everyonesoftware.daymark
 import org.junit.Assert.*
 import org.junit.Test
 class FocusOrderTest {
+ @Test fun refreshUsesServerDeadlineOrderWithoutAnExplicitFocusOverride() {
+  val focus=FocusOrder()
+  focus.arrange("2026-11-14", listOf("a", "b", "c"))
+  assertEquals(listOf("b", "c", "a"), focus.arrange("2026-11-14", listOf("b", "c", "a")))
+ }
  @Test fun pickPersistsAndNewDateResetsServerOrder() {
   val store = MemoryStore()
   val focus = FocusOrder(store)

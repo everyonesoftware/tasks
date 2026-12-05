@@ -29,7 +29,7 @@ test('add and edit use the same in-workspace editor and only confirmed saves nav
   assert.match(code, /workspace.CancelEdit\(\)/);
   assert.match(code, /workspace.SaveAsync\(client, payload, date, \(\) => Today, ct\)/);
   const workspace = read('Tasks.Core/TaskWorkspace.cs');
-  assert.match(workspace, /ConfirmSaved\(client.State, savedId\)/);
+  assert.match(workspace, /ConfirmSaved\(client.State, savedId, payload.CompletionWindow\)/);
   assert.match(code, /if \(!saved\)\s*\{/);
   assert.match(workspace, /ReferenceEquals\(Draft, draft\)/);
   assert.match(code, /TaskEditorPanel"\)\.Children.Clear\(\)/);
@@ -38,7 +38,7 @@ test('add and edit use the same in-workspace editor and only confirmed saves nav
   assert.doesNotMatch(editor, /ContentDialog|Header = "(?:Category|Priority|Notes|Description)|Next due/);
   for (const header of ['Task name', 'Repeat', 'First due date']) assert.ok(editor.includes(`Header = "${header}"`));
   assert.match(editor, /operations.CanSubmit/);
-  assert.match(editor, /draft.ToPayload\(supportsWeekdays \|\| draft.AcknowledgedCreationId is not null\)/);
+  assert.match(editor, /draft.ToPayload\(supportsWeekdays \|\| draft.AcknowledgedCreationId is not null, supportsCompletionWindows \|\| draft.AcknowledgedCreationId is not null\)/);
   assert.match(editor, /draft.Title = title.Text/);
   assert.match(editor, /draft.Interval = interval.Value/);
   assert.match(editor, /draft.Repeat = repeats\[repeat.SelectedIndex\]/);
@@ -85,7 +85,7 @@ test('acknowledged creation offers verification rather than another add and free
 });
 test('weekly editing is live, accessible and gated by the advertised server capability', () => {
   const editor = read('Tasks.App/TaskEditor.cs');
-  assert.ok(code.includes('taskEditor.UpdateWeekdaySupport(state.SupportsWeekdays)'));
+  assert.ok(code.includes('taskEditor.UpdateScheduleSupport(state.SupportsWeekdays, state.SupportsCompletionWindows)'));
   assert.match(editor, /supportsWeekdays && draft.Repeat == "weekly"/);
   assert.match(editor, /"Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"/);
   assert.match(editor, /GridLength\(1, GridUnitType.Star\)/);
@@ -100,9 +100,9 @@ test('weekly editing is live, accessible and gated by the advertised server capa
   assert.match(editor, /dayToggles\[i\].IsChecked = selected.Contains\(i \+ 1\)/);
   assert.match(editor, /draft.PreviewWeek\(isNew \? DateOnly.MinValue : today\)/);
   assert.match(editor, /"First" : "Next"/);
-  assert.match(editor, /date.Header = visible \? "Start date" : "First due date"/);
+  assert.match(editor, /date.Header = visible \|\| window \? "Start date" : "First due date"/);
   assert.match(editor, /interval.Header = visible \? "Interval \(weeks\)"/);
-  assert.match(editor, /repeat, interval, week, date, weekPreview, error/);
+  assert.match(editor, /repeat, interval, completionWindow, windowHelp, week, date, weekPreview, error/);
   assert.match(editor, /interval.ValueChanged[\s\S]*?draft.Interval = interval.Value;[\s\S]*?RefreshWeek\(\)/);
   assert.match(editor, /date.DateChanged[\s\S]*?draft.StartDate = [\s\S]*?RefreshWeek\(\)/);
   assert.match(editor, /EditorControls\(\).*Concat\(dayToggles\)/);

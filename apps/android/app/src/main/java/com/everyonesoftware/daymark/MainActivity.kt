@@ -81,8 +81,9 @@ class TasksViewModel(application: Application): AndroidViewModel(application) {
   val latest=task?.let { original -> repository?.snapshot?.data?.tasks?.find {it.id==original.id} ?: return }
   val payload=draft.preservingHidden(latest)
   val supportsWeekdays=repository?.snapshot?.data?.supportsWeekdays==true
-  if(payload.error(supportsWeekdays)!=null) return
-  write(if(latest==null) "POST" else "PUT",if(latest==null) "/api/tasks" else "/api/tasks/${encode(latest.id)}",payload.json(supportsWeekdays),success)
+  val supportsWindows=repository?.snapshot?.data?.supportsCompletionWindows==true
+  if(payload.error(supportsWeekdays,supportsWindows)!=null) return
+  write(if(latest==null) "POST" else "PUT",if(latest==null) "/api/tasks" else "/api/tasks/${encode(latest.id)}",payload.json(supportsWeekdays,supportsWindows),success)
  }
  private fun login(url: String,user: String,password: String,confirmed: Boolean) {
   if(mutable.value.busy || validateBaseUrl(url,BuildConfig.DEBUG)==null) return

@@ -7,7 +7,7 @@ import {join, resolve} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 
 const root = await mkdtemp(join(tmpdir(), 'daymark-go-acceptance-'));
-const binary = join(root, 'tasks');
+const binary = join(root, process.platform === 'win32' ? 'tasks.exe' : 'tasks');
 const db = join(root, 'fixture.sqlite3');
 const password = 'acceptance-only-password'; // Public test credential, never a user DB.
 let apiProcess, chrome, socket;
@@ -43,7 +43,7 @@ try {
     await api('/api/tasks',{title,notes:'Acceptance fixture only',category:'Testing',repeat:'daily',interval:1,startDate:today,priority:0},token);
   }
   const profile=join(root,'chromium');
-  chrome=spawn('chromium',['--headless','--no-sandbox','--disable-dev-shm-usage','--no-first-run','--no-default-browser-check','--remote-allow-origins=*','--remote-debugging-port=0','--user-data-dir='+profile,'about:blank'],{stdio:'ignore'});
+  chrome=spawn(process.env.CHROMIUM || 'chromium',['--headless','--no-sandbox','--disable-dev-shm-usage','--no-first-run','--no-default-browser-check','--remote-allow-origins=*','--remote-debugging-port=0','--user-data-dir='+profile,'about:blank'],{stdio:'ignore'});
   let port;
   await waitFor(async()=>{try {port=(await readFile(join(profile,'DevToolsActivePort'),'utf8')).split('\n')[0]; return !!port;}catch{return false;}},'Chromium startup');
   const pages=await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
@@ -51,13 +51,13 @@ try {
   await new Promise((resolve,reject)=>{socket.addEventListener('open',resolve,{once:true});socket.addEventListener('error',reject,{once:true});});
   let sequence=0;
   const pending=new Map(), runtimeErrors=[];
-  let pausedHealth, omitWeekdayCapability=false, weeklyWrites;
+  let pausedHealth, omitWeekdayCapability=false, omitWindowCapability=false, weeklyWrites;
   socket.addEventListener('message',event=>{
     const reply=JSON.parse(event.data);
     if(reply.method==='Fetch.requestPaused') {
       const {requestId,request}=reply.params;
       if (request.url.endsWith('/health')) pausedHealth=requestId;
-      else handleWeekdayCapability(reply.params).catch(error=>runtimeErrors.push(error.message));
+      else handleScheduleCapabilities(reply.params).catch(error=>runtimeErrors.push(error.message));
     }
     if(reply.method==='Network.requestWillBeSent' && weeklyWrites) {
       const {url,method,postData}=reply.params.request;
@@ -81,11 +81,12 @@ try {
     assert.ok(!result.exceptionDetails,JSON.stringify(result.exceptionDetails));
     return result.result?.value;
   }
-  async function handleWeekdayCapability({requestId,responseStatusCode}) {
-    if (omitWeekdayCapability && responseStatusCode===200) {
+  async function handleScheduleCapabilities({requestId,responseStatusCode}) {
+    if ((omitWeekdayCapability || omitWindowCapability) && responseStatusCode===200) {
       const {body,base64Encoded}=await cdp('Fetch.getResponseBody',{requestId});
       const data=JSON.parse(base64Encoded ? Buffer.from(body,'base64').toString() : body);
-      delete data.supportsWeekdays;
+      if (omitWeekdayCapability) delete data.supportsWeekdays;
+      if (omitWindowCapability) delete data.supportsCompletionWindows;
       await cdp('Fetch.fulfillRequest',{requestId,responseCode:200,responseHeaders:[{name:'Content-Type',value:'application/json'}],body:Buffer.from(JSON.stringify(data)).toString('base64')});
     } else await cdp('Fetch.continueRequest',{requestId});
   }
@@ -103,7 +104,7 @@ try {
     for (const key of [null,'Enter',' ']) {
       await js("document.querySelector('.focus-card h2 button').focus()");
       if (key === null) {
-        const point=await js("(()=>{const r=document.querySelector('.focus-card h2 button').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()");
+        const point=await js("(()=>{const button=document.querySelector('.focus-card h2 button');button.scrollIntoView({block:'center'});const r=button.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()");
         await cdp('Input.dispatchMouseEvent',{type:'mousePressed',...point,button:'left',clickCount:1});
         await cdp('Input.dispatchMouseEvent',{type:'mouseReleased',...point,button:'left',clickCount:1});
       } else {
@@ -120,6 +121,7 @@ try {
     }
     checks.push(`${label}: current title opens existing popup by pointer, Enter and Space; focus restored`);
   }
+  await cdp('Page.bringToFront');
   await cdp('Network.enable');await cdp('Runtime.enable');
   await cdp('Fetch.enable',{patterns:[{urlPattern:'*/health',requestStage:'Request'}]});
   await navigate();
@@ -446,6 +448,60 @@ try {
   await wait("!document.querySelector('#task-dialog').open && document.querySelector('#notice').textContent==='Task updated.'");
   assert.ok((await api('/api/export',undefined,token)).completions.some(row=>row.taskId===legacy.id && row.dueDate===today),'editing a legacy schedule retains existing completion');
   checks.push('320px inline weekly editor, default and explicit days, empty validation, capability guard, create/edit/reopen, recurrence readback, legacy history and nonweekly payload');
+  const windowTitle='Weekly completion window';
+  await js("document.querySelector('#add-task').click()");
+  await setField('title',windowTitle);
+  await setField('repeat','weekly');
+  assert.ok(await js("!!document.querySelector('#completion-window:not([hidden]) #completionWindow')"),'weekly editor offers completion windows');
+  await pointer('label[for=completionWindow]');
+  assert.match(await js("document.querySelector('#weekly-rule').textContent"),/^Resets /);
+  weeklyWrites=[];
+  omitWindowCapability=true;
+  await cdp('Fetch.enable',{patterns:[{urlPattern:'*/api/state*',requestStage:'Response'}]});
+  await js("document.querySelector('#task-form').requestSubmit()");
+  await wait("document.querySelector('#form-error:not([hidden])')?.textContent.includes('before saving a completion window')");
+  assert.deepEqual(weeklyWrites,[],'a server without window support receives no mutation');
+  assert.equal(await js("document.querySelector('#completionWindow').checked"),true,'rejected save preserves the draft');
+  omitWindowCapability=false;
+  await cdp('Fetch.disable');
+  await js("document.querySelector('#task-form').requestSubmit()");
+  await wait("!document.querySelector('#task-dialog').open");
+  assert.deepEqual(weeklyWrites.map(body=>body.completionWindow),[true]);
+  weeklyWrites=null;
+  const storedWindow=await readTask(windowTitle);
+  assert.equal(storedWindow?.completionWindow,true);
+  await openRoutine(storedWindow.id);
+  assert.equal(await js("document.querySelector('#completionWindow').checked"),true);
+  await js("document.querySelector('[data-close=task-dialog]').click()");
+  const laterWindow=await api('/api/tasks',{title:'Later monthly window',repeat:'monthly',startDate:today,priority:2,completionWindow:true},token);
+  await navigate();
+  const cutoff=new Date(todayUTC);
+  cutoff.setUTCDate(cutoff.getUTCDate()+7);
+  const deadline=cutoff.toISOString().slice(0,10);
+  const rowSelector=id=>`.queue-item:has([data-pick="${id}@${today}"])`;
+  await wait(`!!document.querySelector(${JSON.stringify(rowSelector(laterWindow.id))})`);
+  const windowSelector=rowSelector(storedWindow.id);
+  assert.match(await js(`document.querySelector(${JSON.stringify(windowSelector)}).textContent`),new RegExp(`Resets ${deadline}`));
+  assert.ok(await js(`!!(document.querySelector(${JSON.stringify(windowSelector)}).compareDocumentPosition(document.querySelector(${JSON.stringify(rowSelector(laterWindow.id))})) & Node.DOCUMENT_POSITION_FOLLOWING)`),'sooner reset precedes higher priority but later reset');
+  await pointer(`${windowSelector} [data-pick]`);
+  await pointer('#occurrence-complete');
+  await wait("!document.querySelector('#occurrence-dialog').open");
+  assert.ok((await api(`/api/state?date=${today}`,undefined,token)).today.some(row=>row.taskId===storedWindow.id && row.completed));
+  assert.ok((await api(`/api/state?date=${deadline}`,undefined,token)).today.some(row=>row.taskId===storedWindow.id && !row.completed && row.dueDate===deadline));
+  const yesterday=new Date(todayUTC);
+  yesterday.setUTCDate(yesterday.getUTCDate()-1);
+  const opening=yesterday.toISOString().slice(0,10);
+  const historyDraft={title:'Earlier completion stays visible',repeat:'daily',startDate:opening};
+  const historyTask=await api('/api/tasks',historyDraft,token);
+  await api('/api/occurrences/complete',{taskId:historyTask.id,dueDate:opening,date:today},token);
+  await api(`/api/tasks/${historyTask.id}`,{...historyDraft,completionWindow:true},token,'PUT');
+  await navigate();
+  const historySelector=`[data-pick="${historyTask.id}@${opening}"]`;
+  await wait(`!!document.querySelector(${JSON.stringify(historySelector)})`);
+  await js("document.querySelector('#completed').open=true");
+  assert.equal(await js(`!!document.querySelector(${JSON.stringify(historySelector)}).closest('.done-row').querySelector('[data-undo]')`),false,'expired completed row has no inline Undo');
+  assert.ok(await js(`!!document.querySelector('.done-row [data-undo="${storedWindow.id}@${today}"]')`),'open completed row retains inline Undo');
+  checks.push('completion window editor, reopened choice, deadline labels and queue order, completion and reset readback');
   await js("document.querySelector('[data-view=today]').click()");
   for(const [width,height] of [[320,740],[390,844],[1440,1000]]) {
     await cdp('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:width<760});

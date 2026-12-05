@@ -48,6 +48,7 @@ func (s *Store) State(on string) (map[string]any, error) {
 			return nil, err
 		}
 		latest, next := taskAround(task, start, date)
+		window := task["completionWindow"] == true
 		occurrence := func(due time.Time) map[string]any {
 			out := map[string]any{}
 			for _, k := range []string{"title", "notes", "category", "repeat", "interval", "priority"} {
@@ -64,11 +65,18 @@ func (s *Store) State(on string) (map[string]any, error) {
 				out["completedAt"] = c["completedAt"]
 			}
 			out["overdue"] = due.Before(date)
+			if window {
+				_, reset := taskAround(task, start, due)
+				if reset != noDate {
+					out["deadline"] = reset.Format("2006-01-02")
+				}
+				out["overdue"] = false
+			}
 			return out
 		}
 		if latest.Year() != 0 {
 			c := completions[id+"@"+latest.Format("2006-01-02")]
-			if c == nil || latest.Equal(date) || c["completedOn"] == on {
+			if c == nil || (!window && latest.Equal(date)) || c["completedOn"] == on {
 				today = append(today, occurrence(latest))
 			}
 		}
@@ -86,27 +94,37 @@ func (s *Store) State(on string) (map[string]any, error) {
 			upcoming = append(upcoming, occurrence(next))
 		}
 	}
-	less := func(a, b map[string]any) bool {
-		if a["dueDate"] != b["dueDate"] {
-			return a["dueDate"].(string) < b["dueDate"].(string)
+	less := func(a, b map[string]any, dateKey func(map[string]any) string) bool {
+		if x, y := dateKey(a), dateKey(b); x != y {
+			return x < y
 		}
 		if a["priority"] != b["priority"] {
 			return a["priority"].(int) > b["priority"].(int)
 		}
 		return order[a["taskId"].(string)] < order[b["taskId"].(string)]
 	}
+	opening := func(row map[string]any) string { return row["dueDate"].(string) }
+	deadline := func(row map[string]any) string {
+		if reset, ok := row["deadline"].(string); ok {
+			return reset
+		}
+		if tasks[order[row["taskId"].(string)]]["completionWindow"] == true {
+			return "9999-12-32" // The final supported cycle has no representable reset.
+		}
+		return opening(row)
+	}
 	sort.Slice(today, func(i, j int) bool {
 		if today[i]["completed"] != today[j]["completed"] {
 			return today[i]["completed"] == false
 		}
-		return less(today[i], today[j])
+		return less(today[i], today[j], deadline)
 	})
-	sort.Slice(upcoming, func(i, j int) bool { return less(upcoming[i], upcoming[j]) })
+	sort.Slice(upcoming, func(i, j int) bool { return less(upcoming[i], upcoming[j], opening) })
 	completed := 0
 	for _, item := range today {
 		if item["completed"] == true {
 			completed++
 		}
 	}
-	return map[string]any{"date": on, "supportsWeekdays": true, "tasks": tasks, "today": today, "upcoming": upcoming, "progress": map[string]any{"completed": completed, "total": len(today)}}, nil
+	return map[string]any{"date": on, "supportsWeekdays": true, "supportsCompletionWindows": true, "tasks": tasks, "today": today, "upcoming": upcoming, "progress": map[string]any{"completed": completed, "total": len(today)}}, nil
 }

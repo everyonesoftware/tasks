@@ -52,8 +52,10 @@ export function readCachedState(raw, date) {
     const fieldsValid = row => row && ['title','notes','category','repeat'].every(key => typeof row[key] === 'string') && ['once','daily','weekly','monthly','yearly'].includes(row.repeat) && Number.isInteger(row.interval) && row.interval >= 1 && row.interval <= 365 && Number.isInteger(row.priority) && row.priority >= 0 && row.priority <= 2;
     const isoDate = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value);
     const taskValid = row => fieldsValid(row) && typeof row.id === 'string' && isoDate(row.startDate) &&
+      (row.completionWindow === undefined || (row.completionWindow === true && ['daily','weekly','monthly'].includes(row.repeat))) &&
       (row.weekdays === undefined || (row.repeat === 'weekly' && validWeekdays(row.weekdays)));
-    const occurrenceValid = row => fieldsValid(row) && typeof row.occurrenceId === 'string' && typeof row.taskId === 'string' && isoDate(row.dueDate) && typeof row.completed === 'boolean' && typeof row.overdue === 'boolean';
+    const occurrenceValid = row => fieldsValid(row) && typeof row.occurrenceId === 'string' && typeof row.taskId === 'string' && isoDate(row.dueDate) && typeof row.completed === 'boolean' && typeof row.overdue === 'boolean' &&
+      (row.deadline === undefined || (isoDate(row.deadline) && row.deadline > row.dueDate));
     const p = s?.progress;
     const valid = s?.date === date && isoDate(date) && ['tasks','today','upcoming'].every(key => Array.isArray(s[key])) && s.tasks.every(taskValid) && s.today.every(occurrenceValid) && s.upcoming.every(occurrenceValid) && p && Number.isInteger(p.completed) && Number.isInteger(p.total) && p.completed >= 0 && p.total >= p.completed && typeof cache.savedAt === 'string';
     return valid ? cache : null;

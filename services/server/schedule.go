@@ -6,6 +6,10 @@ import "time"
 // valid calendar date 0001-01-01 and cannot represent a missing occurrence.
 var noDate = time.Date(0, 1, 1, 0, 0, 0, 0, time.UTC)
 
+func supportsCompletionWindow(repeat string) bool {
+	return repeat == "daily" || repeat == "weekly" || repeat == "monthly"
+}
+
 func taskAround(task map[string]any, start, on time.Time) (time.Time, time.Time) {
 	repeat, interval := task["repeat"].(string), task["interval"].(int)
 	weekdays, _ := task["weekdays"].([]int)

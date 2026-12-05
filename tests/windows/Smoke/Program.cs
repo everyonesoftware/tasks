@@ -137,12 +137,27 @@ try
     Check(client.State!.Tasks.Single().Weekdays?.SequenceEqual(new[] { 1, 7 }) == true && client.State.Today.Count == 0 &&
         client.State.Upcoming.Single().DueDate == "2026-11-22", "weekly edit replaces due weekdays");
     await client.ArchiveTaskAsync(weeklyId, firstWeekly);
+    Check(client.State!.SupportsCompletionWindows, "real server advertises completion windows");
+    var windowId = await client.AddTaskAsync(new("Weekly window", "", "Personal", "weekly", 1, "2026-11-15", 0, CompletionWindow: true), firstWeekly);
+    var monthlyId = await client.AddTaskAsync(new("Monthly window", "", "Personal", "monthly", 1, "2026-11-01", 2, CompletionWindow: true), firstWeekly);
+    using (var reader = new TasksClient(vault))
+    {
+        Check(await reader.RestoreAsync(firstWeekly), "independent window restore");
+        Check(reader.State!.Tasks.Single(t => t.Id == windowId).CompletionWindow, "window mode persisted");
+        Check(reader.Current is { DueDate: "2026-11-15", Deadline: "2026-11-22", Overdue: false } && reader.Current.TaskId == windowId &&
+            reader.Waiting.Single().TaskId == monthlyId, "reset deadline ranks before older opening and higher priority");
+        await reader.CompleteAsync(reader.Current!, firstWeekly);
+        await reader.RefreshAsync(firstWeekly.AddDays(1));
+        Check(reader.Current?.TaskId == monthlyId, "done window stays off the list until reset");
+        await reader.RefreshAsync(firstWeekly.AddDays(2));
+        Check(reader.Current is { DueDate: "2026-11-22", Deadline: "2026-11-29", Completed: false } && reader.Current.TaskId == windowId, "reset opens the next window");
+    }
     await client.SignOutAsync(); Check(client.State is null && client.Session is null && vault.Saved is null, "logout local clearing");
     using var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
     using var request = new HttpRequestMessage(HttpMethod.Get, endpoint + "/api/state?date=2026-11-15");
     request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
     using var response = await http.SendAsync(request); Check(response.StatusCode == HttpStatusCode.Unauthorized, "logout real remote revocation readback");
-    Console.WriteLine("PASS: real API login/create/exact-POST-identity/refresh/complete/undo/restore/isolation/edit-all-fields/dedicated-workspace-cancel-save/hidden-field-preservation/archive/history/acknowledged-create-failed-readback/concurrent-create/reconnect-no-duplicate/weekly-create-edit-readback/logout/revocation; disposable DB only. Native WinUI rendering is not exercised.");
+    Console.WriteLine("PASS: real API login/create/exact-POST-identity/refresh/complete/undo/restore/isolation/edit-all-fields/dedicated-workspace-cancel-save/hidden-field-preservation/archive/history/acknowledged-create-failed-readback/concurrent-create/reconnect-no-duplicate/weekly-create-edit-readback/completion-window-deadline-reset/logout/revocation; disposable DB only. Native WinUI rendering is not exercised.");
 }
 finally
 {
