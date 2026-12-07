@@ -2,6 +2,7 @@ using Microsoft.UI;
 using DispatcherQueueTimer = Microsoft.UI.Dispatching.DispatcherQueueTimer;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Documents;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
@@ -569,8 +570,10 @@ internal sealed class MainWindow : Window
         else if (todayListing)
         {
             var checklist = Find<StackPanel>("QueueList");
-            foreach (var occurrence in client.Waiting.Where(item => item.Title.Contains(search, StringComparison.OrdinalIgnoreCase)))
-                checklist.Children.Add(OccurrenceRow(occurrence, Metadata(occurrence), checklist: true));
+            var titleSearch = new TaskTitleSearch(search);
+            foreach (var occurrence in client.Waiting)
+                if (titleSearch.Match(occurrence.Title) is { } highlights)
+                    checklist.Children.Add(OccurrenceRow(occurrence, Metadata(occurrence), checklist: true, highlights: highlights));
             if (checklist.Children.Count == 0)
                 checklist.Children.Add(Secondary(search.Length != 0 ? "No tasks match your search." : "Nothing waiting."));
         }
@@ -651,9 +654,10 @@ internal sealed class MainWindow : Window
 
     private bool CanAct => !closed && !busy && !operations.IsEditorOpen && !operations.IsRestarting && client.IsConnected;
 
-    private Border OccurrenceRow(Occurrence occurrence, string metadata, bool checklist = false)
+    private Border OccurrenceRow(Occurrence occurrence, string metadata, bool checklist = false,
+        IReadOnlyList<TaskTitleSearch.Span>? highlights = null)
     {
-        var button = Row(occurrence.Title, metadata);
+        var button = Row(occurrence.Title, metadata, highlights);
         button.Tag = FocusKey(occurrence.TaskId, occurrence.OccurrenceId);
         button.Click += (_, _) => OpenDetails(occurrence.TaskId, occurrence.OccurrenceId);
         return TaskRow(button, occurrence.Title, occurrence.TaskId, occurrence, checklist);
@@ -848,10 +852,18 @@ internal sealed class MainWindow : Window
         }
     }
 
-    private static Button Row(string title, string metadata)
+    private static Button Row(string title, string metadata, IReadOnlyList<TaskTitleSearch.Span>? highlights = null)
     {
         var stack = new StackPanel { Spacing = 4 };
-        stack.Children.Add(new TextBlock { Text = title, FontSize = 15, TextWrapping = TextWrapping.Wrap });
+        var titleText = new TextBlock { Text = title, FontSize = 15, TextWrapping = TextWrapping.Wrap };
+        if (highlights is { Count: > 0 })
+        {
+            var highlighter = new TextHighlighter();
+            foreach (var span in highlights)
+                highlighter.Ranges.Add(new TextRange { StartIndex = span.Start, Length = span.Length });
+            titleText.TextHighlighters.Add(highlighter);
+        }
+        stack.Children.Add(titleText);
         stack.Children.Add(Secondary(metadata));
 
         return new Button

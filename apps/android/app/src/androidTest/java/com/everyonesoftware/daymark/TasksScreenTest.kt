@@ -75,6 +75,35 @@ class TasksScreenTest {
   compose.onNodeWithContentDescription("Clear search").performClick()
   compose.onNodeWithText("Checklist task 25").assertIsDisplayed()
  }
+ @Test fun findHighlightsOnlyTheMatchingSubstringAndKeepsTheOriginalAccessibleTitle() {
+  val task=task(title="Water houseplants")
+  compose.setContent {TasksTheme {TasksScreen(ui(fixture(listOf(task),listOf(occurrence(task)))),Actions())}}
+  compose.onNodeWithText("Find a task").performTextReplacement("PLANTS")
+  assertSearchHighlights(task.title,listOf(11 until 17))
+ }
+ @Test fun findMatchesTransposedTokensInAnyOrderWithoutReorderingTheChecklist() {
+  val titles=listOf("Water plants", "Plants by water", "Water windows")
+  val tasks=titles.mapIndexed {i,title -> task("search$i",title)}
+  compose.setContent {TasksTheme {TasksScreen(ui(fixture(tasks,tasks.map {occurrence(it)})),Actions())}}
+  compose.onNodeWithText("Find a task").performTextReplacement("plnats WAT")
+  val first=compose.onNodeWithText(titles[0]).assertIsDisplayed()
+  val second=compose.onNodeWithText(titles[1]).assertIsDisplayed()
+  assertTrue(first.getUnclippedBoundsInRoot().top < second.getUnclippedBoundsInRoot().top)
+  compose.onNodeWithText(titles[2]).assertDoesNotExist()
+  assertSearchHighlights(titles[0],listOf(0 until 3,6 until 12))
+  assertSearchHighlights(titles[1],listOf(0 until 6,10 until 13))
+  compose.onNodeWithContentDescription("Clear search").performClick()
+  compose.onNode(hasScrollAction()).performScrollToNode(hasText(titles[2]))
+  assertSearchHighlights(titles[0],emptyList())
+ }
+ private fun assertSearchHighlights(title: String, expected: List<IntRange>) {
+  val layouts=mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+  compose.onNodeWithText(title,useUnmergedTree=true).assertIsDisplayed()
+   .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult) {get -> assertTrue(get(layouts))}
+  val rendered=layouts.single().layoutInput.text
+  assertEquals(title,rendered.text)
+  assertEquals(expected,rendered.spanStyles.map {it.start until it.end})
+ }
  @Test fun recentCompletionUsesNewestServerRecordAndCanUndoFromToday() {
   val a=task();val b=task("b","Walk");val c=task("c","Water plants")
   val older=occurrence(a,true);val newest=occurrence(b,true).copy(completedAt="${date}T12:00:00.000001Z")

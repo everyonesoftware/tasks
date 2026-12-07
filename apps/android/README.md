@@ -33,7 +33,7 @@ Use HTTPS by default. Localhost, 127.0.0.1 and emulator-host 10.0.2.2 support lo
 
 ## Today checklist
 
-Check off any eligible task directly, including overdue tasks. **Find a task** filters the unfinished list by title and stays visible while scrolling; clearing it returns to the unfiltered list position. Tap a title to open details without changing focus. **Focus** pins that task in a compact Current bar without moving it in the checklist. The bar’s menu offers **Not now** and **Clear current task**. No task is pinned automatically.
+Check off any eligible task directly, including overdue tasks. **Find a task** filters the unfinished list by title without changing checklist order. Search words can be entered in any order, small typos are tolerated, and matching parts of each title are highlighted. Search stays visible while scrolling; clearing it returns to the unfiltered list position. Tap a title to open details without changing focus. **Focus** pins that task in a compact Current bar without moving it in the checklist. The bar’s menu offers **Not now** and **Clear current task**. No task is pinned automatically.
 
 The newest server-confirmed completion appears above the checklist, with **Undo** when that occurrence is still eligible. **Completed today** opens the full list for the day, newest first. Search and focus stay in memory only; offline or stale snapshots cannot submit changes.
 

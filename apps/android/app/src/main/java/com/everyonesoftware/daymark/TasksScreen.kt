@@ -26,7 +26,9 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -77,9 +79,9 @@ private fun schedule(repeat: String, interval: Int): String = when(repeat) {
   val writable=state.snapshot.online && !state.busy && data?.date==LocalDate.now().toString()
   val expanded=completedSection ?: remember(data?.date) { mutableStateOf(false) }
   var query by remember(data?.date) { mutableStateOf("") }
-  val search=query.trim()
+  val search=remember(query) {TaskTitleSearch(query)}
   val listState=remember(page,data?.date) { LazyListState() }
-  val searchState=remember(search) { LazyListState() }
+  val searchState=remember(query.trim()) { LazyListState() }
   val completedState=remember(data?.date) { LazyListState() }
   val waiting=remember(data) {data?.today.orEmpty().filterNot {it.completed}}
   val done=remember(data) {data?.today.orEmpty().filter {it.completed}.sortedByDescending {item ->
@@ -144,7 +146,13 @@ private fun schedule(repeat: String, interval: Int): String = when(repeat) {
      Text(state.snapshot.error ?: "Connection required",color=Mint,modifier=Modifier.weight(1f))
      TextButton(onClick=actions.onRefresh,enabled=!state.busy) {Text("Refresh")}
     }
-    val searching=page=="Today" && search.isNotEmpty()
+    val searching=page=="Today" && !search.isEmpty
+    val matches=remember(waiting,search,page,showCompleted) {
+     if(showCompleted || page!="Today") emptyList() else waiting.mapNotNull {item ->
+      val highlights=if(searching) search.match(item.title) else emptyList()
+      highlights?.let {item to it}
+     }
+    }
     LazyColumn(Modifier.weight(1f).fillMaxWidth(),state=when {showCompleted -> completedState; searching -> searchState; else -> listState},
      contentPadding=PaddingValues(horizontal=22.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(if(page=="Today") 8.dp else 20.dp)) {
     if(!showCompleted && !searching) {
@@ -173,7 +181,6 @@ private fun schedule(repeat: String, interval: Int): String = when(repeat) {
        }
        LinearProgressIndicator(progress={if(data.total==0) 0f else data.completed.toFloat()/data.total},modifier=Modifier.fillMaxWidth().padding(top=10.dp).height(7.dp),color=Mint,trackColor=Color(0xFF3B4B50))
       }
-      val matches=waiting.filter {it.title.contains(search,ignoreCase=true)}
       if(matches.isEmpty()) item {
        Text(when {
         searching -> "No tasks match your search"
@@ -181,8 +188,8 @@ private fun schedule(repeat: String, interval: Int): String = when(repeat) {
         else -> "All tasks complete"
        },color=Muted)
       }
-      items(matches,key={it.occurrenceId}) {item ->
-       ChecklistRow(item,item==current,writable && canAct(item),actions) {open(item.taskId,item.occurrenceId)}
+      items(matches,key={it.first.occurrenceId}) {(item,highlights) ->
+       ChecklistRow(item,highlights,item==current,writable && canAct(item),actions) {open(item.taskId,item.occurrenceId)}
       }
       }
      }
@@ -216,12 +223,19 @@ private fun schedule(repeat: String, interval: Int): String = when(repeat) {
   HorizontalDivider(color=Color(0xFF3B4B50),modifier=Modifier.padding(top=10.dp))
  }
 }
-@Composable private fun ChecklistRow(item: Occurrence, current: Boolean, enabled: Boolean, actions: Actions, onOpen: ()->Unit) {
+@Composable private fun ChecklistRow(item: Occurrence, highlights: List<IntRange>, current: Boolean, enabled: Boolean, actions: Actions, onOpen: ()->Unit) {
  Column {
   Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
    Checkbox(false,{actions.onComplete(item)},enabled=enabled,modifier=Modifier.semantics {contentDescription="Mark ${item.title} done"})
    Column(Modifier.weight(1f).clickable(role=Role.Button,onClick=onOpen).padding(vertical=8.dp),verticalArrangement=Arrangement.spacedBy(2.dp)) {
-    Text(item.title,style=MaterialTheme.typography.titleLarge)
+    val highlightStyle=SpanStyle(color=MaterialTheme.colorScheme.onPrimary,background=MaterialTheme.colorScheme.primary)
+    val title=remember(item.title,highlights,highlightStyle) {
+     buildAnnotatedString {
+      append(item.title)
+      highlights.forEach {addStyle(highlightStyle,it.first,it.last+1)}
+     }
+    }
+    Text(title,style=MaterialTheme.typography.titleLarge)
     val timing=item.deadline?.let {" · Resets $it"} ?: if(item.overdue) " · Overdue ${item.dueDate}" else ""
     Text(schedule(item.repeat,item.interval)+timing,style=MaterialTheme.typography.bodySmall,color=Muted)
    }

@@ -24,6 +24,14 @@ test('checklist checkbox and Focus are native sibling actions on the exact row',
   assert.match(code, /ClearCurrent\(\)/);
 });
 
+test('Today uses the title match for both filtering and highlighting', () => {
+  assert.match(code, /var titleSearch = new TaskTitleSearch\(search\);/);
+  assert.match(code, /if \(titleSearch\.Match\(occurrence\.Title\) is \{ \} highlights\)\s+checklist\.Children\.Add\(OccurrenceRow\(occurrence, Metadata\(occurrence\), checklist: true, highlights: highlights\)\);/);
+  assert.match(code, /var button = Row\(occurrence\.Title, metadata, highlights\);/);
+  assert.match(code, /titleText\.TextHighlighters\.Add\(highlighter\);/);
+  assert.match(code, /highlighter\.Ranges\.Add\(new TextRange \{ StartIndex = span\.Start, Length = span\.Length \}\)/);
+});
+
 test('recent server-confirmed completion and guarded Undo are accessible above the list', () => {
   assert.match(xaml, /x:Name="LatestCompletion"/);
   assert.match(xaml, /x:Name="QuickUndo"/);

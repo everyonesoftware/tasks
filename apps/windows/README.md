@@ -4,7 +4,7 @@ Native C#/WinUI 3 client, not a WebView. The selected **Familiar** shell in `moc
 
 ## Included
 
-- Slate/mint Windows workspace with daily progress and a Today checklist. Each eligible unfinished row has a checkbox and a separate **Focus** action. **Find a task** stays visible while scrolling, filters titles (including overdue tasks), and restores the unfiltered scroll position when cleared. Focus pins an optional compact Current bar without reordering the checklist.
+- Slate/mint Windows workspace with daily progress and a Today checklist. Each eligible unfinished row has a checkbox and a separate **Focus** action. **Find a task** stays visible while scrolling, tolerates common typos, highlights matching parts of titles (including overdue tasks), and restores the unfiltered scroll position when cleared. Focus pins an optional compact Current bar without reordering the checklist.
 - App-colored draggable title area with native caption controls, embedded/runtime Tasks icon, and labeled navigation icons. Ctrl+N opens Add task without a whole-window shortcut tooltip. These shell changes still require native Windows rendering/hover/taskbar acceptance.
 - Configurable server origin and existing-account sign-in. First-user provisioning remains the server's web welcome flow.
 - Real authenticated task state, completion/undo, and simplified creation/editing with task name, repeat, interval and first due date. Existing notes/category/priority remain stored and are preserved on edits, but are not shown in task lists, details or forms.
