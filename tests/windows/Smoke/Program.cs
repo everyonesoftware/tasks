@@ -16,12 +16,12 @@ try
     Check(client.IsConnected && client.State!.Tasks.Count == 0, "login empty account");
     var token = client.Session!.Token;
     var returnedId = await client.AddTaskAsync(new("Native API fixture", "isolated only", "Personal", "once", 1, "2026-11-15", 1), date);
-    Check(client.State!.Tasks.Count == 1 && client.Current!.Title == "Native API fixture", "create and focus");
+    Check(client.State!.Tasks.Count == 1 && client.Waiting.Single().Title == "Native API fixture" && client.Current is null, "create without implicit focus");
     Check(client.State.Tasks.Single().Id == returnedId, "exact POST identity returned by client");
     await client.RefreshAsync(date); Check(client.State!.Today.Count == 1, "refresh");
-    var occurrence = client.Current!;
+    var occurrence = client.Waiting.Single();
     await client.CompleteAsync(occurrence, date); Check(client.State!.Progress.Completed == 1 && client.Current is null, "complete");
-    await client.UndoAsync(client.State!.Today.Single(), date); Check(client.State!.Progress.Completed == 0 && client.Current is not null, "undo");
+    await client.UndoAsync(client.State!.Today.Single(), date); Check(client.State!.Progress.Completed == 0 && client.Waiting.Count == 1 && client.Current is null, "undo without implicit focus");
     using (var restored = new TasksClient(vault))
     { Check(await restored.RestoreAsync(date) && restored.State!.Tasks.Count == 1, "restore real bearer session"); }
     using (var other = new TasksClient(new MemoryVault()))
@@ -38,7 +38,7 @@ try
     var workspace = new TaskWorkspace();
     workspace.Update(client.Session, date, client.State);
     var currentBeforeDetails = client.Current;
-    workspace.OpenTask(taskId, "routines", currentBeforeDetails!.OccurrenceId);
+    workspace.OpenTask(taskId, "routines", client.Waiting.Single().OccurrenceId);
     Check(client.Current == currentBeforeDetails && workspace.Origin == "routines", "details never select a task");
     Check(workspace.BeginEdit(client.State), "dedicated edit from real task");
     workspace.Draft!.Title = "Cancelled draft";
@@ -66,7 +66,7 @@ try
         Check(task.Title == simplified.Title && task.Notes == concurrentEdit.Notes && task.Category == concurrentEdit.Category && task.Priority == concurrentEdit.Priority && task.Repeat == "yearly" && task.Interval == 2 && task.StartDate == edit.StartDate, "simplified edit preserves other-client hidden updates and schedule server readback");
     }
     Check(workspace.Back() == "routines", "back retains real originating list");
-    await client.CompleteAsync(client.Current!, date);
+    await client.CompleteAsync(client.Waiting.Single(), date);
     await client.ArchiveTaskAsync(taskId, date);
     using (var readback = new TasksClient(vault))
     {
@@ -144,13 +144,15 @@ try
     {
         Check(await reader.RestoreAsync(firstWeekly), "independent window restore");
         Check(reader.State!.Tasks.Single(t => t.Id == windowId).CompletionWindow, "window mode persisted");
-        Check(reader.Current is { DueDate: "2026-11-15", Deadline: "2026-11-22", Overdue: false } && reader.Current.TaskId == windowId &&
-            reader.Waiting.Single().TaskId == monthlyId, "reset deadline ranks before older opening and higher priority");
-        await reader.CompleteAsync(reader.Current!, firstWeekly);
+        Check(reader.Waiting[0] is { DueDate: "2026-11-15", Deadline: "2026-11-22", Overdue: false } && reader.Waiting[0].TaskId == windowId &&
+            reader.Waiting[1].TaskId == monthlyId && reader.Current is null, "reset deadline ranks before older opening and higher priority");
+        reader.Select(reader.Waiting[0].OccurrenceId);
+        Check(reader.Current?.TaskId == windowId && reader.Waiting[0].TaskId == windowId, "explicit focus does not remove or reorder the row");
+        await reader.CompleteAsync(reader.Waiting[0], firstWeekly);
         await reader.RefreshAsync(firstWeekly.AddDays(1));
-        Check(reader.Current?.TaskId == monthlyId, "done window stays off the list until reset");
+        Check(reader.Waiting.Single().TaskId == monthlyId && reader.Current is null, "done window stays off the list until reset and clears focus");
         await reader.RefreshAsync(firstWeekly.AddDays(2));
-        Check(reader.Current is { DueDate: "2026-11-22", Deadline: "2026-11-29", Completed: false } && reader.Current.TaskId == windowId, "reset opens the next window");
+        Check(reader.Waiting[0] is { DueDate: "2026-11-22", Deadline: "2026-11-29", Completed: false } && reader.Waiting[0].TaskId == windowId, "reset opens the next window");
     }
     await client.SignOutAsync(); Check(client.State is null && client.Session is null && vault.Saved is null, "logout local clearing");
     using var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });

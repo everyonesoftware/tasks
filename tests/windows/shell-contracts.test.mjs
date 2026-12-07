@@ -20,12 +20,12 @@ test('Familiar native shell starts without task data while restoring authenticat
   assert.doesNotMatch(xaml, /Read for 20 minutes|Water the plants|Desktop design study|data-variant|WebView/);
 });
 
-test('Familiar preserves Current task, Not now, bottom-right completion and daily progress', () => {
+test('Familiar preserves daily progress and an optional compact Current task bar', () => {
   const xaml = read('Tasks.App/Shell.xaml');
-  assert.match(xaml, /Text="Current task"/);
+  assert.match(xaml, /x:Name="CurrentCard"[^>]*Visibility="Collapsed"/);
   assert.match(xaml, /<Button x:Name="NotNow"[^>]*Content="Not now"/);
-  assert.match(xaml, /x:Name="MarkDone"[^>]*HorizontalAlignment="Right"/);
-  assert.match(xaml, /Text="Waiting for you"/);
+  assert.match(xaml, /x:Name="MarkDone"[^>]*AutomationProperties.Name="Mark current task done"/);
+  assert.doesNotMatch(xaml, /Text="Waiting for you"/);
   assert.match(xaml, /<ProgressBar[^>]*x:Name="DailyProgress"/);
 });
 

@@ -23,17 +23,26 @@ public class FocusTests
         await c.SignInAsync("https://example.test", "u", "password", ClientTests.Date);
         items = [items[1], items[2], items[0]];
         await c.RefreshAsync(ClientTests.Date);
-        Assert.Equal("b", c.Current!.TaskId);
-        Assert.Equal(new[] { "c", "a" }, c.Waiting.Select(o => o.TaskId));
+        Assert.Null(c.Current);
+        Assert.Equal(new[] { "b", "c", "a" }, c.Waiting.Select(o => o.TaskId));
     }
     [Fact] public async Task Focus_select_rotation_and_refresh_preserve_only_in_memory_order()
     {
-        var h = new ClientTests.Wire { Respond = (r, _) => Task.FromResult(ClientTests.Reply(r.RequestUri!.AbsolutePath == "/api/auth/login" ? ClientTests.LoginJson : Payload(Item("a"), Item("b"), Item("c"), Item("done", true)))) };
+        var items = new[] { Item("a"), Item("b"), Item("c"), Item("done", true) };
+        var h = new ClientTests.Wire { Respond = (r, _) => Task.FromResult(ClientTests.Reply(r.RequestUri!.AbsolutePath == "/api/auth/login" ? ClientTests.LoginJson : Payload(items))) };
         using var c = new TasksClient(new ClientTests.Vault(), h); await c.SignInAsync("https://example.test", "u", "password", ClientTests.Date);
-        Assert.Equal("a", c.Current!.TaskId); Assert.Equal(new[] { "b", "c" }, c.Waiting.Select(o => o.TaskId));
+        Assert.Null(c.Current); Assert.Equal(new[] { "a", "b", "c" }, c.Waiting.Select(o => o.TaskId));
+        c.NotNow(); Assert.Null(c.Current);
+        c.Select("a@2026-11-15"); Assert.Equal("a", c.Current!.TaskId);
         c.NotNow(); Assert.Equal("b", c.Current!.TaskId); c.Select("c@2026-11-15"); Assert.Equal("c", c.Current!.TaskId);
         c.Select("unknown"); Assert.Equal("c", c.Current!.TaskId);
         await c.RefreshAsync(ClientTests.Date); Assert.Equal("c", c.Current!.TaskId);
         c.NotNow(); Assert.Equal("b", c.Current!.TaskId);
+        Assert.Equal(new[] { "a", "b", "c" }, c.Waiting.Select(o => o.TaskId));
+        items[1] = items[1] with { Completed = true };
+        await c.RefreshAsync(ClientTests.Date); Assert.Null(c.Current);
+        c.Select(items[0].OccurrenceId);
+        h.Respond = (_, _) => Task.FromResult(ClientTests.Reply(Payload(items).Replace("\"date\":\"2026-11-15\"", "\"date\":\"2026-11-16\"")));
+        await c.RefreshAsync(ClientTests.Date.AddDays(1)); Assert.Null(c.Current);
     }
 }

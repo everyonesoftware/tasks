@@ -77,7 +77,30 @@
       </StackPanel>
       <Button x:Name="SettingsNav" Grid.Row="3" Style="{StaticResource NavButton}" AutomationProperties.Name="Settings"><StackPanel Orientation="Horizontal" Spacing="12"><FontIcon FontFamily="Segoe MDL2 Assets" Glyph="&#xE713;" FontSize="18" /><TextBlock Text="Settings" VerticalAlignment="Center" /></StackPanel></Button>
     </Grid>
-    <ScrollViewer Grid.Column="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+    <Grid Grid.Column="1">
+      <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+      <StackPanel x:Name="TodayControls" MaxWidth="1000" HorizontalAlignment="Left" Padding="40,20,40,0" Spacing="8" Visibility="Collapsed">
+        <TextBox x:Name="TodaySearch" PlaceholderText="Find a task" AutomationProperties.Name="Find a task" IsSpellCheckEnabled="False" IsTextPredictionEnabled="False" MaxLength="200" />
+        <Grid x:Name="CompletedPanel" ColumnSpacing="8" Visibility="Collapsed">
+          <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+          <TextBlock x:Name="LatestCompletion" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite" />
+          <Button x:Name="QuickUndo" Grid.Column="1" Content="Undo" Visibility="Collapsed" />
+          <Button x:Name="CompletedToggle" Grid.Column="2" Content="Completed today" />
+        </Grid>
+        <Border x:Name="CurrentCard" Background="#30453E" BorderBrush="#4B6656" BorderThickness="1" CornerRadius="8" Padding="8,3" Visibility="Collapsed">
+          <Grid ColumnSpacing="6">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+            <Button x:Name="MarkDone" Content="✓" AutomationProperties.Name="Mark current task done" VerticalAlignment="Center" />
+            <Button x:Name="CurrentTitleActions" Grid.Column="1" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="4,8" Background="Transparent" BorderThickness="0" IsTabStop="True" VerticalAlignment="Center">
+              <TextBlock x:Name="CurrentTitle" FontSize="15" TextTrimming="CharacterEllipsis" Foreground="#EAF3E9" />
+            </Button>
+            <Button x:Name="NotNow" Grid.Column="2" Content="Not now" VerticalAlignment="Center" />
+            <Button x:Name="ClearCurrent" Grid.Column="3" Content="×" AutomationProperties.Name="Clear current task" VerticalAlignment="Center" />
+            <Button x:Name="CurrentTaskOptions" Grid.Column="4" Style="{StaticResource TaskOptionsButton}" Visibility="Collapsed" />
+          </Grid>
+        </Border>
+      </StackPanel>
+      <ScrollViewer x:Name="PageScroll" Grid.Row="1" HorizontalScrollBarVisibility="Disabled" HorizontalScrollMode="Disabled" VerticalScrollBarVisibility="Auto">
       <StackPanel x:Name="MainContent" MaxWidth="1000" HorizontalAlignment="Left" Padding="40,32,40,32" Spacing="26">
         <Grid>
           <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
@@ -86,29 +109,8 @@
         </Grid>
         <StackPanel x:Name="TodayPanel" Spacing="26">
           <StackPanel Spacing="10"><Grid><TextBlock Text="Daily progress" FontSize="12" /><TextBlock x:Name="ProgressText" HorizontalAlignment="Right" FontSize="12" Foreground="{StaticResource Muted}" /></Grid><ProgressBar x:Name="DailyProgress" Height="5" Minimum="0" Maximum="1" Value="0" Foreground="{StaticResource Mint}" Background="#3B4B50" /></StackPanel>
-          <Border x:Name="CurrentCard" Background="#30453E" BorderBrush="#4B6656" BorderThickness="1" CornerRadius="8" Padding="26,22,26,24" MinHeight="283">
-            <Grid><Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
-              <TextBlock Text="Current task" CharacterSpacing="100" FontSize="12" FontWeight="SemiBold" Foreground="#C1D8C6" Margin="0,0,0,18" />
-              <Grid Grid.Row="1" ColumnSpacing="8">
-                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                <Button x:Name="CurrentTitleActions" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="0" Background="Transparent" BorderThickness="0" IsTabStop="True">
-                  <StackPanel Spacing="13">
-                    <TextBlock x:Name="CurrentTitle" FontFamily="Georgia" FontSize="32" TextWrapping="Wrap" Foreground="#EAF3E9" />
-                    <TextBlock x:Name="CurrentMetadata" FontSize="12" Foreground="#C1D8C6" TextWrapping="Wrap" />
-                  </StackPanel>
-                </Button>
-                <Button x:Name="CurrentTaskOptions" Grid.Column="1" Style="{StaticResource TaskOptionsButton}" Visibility="Collapsed" />
-              </Grid>
-
-              <Grid Grid.Row="3" ColumnSpacing="8" Margin="0,16,0,0">
-                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                <Button x:Name="NotNow" Content="Not now" VerticalAlignment="Center" />
-                <Button x:Name="MarkDone" Grid.Column="1" HorizontalAlignment="Right" Content="✓  Mark done" Background="{StaticResource Mint}" Foreground="#1F392B" FontWeight="SemiBold" Padding="16,10" />
-              </Grid>
-            </Grid>
-          </Border>
-          <StackPanel Spacing="12"><Grid><TextBlock Text="Waiting for you" FontSize="12" FontWeight="SemiBold" CharacterSpacing="80" Foreground="{StaticResource Muted}" /><TextBlock x:Name="QueueCount" HorizontalAlignment="Right" FontSize="12" Foreground="{StaticResource Muted}" /></Grid><StackPanel x:Name="QueueList" /></StackPanel>
-          <StackPanel x:Name="CompletedPanel" Spacing="12"><Button x:Name="CompletedToggle" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Background="Transparent" BorderThickness="0" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource Muted}" AutomationProperties.Name="Completed today, collapsed" /><StackPanel x:Name="CompletedList" /></StackPanel>
+          <StackPanel x:Name="QueueList" />
+          <StackPanel x:Name="CompletedList" Visibility="Collapsed" />
         </StackPanel>
         <StackPanel x:Name="ListPanel" Spacing="12" Visibility="Collapsed" />
         <StackPanel x:Name="TaskDetailsPanel" Spacing="20" Visibility="Collapsed" />
@@ -137,7 +139,8 @@
           </Border>
         </StackPanel>
       </StackPanel>
-    </ScrollViewer>
+      </ScrollViewer>
+    </Grid>
   </Grid>
   <StackPanel Grid.Row="2" Background="#192328" Padding="20,10" Spacing="6">
     <ProgressBar x:Name="BusyProgress" IsIndeterminate="True" Visibility="Collapsed" Height="3" Foreground="{StaticResource Mint}" />

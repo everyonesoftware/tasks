@@ -7,9 +7,9 @@ public class ReplacementTests
     {
         var h = new ClientTests.Wire { Respond = (r, _) => Task.FromResult(ClientTests.Reply(r.RequestUri!.AbsolutePath == "/api/auth/login" ? ClientTests.LoginJson : FocusTests.Payload(FocusTests.Item("a"), FocusTests.Item("b")))) };
         var v = new ClientTests.Vault(); using var c = new TasksClient(v, h);
-        await c.SignInAsync("https://old.test", "u", "password", ClientTests.Date); c.NotNow(); Assert.Equal("b", c.Current!.TaskId);
+        await c.SignInAsync("https://old.test", "u", "password", ClientTests.Date); c.Select(c.Waiting[1].OccurrenceId); Assert.Equal("b", c.Current!.TaskId);
         await c.SignInAsync("https://new.test", "u", "password", ClientTests.Date);
-        Assert.Equal("a", c.Current!.TaskId); Assert.Equal("https://new.test", c.Session!.Endpoint); Assert.Equal(c.Session, v.Saved);
+        Assert.Null(c.Current); Assert.Equal("https://new.test", c.Session!.Endpoint); Assert.Equal(c.Session, v.Saved);
     }
     [Theory][InlineData("null")][InlineData("{}")][InlineData("not json")]
     [InlineData("{\"date\":\"2026-11-15\",\"tasks\":[],\"today\":[null],\"upcoming\":[],\"progress\":{\"completed\":0,\"total\":1}}")]

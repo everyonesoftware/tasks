@@ -15,7 +15,7 @@ public class MutationTests
             return ClientTests.Reply(FocusTests.Payload(FocusTests.Item("a")));
         };
         var draft = new TaskDraft("a", "", "Personal", "once", 1, "2026-11-15", 0);
-        await c.AddTaskAsync(draft, ClientTests.Date); Assert.Equal("a", c.Current!.Title);
+        await c.AddTaskAsync(draft, ClientTests.Date); Assert.Equal("a", Assert.Single(c.Waiting).Title); Assert.Null(c.Current);
         using var json = JsonDocument.Parse(body!); Assert.Equal("2026-11-15", json.RootElement.GetProperty("startDate").GetString());
         Assert.Equal(new[] { "/api/tasks", "/api/state?date=2026-11-15" }, h.Paths.TakeLast(2));
         h.Respond = (_, _) => throw new HttpRequestException("secret");
@@ -34,8 +34,8 @@ public class MutationTests
         var occurrence = c.State!.Today[0];
         if (undo) await c.UndoAsync(occurrence, ClientTests.Date); else await c.CompleteAsync(occurrence, ClientTests.Date);
         Assert.Equal(!undo, c.State!.Today[0].Completed);
-        // Without an explicit focus override, undo returns the item to its server-ranked position.
-        Assert.Equal(undo ? "a" : "b", c.Current!.TaskId);
+        Assert.Null(c.Current);
+        Assert.Equal(undo ? new[] { "a", "b" } : new[] { "b" }, c.Waiting.Select(o => o.TaskId));
         using var json = JsonDocument.Parse(body!); Assert.Equal("a", json.RootElement.GetProperty("taskId").GetString()); Assert.Equal("2026-11-15", json.RootElement.GetProperty("date").GetString());
         Assert.Equal(undo ? "/api/occurrences/undo" : "/api/occurrences/complete", h.Paths[^1]);
         h.Respond = (_, _) => Task.FromResult(ClientTests.Reply("secret", HttpStatusCode.InternalServerError));

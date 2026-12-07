@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
+using System.Globalization;
 using Tasks.Core;
 using Windows.System;
 using Windows.UI;
@@ -14,7 +15,7 @@ namespace Tasks.App;
 internal sealed class MainWindow : Window
 {
     private readonly Grid root;
-    private readonly TasksClient client = new(new WindowsSessionVault());
+    private readonly TasksClient client;
     private readonly WindowsUpdateController updates;
     private readonly WindowsUpdatesPanel updatesPanel;
     private readonly CancellationTokenSource lifetime = new();
@@ -35,9 +36,19 @@ internal sealed class MainWindow : Window
     private bool busy => operations.IsBusy;
     private bool closed;
     private string page = "today";
+    private (SessionProfile? Session, DateOnly Date) checklistContext;
+    private bool resettingSearch;
+    private string? renderedTodayView;
+    private double checklistOffset;
+    private Occurrence? latestCompletion;
+    private (string Id, bool Focus)? checklistKeyboardFocus;
+    private sealed record ChecklistAction(Occurrence Item, bool Focus, bool Eligible);
 
-    public MainWindow()
+    public MainWindow() : this(new TasksClient(new WindowsSessionVault())) { }
+
+    internal MainWindow(TasksClient client)
     {
+        this.client = client;
         Title = "Tasks";
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "Tasks.ico"));
         AppWindow.Resize(new Windows.Graphics.SizeInt32(1200, 900));
@@ -88,8 +99,12 @@ internal sealed class MainWindow : Window
         {
             var sidebar = args.NewSize.Width < 900 ? 170 : 204;
             Find<ColumnDefinition>("SidebarWidth").Width = new GridLength(sidebar);
-            Find<StackPanel>("MainContent").Width = Math.Max(0, Math.Min(1000, args.NewSize.Width - sidebar));
-            Find<StackPanel>("MainContent").Padding = new Thickness(args.NewSize.Width < 900 ? 24 : 40, 32, args.NewSize.Width < 900 ? 24 : 40, 32);
+            var width = Math.Max(0, Math.Min(1000, args.NewSize.Width - sidebar));
+            var inset = args.NewSize.Width < 900 ? 24 : 40;
+            Find<StackPanel>("MainContent").Width = width;
+            Find<StackPanel>("MainContent").Padding = new Thickness(inset, 24, inset, 32);
+            Find<StackPanel>("TodayControls").Width = width;
+            Find<StackPanel>("TodayControls").Padding = new Thickness(inset, 20, inset, 0);
         };
         var addShortcut = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = VirtualKey.N, Modifiers = VirtualKeyModifiers.Control };
         addShortcut.Invoked += async (_, args) =>
@@ -110,9 +125,26 @@ internal sealed class MainWindow : Window
 
     private void WireControls()
     {
+        Find<TextBox>("TodaySearch").TextChanged += (_, _) =>
+        {
+            if (!resettingSearch && page == "today" && workspace.Mode == "list" && client.IsConnected) Render();
+        };
         Find<Button>("CompletedToggle").Click += (_, _) =>
         {
             if (CanAct) { completedDisclosure.Toggle(); Render(); }
+        };
+        Find<Button>("QuickUndo").Click += async (_, _) =>
+        {
+            var date = Today;
+            if (CanAct && latestCompletion is { } occurrence && TaskActions.CanUndo(client.State, occurrence, date))
+                await RunAsync(ct => client.UndoAsync(occurrence, date, ct));
+        };
+        Find<Button>("ClearCurrent").Click += (_, _) =>
+        {
+            if (!CanAct) return;
+            client.ClearCurrent();
+            Render();
+            Find<TextBox>("TodaySearch").Focus(FocusState.Programmatic);
         };
         Find<Button>("SignIn").Click += async (_, _) => await SignInAsync();
         Find<PasswordBox>("Password").KeyDown += async (_, args) =>
@@ -132,7 +164,7 @@ internal sealed class MainWindow : Window
             var occurrence = client.Current;
             var date = Today;
             if (CanAct && occurrence is not null && TaskActions.CanComplete(client.State, occurrence, date))
-                await RunAsync(ct => client.CompleteAsync(occurrence, date, ct), "Task completed.");
+                await RunAsync(ct => client.CompleteAsync(occurrence, date, ct));
         };
         Find<Button>("NotNow").Click += (_, _) =>
         {
@@ -225,11 +257,6 @@ internal sealed class MainWindow : Window
             client.Select(occurrence!.OccurrenceId);
             page = "today";
             Render();
-            DispatcherQueue.TryEnqueue(() =>
-            {
-                if (CanAct && page == "today" && workspace.Mode == "list" && client.Current?.OccurrenceId == occurrence.OccurrenceId)
-                    Find<Button>("CurrentTitleActions").Focus(FocusState.Programmatic);
-            });
         };
         var markDone = new MenuFlyoutItem { Text = "Mark Done", IsEnabled = CanMarkDone() };
         markDone.Click += async (_, _) =>
@@ -382,6 +409,7 @@ internal sealed class MainWindow : Window
         Find<ScrollViewer>("SignInPanel").IsEnabled = enabled;
         SetControlsEnabled(Find<Grid>("Workspace"), enabled);
         Find<Button>("CurrentTitleActions").IsEnabled = enabled && client.Current is not null;
+        Find<Button>("NotNow").IsEnabled = enabled && client.Current is not null && client.Waiting.Count > 1;
         SetControlsEnabled(Find<Grid>("ConnectionPanel"), !value && !operations.IsRestarting);
         SetControlsEnabled(Find<StackPanel>("TaskEditorPanel"), !value && !operations.IsRestarting);
         taskEditor?.UpdateSubmission(operations);
@@ -394,7 +422,11 @@ internal sealed class MainWindow : Window
         for (var i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
         {
             var child = VisualTreeHelper.GetChild(parent, i);
-            if (child is Control control && control is not ScrollViewer) control.IsEnabled = enabled;
+            if (child is Control control && control is not ScrollViewer)
+            {
+                // The search caret stays live during background refresh.
+                if (control.Name != "TodaySearch") control.IsEnabled = enabled && (control.Tag is not ChecklistAction action || action.Eligible);
+            }
             else SetControlsEnabled(child, enabled);
         }
     }
@@ -408,6 +440,24 @@ internal sealed class MainWindow : Window
         operations.SetConnected(connected);
         completedDisclosure.Update(operations.IsSigningOut ? null : client.Session, Today);
         workspace.Update(operations.IsSigningOut ? null : client.Session, Today, client.State);
+        var todayListing = connected && workspace.Mode == "list" && page == "today";
+        var context = (connected ? client.Session : null, Today);
+        if (context != checklistContext)
+        {
+            checklistContext = context;
+            resettingSearch = true;
+            Find<TextBox>("TodaySearch").Text = string.Empty;
+            resettingSearch = false;
+            renderedTodayView = null;
+            checklistOffset = 0;
+            checklistKeyboardFocus = null;
+        }
+        Find<StackPanel>("TodayControls").Visibility = Visible(todayListing);
+        var completed = todayListing ? client.State!.Today.Where(item => item.Completed).OrderByDescending(CompletionTime).ToArray() : [];
+        var showCompleted = completedDisclosure.IsExpanded && completed.Length > 0;
+        if (todayListing && completedDisclosure.IsExpanded && !showCompleted) completedDisclosure.Toggle();
+        var search = Find<TextBox>("TodaySearch").Text.Trim();
+        UpdateChecklistScroll(todayListing ? (showCompleted ? "history" : search.Length == 0 ? "" : "search:" + search) : null);
         if (workspace.Mode != "details" || detailFocusTaskId != workspace.TaskId)
         {
             detailFocusTaskId = null;
@@ -447,19 +497,16 @@ internal sealed class MainWindow : Window
         Find<StackPanel>("ListPanel").Children.Clear();
         Find<StackPanel>("TaskDetailsPanel").Children.Clear();
         Find<TextBlock>("CurrentTitle").Text = string.Empty;
-        currentButton.Tag = null;
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(currentButton, string.Empty);
-
-        Find<TextBlock>("CurrentMetadata").Text = string.Empty;
         Find<TextBlock>("ProgressText").Text = string.Empty;
-        Find<TextBlock>("QueueCount").Text = string.Empty;
         Find<TextBlock>("ConnectionDetails").Text = string.Empty;
         Find<ProgressBar>("DailyProgress").Value = 0;
         Find<Button>("CompletedToggle").Content = string.Empty;
-        Find<StackPanel>("CompletedList").Visibility = Visible(completedDisclosure.IsExpanded);
+        Find<TextBlock>("LatestCompletion").Text = string.Empty;
+        latestCompletion = null;
         if (!connected) { Find<TextBlock>("PageTitle").Text = string.Empty; Find<TextBlock>("PageSubtitle").Text = string.Empty; SetBusy(busy); return; }
         var state = client.State!;
-        Find<TextBlock>("PageTitle").Text = page switch { "upcoming" => "Upcoming", "routines" => "Routines", "settings" => "Settings", _ => "Today" };
+        Find<TextBlock>("PageTitle").Text = page switch { "upcoming" => "Upcoming", "routines" => "Routines", "settings" => "Settings", _ => showCompleted ? "Completed today" : "Today" };
         Find<TextBlock>("PageSubtitle").Text = page switch
         {
             "upcoming" => "The next scheduled occurrence of each task",
@@ -468,7 +515,7 @@ internal sealed class MainWindow : Window
             _ => Today.ToDateTime(TimeOnly.MinValue).ToString("dddd, MMMM d")
         };
         var listing = workspace.Mode == "list";
-        Find<StackPanel>("TodayPanel").Visibility = Visible(listing && page == "today");
+        Find<StackPanel>("TodayPanel").Visibility = Visible(todayListing);
         Find<StackPanel>("ListPanel").Visibility = Visible(listing && page is "upcoming" or "routines");
         Find<StackPanel>("SettingsPanel").Visibility = Visible(listing && page == "settings");
         Find<StackPanel>("TaskDetailsPanel").Visibility = Visible(workspace.Mode == "details");
@@ -496,37 +543,36 @@ internal sealed class MainWindow : Window
         Find<TextBlock>("ProgressText").Text = $"{state.Progress.Completed} of {state.Progress.Total} completed";
         Find<ProgressBar>("DailyProgress").Maximum = Math.Max(1, state.Progress.Total);
         Find<ProgressBar>("DailyProgress").Value = state.Progress.Completed;
-        var current = client.Current;
-        Find<TextBlock>("CurrentTitle").Text = current?.Title ?? (state.Tasks.Count == 0 ? "No tasks yet" : "All done for today");
+        var current = todayListing && !showCompleted ? client.Current : null;
+        Find<Border>("CurrentCard").Visibility = Visible(current is not null);
         if (current is not null)
         {
-            currentButton.Tag = FocusKey(current.TaskId, current.OccurrenceId);
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(currentButton, current.Title);
-            if (listing && page == "today")
-            {
-                AttachTaskMenu(currentButton, currentOptions, current.TaskId, current);
-                NameTaskOptions(currentOptions, current.Title);
-                currentOptions.Visibility = Visibility.Visible;
-            }
+            Find<TextBlock>("CurrentTitle").Text = "Current: " + current.Title;
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(currentButton, "Current: " + current.Title);
+            AttachTaskMenu(currentButton, currentOptions, current.TaskId, current);
+            NameTaskOptions(currentOptions, current.Title);
+            currentOptions.Visibility = Visibility.Visible;
         }
-        Find<TextBlock>("CurrentMetadata").Text = current is null ? string.Empty : Metadata(current);
-
-        Find<Button>("MarkDone").Visibility = Visible(current is not null);
-        Find<Button>("NotNow").Visibility = Visible(current is not null);
-        Find<TextBlock>("QueueCount").Text = $"{client.Waiting.Count} {(client.Waiting.Count == 1 ? "task" : "tasks")}";
-        foreach (var occurrence in client.Waiting)
+        Find<TextBox>("TodaySearch").Visibility = Visible(!showCompleted);
+        latestCompletion = completed.FirstOrDefault();
+        Find<Grid>("CompletedPanel").Visibility = Visible(latestCompletion is not null);
+        Find<Button>("QuickUndo").Visibility = Visible(latestCompletion is { } latest && TaskActions.CanUndo(state, latest, Today));
+        Find<TextBlock>("LatestCompletion").Text = latestCompletion is null ? string.Empty : "Just completed: " + latestCompletion.Title;
+        Find<Button>("CompletedToggle").Content = showCompleted ? "Back to checklist" : $"Completed today ({completed.Length})";
+        Find<StackPanel>("QueueList").Visibility = Visible(!showCompleted);
+        Find<StackPanel>("CompletedList").Visibility = Visible(showCompleted);
+        if (showCompleted)
         {
-            Find<StackPanel>("QueueList").Children.Add(OccurrenceRow(occurrence, Metadata(occurrence)));
+            foreach (var occurrence in completed)
+                Find<StackPanel>("CompletedList").Children.Add(OccurrenceRow(occurrence, "Completed today"));
         }
-        if (client.Waiting.Count == 0) Find<StackPanel>("QueueList").Children.Add(Secondary("Nothing waiting."));
-        var completed = state.Today.Where(item => item.Completed).ToArray();
-        Find<StackPanel>("CompletedPanel").Visibility = Visible(completed.Length > 0);
-        Find<Button>("CompletedToggle").Content = $"{(completedDisclosure.IsExpanded ? "▾" : "▸")} Completed today ({completed.Length})";
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(Find<Button>("CompletedToggle"),
-            $"Completed today ({completed.Length}), {(completedDisclosure.IsExpanded ? "expanded" : "collapsed")}");
-        foreach (var occurrence in completed)
+        else if (todayListing)
         {
-            Find<StackPanel>("CompletedList").Children.Add(OccurrenceRow(occurrence, "Completed today"));
+            var checklist = Find<StackPanel>("QueueList");
+            foreach (var occurrence in client.Waiting.Where(item => item.Title.Contains(search, StringComparison.OrdinalIgnoreCase)))
+                checklist.Children.Add(OccurrenceRow(occurrence, Metadata(occurrence), checklist: true));
+            if (checklist.Children.Count == 0)
+                checklist.Children.Add(Secondary(search.Length != 0 ? "No tasks match your search." : "Nothing waiting."));
         }
         if (page == "upcoming")
         {
@@ -551,6 +597,7 @@ internal sealed class MainWindow : Window
         }
         Find<TextBlock>("ConnectionDetails").Text = client.Session!.Endpoint + "\n" + client.Session.Username;
         SetBusy(busy);
+        RestoreChecklistFocus(todayListing && !showCompleted);
         if (!busy && restoreWorkspaceFocus)
         {
             restoreWorkspaceFocus = false;
@@ -566,6 +613,24 @@ internal sealed class MainWindow : Window
                 });
             }
         }
+    }
+
+    private static DateTimeOffset CompletionTime(Occurrence occurrence) => DateTimeOffset.TryParse(occurrence.CompletedAt,
+        CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var timestamp) ? timestamp : DateTimeOffset.MinValue;
+
+    private void UpdateChecklistScroll(string? view)
+    {
+        if (view == renderedTodayView) return;
+        var scroll = Find<ScrollViewer>("PageScroll");
+        if (renderedTodayView == "") checklistOffset = scroll.VerticalOffset;
+        renderedTodayView = view;
+        var target = view == "" ? checklistOffset : 0;
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (closed || view != renderedTodayView) return;
+            scroll.UpdateLayout();
+            scroll.ChangeView(null, target, null, disableAnimation: true);
+        });
     }
 
     private static string Metadata(Occurrence occurrence) => $"{Schedule(occurrence.Repeat, occurrence.Interval)}  ·  {(occurrence.Deadline is { } reset ? "Resets " + reset : occurrence.Overdue ? "Overdue · " + occurrence.DueDate : "Due today")}";
@@ -586,15 +651,15 @@ internal sealed class MainWindow : Window
 
     private bool CanAct => !closed && !busy && !operations.IsEditorOpen && !operations.IsRestarting && client.IsConnected;
 
-    private Border OccurrenceRow(Occurrence occurrence, string metadata)
+    private Border OccurrenceRow(Occurrence occurrence, string metadata, bool checklist = false)
     {
         var button = Row(occurrence.Title, metadata);
         button.Tag = FocusKey(occurrence.TaskId, occurrence.OccurrenceId);
         button.Click += (_, _) => OpenDetails(occurrence.TaskId, occurrence.OccurrenceId);
-        return TaskRow(button, occurrence.Title, occurrence.TaskId, occurrence);
+        return TaskRow(button, occurrence.Title, occurrence.TaskId, occurrence, checklist);
     }
 
-    private Border TaskRow(Button button, string title, string taskId, Occurrence? occurrence)
+    private Border TaskRow(Button button, string title, string taskId, Occurrence? occurrence, bool checklist = false)
     {
         var options = new Button { Style = (Style)root.Resources["TaskOptionsButton"] };
         NameTaskOptions(options, title);
@@ -605,7 +670,43 @@ internal sealed class MainWindow : Window
         Grid.SetColumn(options, 1);
         layout.Children.Add(button);
         layout.Children.Add(options);
+        if (checklist && occurrence is not null) AddChecklistActions(layout, button, options, occurrence);
         return new Border { Child = layout, BorderBrush = Brush(59, 75, 80), BorderThickness = new Thickness(0, 0, 0, 1) };
+    }
+
+    private void AddChecklistActions(Grid layout, Button title, Button options, Occurrence occurrence)
+    {
+        var date = Today;
+        var state = client.State;
+        var eligible = TaskActions.CanComplete(state, occurrence, date);
+        bool CanInvoke() => CanAct && page == "today" && workspace.Mode == "list" && Today == date && title.IsLoaded
+            && ReferenceEquals(state, client.State) && TaskActions.CanComplete(client.State, occurrence, date);
+        var check = new CheckBox { MinWidth = 0, Width = 34, VerticalAlignment = VerticalAlignment.Center,
+            Tag = new ChecklistAction(occurrence, false, eligible), IsEnabled = eligible && !busy };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(check, $"Mark {occurrence.Title} done");
+        check.Checked += async (_, _) =>
+        {
+            check.IsChecked = false; // Confirm through the server snapshot, not the pending checkbox state.
+            if (CanInvoke()) await RunAsync(ct => client.CompleteAsync(occurrence, date, ct));
+        };
+        var isCurrent = client.Current?.OccurrenceId == occurrence.OccurrenceId;
+        var focus = new Button { Content = "Focus", MinWidth = 78, VerticalAlignment = VerticalAlignment.Center,
+            Tag = new ChecklistAction(occurrence, true, eligible), IsEnabled = eligible && !busy };
+        if (isCurrent) focus.Content = "Current";
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(focus, isCurrent ? $"Clear focus for {occurrence.Title}" : $"Set {occurrence.Title} as current");
+        focus.Click += (_, _) =>
+        {
+            if (!CanInvoke()) return;
+            if (isCurrent) client.ClearCurrent(); else client.Select(occurrence.OccurrenceId);
+            Render();
+        };
+        layout.ColumnDefinitions.Insert(0, new ColumnDefinition { Width = GridLength.Auto });
+        layout.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(title, 1);
+        Grid.SetColumn(focus, 2);
+        Grid.SetColumn(options, 3);
+        layout.Children.Insert(0, check);
+        layout.Children.Insert(2, focus);
     }
 
     private void OpenDetails(string taskId, string? occurrenceId)
@@ -632,6 +733,8 @@ internal sealed class MainWindow : Window
     private void CaptureWorkspaceFocus()
     {
         if (root.XamlRoot is null) return;
+        if (page == "today" && workspace.Mode == "list" && FocusManager.GetFocusedElement(root.XamlRoot) is Control { Tag: ChecklistAction action })
+            checklistKeyboardFocus = (action.Item.OccurrenceId, action.Focus);
         if (workspace.Mode == "details" && FocusManager.GetFocusedElement(root.XamlRoot) is Button { Tag: string key }
             && key.StartsWith("details:", StringComparison.Ordinal))
         {
@@ -645,6 +748,24 @@ internal sealed class MainWindow : Window
             editorFocusField = field;
             restoreWorkspaceFocus = true;
         }
+    }
+
+    private void RestoreChecklistFocus(bool visible)
+    {
+        if (busy || checklistKeyboardFocus is not { } target) return;
+        checklistKeyboardFocus = null;
+        if (!visible) return;
+        var context = checklistContext;
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (!CanAct || page != "today" || workspace.Mode != "list" || context != checklistContext || completedDisclosure.IsExpanded) return;
+            var search = Find<TextBox>("TodaySearch");
+            if (search.FocusState != FocusState.Unfocused) return;
+            var control = Find<StackPanel>("QueueList").Children.OfType<Border>().Select(row => row.Child).OfType<Grid>()
+                .SelectMany(grid => grid.Children).OfType<Control>().FirstOrDefault(child => child.Tag is ChecklistAction action
+                    && action.Item.OccurrenceId == target.Id && action.Focus == target.Focus);
+            (control ?? search).Focus(FocusState.Programmatic);
+        });
     }
 
     private static string FocusKey(string taskId, string? occurrenceId) => "task:" + taskId + ":" + occurrenceId;

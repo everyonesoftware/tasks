@@ -64,7 +64,7 @@ public sealed class TasksClient : IDisposable
     private readonly object focusLock = new();
     private DayState? state;
     private List<string> order = [];
-    private bool focusOverridden;
+    private string? currentId;
     public DayState? State
     {
         get { lock (focusLock) return state; }
@@ -72,15 +72,17 @@ public sealed class TasksClient : IDisposable
         {
             lock (focusLock)
             {
-                if (value is null || state?.Date != value.Date) focusOverridden = false;
+                if (value is null || state?.Date != value.Date) currentId = null;
                 state = value;
-                var ids = value?.Today.Where(o => !o.Completed).Select(o => o.OccurrenceId).ToList() ?? [];
-                order = focusOverridden ? order.Where(ids.Contains).Concat(ids.Where(id => !order.Contains(id))).ToList() : ids;
+                var ids = value?.Today.Where(o => DateOnly.TryParseExact(value.Date, "yyyy-MM-dd", out var date) && TaskActions.CanFocus(value, o, date))
+                    .Select(o => o.OccurrenceId).ToList() ?? [];
+                if (currentId is not null && !ids.Contains(currentId)) currentId = null;
+                order = currentId is null ? ids : order.Where(ids.Contains).Concat(ids.Where(id => !order.Contains(id))).ToList();
             }
         }
     }
-    public Occurrence? Current { get { lock (focusLock) return state?.Today.FirstOrDefault(o => o.OccurrenceId == order.FirstOrDefault()); } }
-    public IReadOnlyList<Occurrence> Waiting { get { lock (focusLock) return Array.AsReadOnly(order.Skip(1).Select(id => state!.Today.First(o => o.OccurrenceId == id)).ToArray()); } }
+    public Occurrence? Current { get { lock (focusLock) return state?.Today.FirstOrDefault(o => o.OccurrenceId == currentId); } }
+    public IReadOnlyList<Occurrence> Waiting { get { lock (focusLock) return state?.Today.Where(o => !o.Completed).ToArray() ?? []; } }
     public bool IsConnected => Session != null && State != null;
     public async Task SignInAsync(string endpoint, string username, string password, DateOnly date, CancellationToken cancellationToken = default)
     {
@@ -263,11 +265,12 @@ public sealed class TasksClient : IDisposable
     }
     public void Select(string occurrenceId)
     {
-        lock (focusLock) { if (!order.Remove(occurrenceId)) return; focusOverridden = true; order.Insert(0, occurrenceId); }
+        lock (focusLock) { if (!order.Remove(occurrenceId)) return; currentId = occurrenceId; order.Insert(0, occurrenceId); }
     }
+    public void ClearCurrent() { lock (focusLock) { currentId = null; order = state?.Today.Select(o => o.OccurrenceId).Where(order.Contains).ToList() ?? []; } }
     public void NotNow()
     {
-        lock (focusLock) { if (order.Count < 2) return; focusOverridden = true; var first = order[0]; order.RemoveAt(0); order.Add(first); }
+        lock (focusLock) { if (currentId is null || order.Count < 2) return; order.Remove(currentId); order.Add(currentId); currentId = order[0]; }
     }
     public void Dispose()
     {

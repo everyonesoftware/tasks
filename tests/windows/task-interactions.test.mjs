@@ -8,7 +8,7 @@ test('completed disclosure is counted, keyboard accessible, and refresh-safe wit
   assert.ok(code.includes('completedDisclosure.Update('));
   assert.ok(code.includes('completedDisclosure.Toggle(); Render();'));
   assert.ok(code.includes('Completed today ({completed.Length})'));
-  assert.ok(code.includes('Visible(completedDisclosure.IsExpanded)'));
+  assert.ok(code.includes('Find<StackPanel>("CompletedList").Visibility = Visible(showCompleted)'));
 });
 test('dedicated details retain explicit guarded actions rather than implicitly selecting rows', () => {
   for (const label of ['Make current', 'Mark done', 'Undo']) assert.ok(code.includes(`Content = "${label}"`));
@@ -19,16 +19,16 @@ test('dedicated details retain explicit guarded actions rather than implicitly s
   assert.match(actions, /else if \(TaskActions.CanUndo/);
   assert.doesNotMatch(code, /button.Flyout = menu/);
 });
-test('single current title is a keyboard-accessible details button without changing heading appearance', () => {
-  assert.match(xaml, /<Button x:Name="CurrentTitleActions"[^>]*Padding="0"[^>]*Background="Transparent"[^>]*BorderThickness="0"[^>]*IsTabStop="True"/);
-  assert.match(xaml, /<TextBlock x:Name="CurrentTitle"[^>]*FontFamily="Georgia"[^>]*FontSize="32"/);
+test('optional current title remains a keyboard-accessible details button', () => {
+  assert.match(xaml, /<Button x:Name="CurrentTitleActions"[^>]*Background="Transparent"[^>]*BorderThickness="0"[^>]*IsTabStop="True"/);
+  assert.match(xaml, /<TextBlock x:Name="CurrentTitle"[^>]*TextTrimming="CharacterEllipsis"/);
   assert.match(code, /Find<Button>\("CurrentTitleActions"\)\.Click/);
   assert.match(code, /OpenDetails\(current.TaskId, current.OccurrenceId\)/);
   assert.match(code, /currentButton\.ContextFlyout = null/);
 });
 test('trailing task buttons open the same native flyout as right-click', () => {
   assert.match(code, /AttachTaskMenu\(currentButton, currentOptions, current.TaskId, current\)/);
-  assert.match(code, /TaskRow\(button, occurrence.Title, occurrence.TaskId, occurrence\)/);
+  assert.match(code, /TaskRow\(button, occurrence.Title, occurrence.TaskId, occurrence, checklist\)/);
   assert.match(code, /TaskRow\(row, task.Title, task.Id, occurrence\)/);
   assert.match(code, /AttachTaskMenu\(button, options, taskId, occurrence\)/);
   assert.match(code, /button\.ContextFlyout = menu/);
@@ -36,7 +36,7 @@ test('trailing task buttons open the same native flyout as right-click', () => {
   assert.match(xaml, /<Style x:Key="TaskOptionsButton"[^>]*>\s*<Setter Property="Content" Value="⋯"/);
   assert.match(code, /SetName\(options, \$"Task actions for \{title\}"\)/);
   assert.match(code, /Grid\.SetColumn\(options, 1\);\s*layout\.Children\.Add\(button\);\s*layout\.Children\.Add\(options\);/);
-  assert.match(xaml, /<\/Button>\s*<Button x:Name="CurrentTaskOptions" Grid.Column="1"[^>]*Visibility="Collapsed"[^>]*>/);
+  assert.match(xaml, /<Button x:Name="CurrentTaskOptions" Grid.Column="4"[^>]*Visibility="Collapsed"[^>]*>/);
   assert.match(code, /currentButton.ContextFlyout\?\.Hide\(\);\s*currentButton.ContextFlyout = null;\s*currentOptions.Flyout = null;\s*currentOptions.Visibility = Visibility.Collapsed;/);
   assert.doesNotMatch(code + xaml, /View task →/);
   assert.match(xaml, /<Button x:Name="NotNow"[^>]*Content="Not now"/);

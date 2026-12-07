@@ -19,7 +19,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 
 @Composable fun TasksApp(state: UiState,actions: Actions) {
- val completedSection = remember(state.snapshot.data?.date, state.session?.endpoint, state.session?.username) { mutableStateOf(true) }
+ val completedSection = remember(state.snapshot.data?.date, state.session?.endpoint, state.session?.username, state.session?.token) { mutableStateOf(false) }
  if(state.session==null) {
   Surface(Modifier.fillMaxSize()) {
    Column(Modifier.safeDrawingPadding().padding(24.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(20.dp)) {

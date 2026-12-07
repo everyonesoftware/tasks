@@ -21,6 +21,21 @@ class FocusOrderTest {
   val focus = FocusOrder()
   assertEquals(listOf("a", "b", "c"), focus.arrange("2026-11-14", listOf("a", "b", "c")))
   focus.notNow("a")
+  assertEquals("b",focus.currentId)
   assertEquals(listOf("b", "c", "a"), focus.arrange("2026-11-14", listOf("a", "b", "c")))
+ }
+ @Test fun focusIsExplicitAndDisappearsWhenClearedCompletedOrOnANewDay() {
+  val focus=FocusOrder()
+  val date="2026-11-14"
+  focus.arrange(date,listOf("a","b"))
+  assertNull(focus.currentId)
+  focus.pick("a");focus.arrange(date,listOf("b","a"))
+  assertEquals("a",focus.currentId)
+  focus.clearCurrent()
+  assertNull(focus.currentId)
+  focus.pick("a");focus.arrange(date,listOf("b"))
+  assertNull(focus.currentId)
+  focus.pick("b");focus.arrange("2026-11-15",listOf("b"))
+  assertNull(focus.currentId)
  }
 }

@@ -31,9 +31,15 @@ Persisted preferences contain only endpoint, canonical username, Keystore AES-GC
 
 Use HTTPS by default. Localhost, 127.0.0.1 and emulator-host 10.0.2.2 support local development HTTP. Exact `hermesdan.tail1a7c8f.ts.net` HTTP is debug-only, includes a development warning, and is not available in release network security configuration. No seeded tasks or saved default server.
 
+## Today checklist
+
+Check off any eligible task directly, including overdue tasks. **Find a task** filters the unfinished list by title and stays visible while scrolling; clearing it returns to the unfiltered list position. Tap a title to open details without changing focus. **Focus** pins that task in a compact Current bar without moving it in the checklist. The bar’s menu offers **Not now** and **Clear current task**. No task is pinned automatically.
+
+The newest server-confirmed completion appears above the checklist, with **Undo** when that occurrence is still eligible. **Completed today** opens the full list for the day, newest first. Search and focus stay in memory only; offline or stale snapshots cannot submit changes.
+
 ## Settings and updates
 
-Connection and App updates panels preserve the Focus + queue UI and readable phone type. Installed version/build comes from PackageManager, refreshed on resume. Updates use only the public `everyonesoftware/tasks` latest-stable release and its actual `tasks-release.json` asset, falling back to `daymark-release.json` only for legacy-only releases. New publications retain a byte-identical legacy alias for installed clients. Invalid or failed primary metadata never falls back. No GitHub credentials and no backend session sharing. No release, failed check, current and newer states are distinct. Checking at launch is optional; download and installation are always explicit actions. Review shows the actual release notes and installed/available builds.
+Connection and App updates panels retain the slate/mint theme and readable phone type. Installed version/build comes from PackageManager, refreshed on resume. Updates use only the public `everyonesoftware/tasks` latest-stable release and its actual `tasks-release.json` asset, falling back to `daymark-release.json` only for legacy-only releases. New publications retain a byte-identical legacy alias for installed clients. Invalid or failed primary metadata never falls back. No GitHub credentials and no backend session sharing. No release, failed check, current and newer states are distinct. Checking at launch is optional; download and installation are always explicit actions. Review shows the actual release notes and installed/available builds.
 
 Downloads run on IO with progress, cancellation, size/time limits and atomic staging in app-private `cache/updates`. Initial URLs are restricted to the expected repository/API paths; redirects are capped and restricted to official GitHub release asset hosts. The manifest, SHA256, package, exact newer version, compatible minSdk, and installed signing certificate are checked before offering installation and rechecked before opening the installer. Cancel/failure/sign-out removes staged APKs. FileProvider exposes only the updates cache directory. Android install-source permission and the system installer remain user-controlled; launching either is not claimed as successful installation.
 

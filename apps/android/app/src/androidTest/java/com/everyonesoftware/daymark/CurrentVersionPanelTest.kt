@@ -67,11 +67,11 @@ class CurrentVersionPanelTest {
   var update by mutableStateOf(UpdateState(UpdateStatus.FAILED,error="Download or APK verification failed. Nothing was installed."))
   compose.setContent { TasksTheme { TasksApp(base.copy(update=update),Actions()) } }
   compose.onNodeWithText("Update failed").performScrollTo().assertIsDisplayed()
-  compose.onNodeWithText("Download or APK verification failed. Nothing was installed.").assertIsDisplayed()
+  compose.onNodeWithText("Download or APK verification failed. Nothing was installed.").performScrollTo().assertIsDisplayed()
   compose.onNodeWithText("Couldn’t check for updates").assertDoesNotExist()
   compose.runOnIdle {update=UpdateState(UpdateStatus.FAILED,error="Installation could not be started safely.")}
   compose.onNodeWithText("Update failed").performScrollTo().assertIsDisplayed()
-  compose.onNodeWithText("Installation could not be started safely.").assertIsDisplayed()
+  compose.onNodeWithText("Installation could not be started safely.").performScrollTo().assertIsDisplayed()
   compose.onNodeWithText("Check now").assertIsEnabled()
   compose.onNodeWithText("Install update").assertDoesNotExist()
  }
@@ -83,7 +83,7 @@ class CurrentVersionPanelTest {
   var downloads=0;var installs=0;var cancels=0
   compose.setContent { TasksTheme { TasksApp(base.copy(update=update),Actions(onDownload={downloads++},onInstall={installs++},onCancelDownload={cancels++})) } }
   compose.onNodeWithText("Update available").performScrollTo().assertIsDisplayed()
-  compose.onNodeWithText("Tasks 128").assertIsDisplayed()
+  compose.onNodeWithText("Tasks 128").performScrollTo().assertIsDisplayed()
   compose.onNodeWithText("Install update").assertDoesNotExist()
   compose.onNodeWithText("Review update").performScrollTo().performClick()
   compose.onNodeWithText("Fixture release notes").assertIsDisplayed()
