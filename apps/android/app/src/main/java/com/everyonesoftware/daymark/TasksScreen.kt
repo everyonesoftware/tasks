@@ -22,9 +22,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.SpanStyle
@@ -36,6 +38,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import java.time.LocalDate
 import java.time.Instant
 import java.time.format.DateTimeFormatter
@@ -51,6 +55,14 @@ private val Weekdays = listOf("Monday","Tuesday","Wednesday","Thursday","Friday"
 private val CompactWeekdays = listOf("M","Tu","W","Th","F","Sa","Su")
 private val PreviewDateFormat = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US)
 private val ChecklistDateFormat = DateTimeFormatter.ofPattern("MMM d", Locale.US)
+private const val CompletionNoticeMillis = 10_000L
+
+internal class CompletionNotices {
+ private var dismissed by mutableStateOf(emptySet<Pair<String,String?>>())
+ fun key(item: Occurrence) = item.occurrenceId to item.completedAt
+ fun isDismissed(item: Occurrence) = key(item) in dismissed
+ fun dismiss(item: Occurrence) { dismissed=dismissed+key(item) }
+}
 
 private enum class DueGroup(val label: String) {
  TODAY("Due today"), OVERDUE("Overdue"), OPEN_WINDOW("Open windows");
@@ -77,7 +89,7 @@ private fun schedule(repeat: String, interval: Int): String = when(repeat) {
  else -> repeat
 }
 
-@Composable fun TasksScreen(state: UiState, actions: Actions, completedSection: MutableState<Boolean>? = null) {
+@Composable internal fun TasksScreen(state: UiState, actions: Actions, completedSection: MutableState<Boolean>? = null, completionNotices: CompletionNotices? = null) {
  // Deliberately memory-only: task IDs, editor fields and list position are never saveable.
  key(state.session?.endpoint,state.session?.username,state.session?.token) {
   var page by remember { mutableStateOf("Today") }
@@ -104,6 +116,17 @@ private fun schedule(repeat: String, interval: Int): String = when(repeat) {
   val done=remember(data) {data?.today.orEmpty().filter {it.completed}.sortedByDescending {item ->
    item.completedAt?.let {runCatching {Instant.parse(it)}.getOrNull()}
   }}
+  val notices=completionNotices ?: remember(day) { CompletionNotices() }
+  val recent=done.firstOrNull()?.takeUnless(notices::isDismissed)
+  val showingNotice=page=="Today" && !editor && selectedId==null
+  val noticeVisible by rememberUpdatedState(showingNotice)
+  LaunchedEffect(recent?.let(notices::key)) {
+   if(recent!=null) {
+    snapshotFlow { noticeVisible }.first { it }
+    delay(CompletionNoticeMillis)
+    notices.dismiss(recent)
+   }
+  }
   val taskIds=remember(data) {data?.tasks.orEmpty().map {it.id}.toSet()}
   fun canAct(item: Occurrence)=data!=null && item.isOpenOn(data.date) && item.taskId in taskIds
   val showCompleted=page=="Today" && expanded.value && data!=null
@@ -138,12 +161,19 @@ private fun schedule(repeat: String, interval: Int): String = when(repeat) {
     }) else TaskDetailsPage(task,data,occurrenceId,writable,state.busy,state.snapshot.error,page,onBack=::back,onEdit={task?.let { edit(it) }},onArchive={archiving=task},actions=actions)
    }
   } else BoxWithConstraints(Modifier.fillMaxSize().imePadding()) {
-  // In a short window, pin only search. Secondary controls remain reachable below the list.
+  // In short windows, keep the footer scrollable so the pinned search still leaves room for results.
   val compact=maxHeight<420.dp*maxOf(1f,LocalDensity.current.fontScale) && page=="Today" && data!=null
-  val navigation: @Composable () -> Unit = {
-   NavigationBar(containerColor=Color(0xFF192328)) {
-    listOf("Today" to "◉","Upcoming" to "▦","Routines" to "↻").forEach { (label,symbol) ->
-     NavigationBarItem(selected=page==label,onClick={page=label},icon={Text(symbol,fontSize=22.sp)},label={Text(label,fontSize=14.sp)},colors=NavigationBarItemDefaults.colors(selectedIconColor=Mint,selectedTextColor=Mint,indicatorColor=Color(0xFF344B41),unselectedIconColor=Muted,unselectedTextColor=Muted))
+  val footer: @Composable () -> Unit = {
+   Column {
+    recent?.takeIf { showingNotice }?.let { latest ->
+     Box(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).padding(horizontal=16.dp,vertical=4.dp)) {
+      RecentCompletion(latest,canAct(latest),writable,{actions.onUndo(latest)},{notices.dismiss(latest)})
+     }
+    }
+    NavigationBar(containerColor=Color(0xFF192328)) {
+     listOf("Today" to "◉","Upcoming" to "▦","Routines" to "↻").forEach { (label,symbol) ->
+      NavigationBarItem(selected=page==label,onClick={page=label},icon={Text(symbol,fontSize=22.sp)},label={Text(label,fontSize=14.sp)},colors=NavigationBarItemDefaults.colors(selectedIconColor=Mint,selectedTextColor=Mint,indicatorColor=Color(0xFF344B41),unselectedIconColor=Muted,unselectedTextColor=Muted))
+     }
     }
    }
   }
@@ -171,12 +201,9 @@ private fun schedule(repeat: String, interval: Int): String = when(repeat) {
        }
        if(!showCompleted) TextButton(onClick={edit(null)},enabled=writable) {Text("Add task")}
       }
-      done.firstOrNull()?.let {latest ->
-       RecentCompletion(latest,canAct(latest),writable,{actions.onUndo(latest)})
-      }
     }
   }
-  Scaffold(containerColor=Slate,contentWindowInsets=WindowInsets.safeDrawing,bottomBar={if(!compact) navigation()}) { padding ->
+  Scaffold(containerColor=Slate,contentWindowInsets=WindowInsets.safeDrawing,bottomBar={if(!compact) footer()}) { padding ->
    Column(Modifier.fillMaxSize().padding(padding)) {
     if(!compact) appHeader()
     if(page=="Today" && data!=null) Column(Modifier.fillMaxWidth().padding(horizontal=16.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
@@ -248,7 +275,7 @@ private fun schedule(repeat: String, interval: Int): String = when(repeat) {
     if(compact && data!=null) {
      if(!showCompleted) item(key="compact-overview") {todayOverview(data)}
      item(key="compact-app-header") {appHeader()}
-     item(key="compact-navigation") {navigation()}
+     item(key="compact-navigation") {footer()}
     }
     }
    }
@@ -312,11 +339,12 @@ private fun shortChecklistDate(value: String) = runCatching {LocalDate.parse(val
   HorizontalDivider(color=Color(0xFF3B4B50))
  }
 }
-@Composable private fun RecentCompletion(item: Occurrence, canUndo: Boolean, writable: Boolean, onUndo: ()->Unit) {
+@Composable private fun RecentCompletion(item: Occurrence, canUndo: Boolean, writable: Boolean, onUndo: ()->Unit, onDismiss: ()->Unit) {
  Surface(color=Focus,shape=RoundedCornerShape(8.dp)) {
   Row(Modifier.fillMaxWidth().padding(start=10.dp,end=4.dp),verticalAlignment=Alignment.CenterVertically) {
-   Text("Just completed: ${item.title}",style=MaterialTheme.typography.bodySmall,maxLines=2,overflow=TextOverflow.Ellipsis,modifier=Modifier.weight(1f).padding(vertical=6.dp))
+   Text("Just completed: ${item.title}",style=MaterialTheme.typography.bodySmall,maxLines=2,overflow=TextOverflow.Ellipsis,modifier=Modifier.weight(1f).padding(vertical=6.dp).semantics { liveRegion=LiveRegionMode.Polite })
    if(canUndo) TextButton(onClick=onUndo,enabled=writable) {Text("Undo")}
+   IconButton(onClick=onDismiss,modifier=Modifier.semantics { contentDescription="Dismiss completion notification" }) {Text("×",fontSize=24.sp,color=Mint)}
   }
  }
 }

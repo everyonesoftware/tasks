@@ -182,6 +182,54 @@ class TasksScreenTest {
   compose.onNodeWithText("Task details").assertIsDisplayed()
  }
 
+ @Test fun recentCompletionStaysAboveTheTabsAndCanBeDismissedWithoutUndoing() {
+  val tasks=(1..30).map {task("t$it","Checklist task $it")}
+  val done=task("done","Walk")
+  val completed=occurrence(done,true)
+  val data=fixture(tasks+done,tasks.map {occurrence(it)}+completed)
+  var undone=false
+  compose.setContent {TasksTheme {TasksScreen(ui(data),Actions(onUndo={undone=true}))}}
+  val banner=compose.onNodeWithText("Just completed: Walk").assertIsDisplayed()
+  val tabs=compose.onNodeWithText("Upcoming").assertIsDisplayed()
+  assertTrue("Completion should be next to the bottom tabs",tabs.getUnclippedBoundsInRoot().top-banner.getUnclippedBoundsInRoot().bottom < 80.dp)
+  compose.onNode(hasScrollAction()).performScrollToNode(hasText("Checklist task 25"))
+  banner.assertIsDisplayed()
+  val undo=compose.onNodeWithText("Undo").assertIsDisplayed()
+  val dismiss=compose.onNodeWithContentDescription("Dismiss completion notification").assertIsDisplayed()
+  assertTrue(dismiss.getUnclippedBoundsInRoot().left >= undo.getUnclippedBoundsInRoot().right)
+  dismiss.performClick()
+  banner.assertDoesNotExist()
+  tabs.performClick()
+  compose.onNodeWithText("Today").performClick()
+  banner.assertDoesNotExist()
+  compose.runOnIdle {assertFalse(undone)}
+  compose.onNodeWithText("Completed today (1)").performClick()
+  compose.onNodeWithText("Walk").assertIsDisplayed()
+ }
+
+ @Test fun recentCompletionExpiresAfterTenSecondsAndNewCompletionGetsItsOwnTimeout() {
+  val a=task();val b=task("b","Walk")
+  val first=occurrence(a,true);val second=occurrence(b,true).copy(completedAt="${date}T12:01:00Z")
+  val state=mutableStateOf(ui(fixture(listOf(a,b),listOf(first,occurrence(b)))))
+  compose.mainClock.autoAdvance=false
+  compose.setContent {TasksTheme {TasksScreen(state.value,Actions())}}
+  compose.mainClock.advanceTimeByFrame()
+  val read=compose.onNodeWithText("Just completed: Read").assertIsDisplayed()
+  compose.mainClock.advanceTimeBy(9_900)
+  read.assertIsDisplayed()
+  compose.mainClock.advanceTimeBy(150)
+  read.assertDoesNotExist()
+
+  compose.runOnIdle {state.value=ui(fixture(listOf(a,b),listOf(first,second)))}
+  compose.mainClock.advanceTimeByFrame()
+  val walk=compose.onNodeWithText("Just completed: Walk").assertIsDisplayed()
+  compose.mainClock.advanceTimeBy(9_900)
+  walk.assertIsDisplayed()
+  compose.mainClock.advanceTimeBy(150)
+  walk.assertDoesNotExist()
+  compose.onNodeWithText("Completed today (2)").assertIsDisplayed()
+ }
+
  @Test fun editCancelReturnsUnchangedDetailsThenOriginWithHardwareBack() {
   val task=task();var saves=0
   compose.setContent {TasksTheme {TasksScreen(ui(fixture(listOf(task),listOf(occurrence(task)))),Actions(onSave={_,_,_ -> saves++}))}}
