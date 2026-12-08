@@ -21,6 +21,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -49,6 +50,19 @@ private val Ink = Color(0xFFEDF2ED)
 private val Weekdays = listOf("Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday")
 private val CompactWeekdays = listOf("M","Tu","W","Th","F","Sa","Su")
 private val PreviewDateFormat = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US)
+private val ChecklistDateFormat = DateTimeFormatter.ofPattern("MMM d", Locale.US)
+
+private enum class DueGroup(val label: String) {
+ TODAY("Due today"), OVERDUE("Overdue"), OPEN_WINDOW("Open windows");
+
+ companion object {
+  fun of(item: Occurrence) = when {
+   item.deadline!=null -> OPEN_WINDOW
+   item.overdue -> OVERDUE
+   else -> TODAY
+  }
+ }
+}
 
 @Composable fun TasksTheme(content: @Composable () -> Unit) {
  MaterialTheme(colorScheme=darkColorScheme(primary=Mint,onPrimary=Color(0xFF1F392B),background=Slate,onBackground=Ink,surface=Panel,onSurface=Ink,surfaceVariant=Color(0xFF344B41),onSurfaceVariant=Muted,outline=Color(0xFF647579)),
@@ -77,20 +91,22 @@ private fun schedule(repeat: String, interval: Int): String = when(repeat) {
   val pendingCreate=editor && original==null && createSubmitted && state.savedTaskId!=null
   val data=state.snapshot.data.takeIf { state.snapshot.online }
   val writable=state.snapshot.online && !state.busy && data?.date==LocalDate.now().toString()
-  val expanded=completedSection ?: remember(data?.date) { mutableStateOf(false) }
-  var query by remember(data?.date) { mutableStateOf("") }
+  val day=data?.date
+  val expanded=completedSection ?: remember(day) { mutableStateOf(false) }
+  var query by remember(day) { mutableStateOf("") }
   val search=remember(query) {TaskTitleSearch(query)}
-  val listState=remember(page,data?.date) { LazyListState() }
-  val searchState=remember(query.trim()) { LazyListState() }
-  val completedState=remember(data?.date) { LazyListState() }
+  var collapsed by remember(day) { mutableStateOf(emptySet<DueGroup>()) }
+  var collapsedMatches by remember(day,query.trim()) { mutableStateOf(emptySet<DueGroup>()) }
+  val listState=remember(page,day) { LazyListState() }
+  val searchState=remember(day,query.trim()) { LazyListState() }
+  val completedState=remember(day) { LazyListState() }
   val waiting=remember(data) {data?.today.orEmpty().filterNot {it.completed}}
   val done=remember(data) {data?.today.orEmpty().filter {it.completed}.sortedByDescending {item ->
    item.completedAt?.let {runCatching {Instant.parse(it)}.getOrNull()}
   }}
   val taskIds=remember(data) {data?.tasks.orEmpty().map {it.id}.toSet()}
   fun canAct(item: Occurrence)=data!=null && item.isOpenOn(data.date) && item.taskId in taskIds
-  val current=waiting.find {it.occurrenceId==state.currentOccurrenceId && canAct(it)}
-  val showCompleted=page=="Today" && expanded.value && done.isNotEmpty()
+  val showCompleted=page=="Today" && expanded.value && data!=null
   val task=data?.tasks?.find { it.id==selectedId }
   fun open(id: String, occurrence: String?=null) { selectedId=id;occurrenceId=occurrence }
   fun edit(value: Task?) {
@@ -119,26 +135,59 @@ private fun schedule(repeat: String, interval: Int): String = when(repeat) {
      actions.onSave(original,value) {
       if(original!=null) {occurrenceId=null;editor=false;original=null;draft=TaskDraft()}
      }
-    }) else TaskDetailsPage(task,data,occurrenceId,writable,current?.occurrenceId,state.busy,state.snapshot.error,page,onBack=::back,onEdit={task?.let { edit(it) }},onArchive={archiving=task},actions=actions)
+    }) else TaskDetailsPage(task,data,occurrenceId,writable,state.busy,state.snapshot.error,page,onBack=::back,onEdit={task?.let { edit(it) }},onArchive={archiving=task},actions=actions)
    }
-  } else Scaffold(modifier=Modifier.imePadding(),containerColor=Slate,contentWindowInsets=WindowInsets.safeDrawing,bottomBar={
+  } else BoxWithConstraints(Modifier.fillMaxSize().imePadding()) {
+  // In a short window, pin only search. Secondary controls remain reachable below the list.
+  val compact=maxHeight<420.dp*maxOf(1f,LocalDensity.current.fontScale) && page=="Today" && data!=null
+  val navigation: @Composable () -> Unit = {
    NavigationBar(containerColor=Color(0xFF192328)) {
-    listOf("Today" to "◉","Upcoming" to "▦","Routines" to "↻","Settings" to "⚙").forEach { (label,symbol) ->
-     NavigationBarItem(selected=page==label,onClick={if(label=="Settings") actions.onSettings() else page=label},icon={Text(symbol,fontSize=22.sp)},label={Text(label,fontSize=14.sp)},colors=NavigationBarItemDefaults.colors(selectedIconColor=Mint,selectedTextColor=Mint,indicatorColor=Color(0xFF344B41),unselectedIconColor=Muted,unselectedTextColor=Muted))
+    listOf("Today" to "◉","Upcoming" to "▦","Routines" to "↻").forEach { (label,symbol) ->
+     NavigationBarItem(selected=page==label,onClick={page=label},icon={Text(symbol,fontSize=22.sp)},label={Text(label,fontSize=14.sp)},colors=NavigationBarItemDefaults.colors(selectedIconColor=Mint,selectedTextColor=Mint,indicatorColor=Color(0xFF344B41),unselectedIconColor=Muted,unselectedTextColor=Muted))
     }
    }
-  }) { padding ->
+  }
+  val appHeader: @Composable () -> Unit = {
+    Row(Modifier.fillMaxWidth().padding(start=16.dp,end=12.dp),verticalAlignment=Alignment.CenterVertically) {
+     Icon(painterResource(R.drawable.ic_tasks),contentDescription=null,modifier=Modifier.size(44.dp),tint=Color.Unspecified)
+     Text("Tasks",style=MaterialTheme.typography.titleLarge,fontSize=24.sp,fontWeight=FontWeight.SemiBold,modifier=Modifier.weight(1f))
+     IconButton(onClick=actions.onSettings,enabled=!state.busy) {
+      Icon(painterResource(R.drawable.ic_settings_gear),contentDescription="Settings",tint=Mint)
+     }
+    }
+  }
+  val todayOverview: @Composable (DayState) -> Unit = { info ->
+    Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {
+      if(!showCompleted) {
+       Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
+        Text("Today’s progress",style=MaterialTheme.typography.bodySmall,modifier=Modifier.weight(1f))
+        Text("${info.completed} of ${info.total} complete",style=MaterialTheme.typography.bodySmall,color=Muted)
+       }
+       LinearProgressIndicator(progress={if(info.total==0) 0f else info.completed.toFloat()/info.total},modifier=Modifier.fillMaxWidth().height(6.dp),color=Mint,trackColor=Color(0xFF3B4B50))
+      }
+      Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
+       TextButton(onClick={expanded.value=!showCompleted}) {
+        Text(if(showCompleted) "← Back to checklist" else if(done.isEmpty()) "Completed today" else "Completed today (${done.size})",style=MaterialTheme.typography.labelMedium)
+       }
+       if(!showCompleted) TextButton(onClick={edit(null)},enabled=writable) {Text("Add task")}
+      }
+      done.firstOrNull()?.let {latest ->
+       RecentCompletion(latest,canAct(latest),writable,{actions.onUndo(latest)})
+      }
+    }
+  }
+  Scaffold(containerColor=Slate,contentWindowInsets=WindowInsets.safeDrawing,bottomBar={if(!compact) navigation()}) { padding ->
    Column(Modifier.fillMaxSize().padding(padding)) {
+    if(!compact) appHeader()
     if(page=="Today" && data!=null) Column(Modifier.fillMaxWidth().padding(horizontal=16.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
-     if(!showCompleted) OutlinedTextField(query,{query=it},label={Text("Find a task")},singleLine=true,
+     if(!showCompleted) OutlinedTextField(query,{query=it},label={Text("Find a task")},singleLine=true,shape=RoundedCornerShape(12.dp),
       modifier=Modifier.fillMaxWidth(),trailingIcon={
        if(query.isNotEmpty()) IconButton(onClick={query=""},modifier=Modifier.semantics {contentDescription="Clear search"}) {Text("×",fontSize=24.sp)}
       })
-     done.firstOrNull()?.let {latest ->
-      RecentCompletion(latest,done.size,showCompleted,canAct(latest),writable,{expanded.value=!showCompleted},{actions.onUndo(latest)})
-     }
-     if(!showCompleted) current?.let {item ->
-      CurrentTask(item,waiting.any {it!=item && canAct(it)},writable,actions,onOpen={open(item.taskId,item.occurrenceId)})
+     if(!compact || showCompleted) todayOverview(data)
+    } else {
+     Row(Modifier.fillMaxWidth().padding(horizontal=16.dp),horizontalArrangement=Arrangement.End) {
+      TextButton(onClick={edit(null)},enabled=writable) {Text("Add task")}
      }
     }
     if(state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -148,39 +197,20 @@ private fun schedule(repeat: String, interval: Int): String = when(repeat) {
     }
     val searching=page=="Today" && !search.isEmpty
     val matches=remember(waiting,search,page,showCompleted) {
-     if(showCompleted || page!="Today") emptyList() else waiting.mapNotNull {item ->
+     if(showCompleted || page!="Today") emptyMap() else waiting.mapNotNull {item ->
       val highlights=if(searching) search.match(item.title) else emptyList()
       highlights?.let {item to it}
-     }
+     }.groupBy {DueGroup.of(it.first)}
     }
     LazyColumn(Modifier.weight(1f).fillMaxWidth(),state=when {showCompleted -> completedState; searching -> searchState; else -> listState},
-     contentPadding=PaddingValues(horizontal=22.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(if(page=="Today") 8.dp else 20.dp)) {
-    if(!showCompleted && !searching) {
-    item {
-     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-      Text("Tasks",fontFamily=FontFamily.Serif,fontSize=28.sp,modifier=Modifier.weight(1f))
-      TextButton(onClick=actions.onSettings,enabled=!state.busy) { Text("Settings") }
-     }
-     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End) { TextButton(onClick={edit(null)},enabled=writable) { Text("Add task") } }
-    }
-
-    item {
-     Text(when(page) {"Today"->"One thing at a time.";"Upcoming"->"Not for today.";else->"Your routines."},style=MaterialTheme.typography.headlineLarge)
-     if(page=="Today") Text(runCatching { LocalDate.parse(data?.date ?: LocalDate.now().toString()).format(DateTimeFormatter.ofPattern("EEEE, MMMM d")) }.getOrDefault(""),color=Muted)
-    }
-    }
+     contentPadding=PaddingValues(horizontal=16.dp,vertical=6.dp),verticalArrangement=Arrangement.spacedBy(if(page=="Today") 0.dp else 20.dp)) {
+    if(page!="Today") item {Text(if(page=="Upcoming") "Not for today." else "Your routines.",style=MaterialTheme.typography.headlineLarge)}
     if(data!=null) when(page) {
      "Today" -> {
       if(showCompleted) {
+       if(done.isEmpty()) item {Text("No tasks completed yet",color=Muted)}
        items(done,key={"done:${it.occurrenceId}"}) {item -> TaskRow(item.title,item.deadline?.let {"Completed · Resets $it"} ?: "Completed · ${item.dueDate}") {open(item.taskId,item.occurrenceId)} }
       } else {
-      if(!searching) item {
-       Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
-        Text("Today’s progress",style=MaterialTheme.typography.bodySmall)
-        Text("${data.completed} of ${data.total} complete",style=MaterialTheme.typography.bodySmall,color=Muted)
-       }
-       LinearProgressIndicator(progress={if(data.total==0) 0f else data.completed.toFloat()/data.total},modifier=Modifier.fillMaxWidth().padding(top=10.dp).height(7.dp),color=Mint,trackColor=Color(0xFF3B4B50))
-      }
       if(matches.isEmpty()) item {
        Text(when {
         searching -> "No tasks match your search"
@@ -188,8 +218,18 @@ private fun schedule(repeat: String, interval: Int): String = when(repeat) {
         else -> "All tasks complete"
        },color=Muted)
       }
-      items(matches,key={it.first.occurrenceId}) {(item,highlights) ->
-       ChecklistRow(item,highlights,item==current,writable && canAct(item),actions) {open(item.taskId,item.occurrenceId)}
+      for(group in DueGroup.entries) {
+       val rows=matches[group] ?: continue
+       val isOpen=group !in (if(searching) collapsedMatches else collapsed)
+       item(key="due-group:${group.name}") {
+        DueGroupHeader(group.label,rows.size,isOpen) {
+         if(searching) collapsedMatches=if(isOpen) collapsedMatches+group else collapsedMatches-group
+         else collapsed=if(isOpen) collapsed+group else collapsed-group
+        }
+       }
+       if(isOpen) items(rows,key={it.first.occurrenceId}) {(item,highlights) ->
+        ChecklistRow(item,highlights,writable && canAct(item),actions) {open(item.taskId,item.occurrenceId)}
+       }
       }
       }
      }
@@ -205,8 +245,14 @@ private fun schedule(repeat: String, interval: Int): String = when(repeat) {
     if(state.snapshot.online && !showCompleted && !searching && state.snapshot.error==null && (writable || state.busy)) item {
      TextButton(onClick=actions.onRefresh,enabled=!state.busy) {Text("Refresh")}
     }
+    if(compact && data!=null) {
+     if(!showCompleted) item(key="compact-overview") {todayOverview(data)}
+     item(key="compact-app-header") {appHeader()}
+     item(key="compact-navigation") {navigation()}
+    }
     }
    }
+  }
   }
   archiving?.let { value ->
    AlertDialog(onDismissRequest={if(!state.busy) archiving=null},title={Text("Archive task?")},text={Column {Text("“${value.title}” will leave your active lists. Completion history is retained.");state.snapshot.error?.let {Text(it,color=MaterialTheme.colorScheme.error)}}},
@@ -223,11 +269,34 @@ private fun schedule(repeat: String, interval: Int): String = when(repeat) {
   HorizontalDivider(color=Color(0xFF3B4B50),modifier=Modifier.padding(top=10.dp))
  }
 }
-@Composable private fun ChecklistRow(item: Occurrence, highlights: List<IntRange>, current: Boolean, enabled: Boolean, actions: Actions, onOpen: ()->Unit) {
+@Composable private fun DueGroupHeader(label: String, count: Int, expanded: Boolean, onToggle: ()->Unit) {
+ Column {
+  Row(Modifier.fillMaxWidth().clickable(role=Role.Button,onClickLabel=if(expanded) "Collapse $label" else "Expand $label",onClick=onToggle)
+   .semantics {stateDescription=if(expanded) "Expanded" else "Collapsed"}.heightIn(min=48.dp).padding(horizontal=4.dp),
+   verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+   Text(label,style=MaterialTheme.typography.labelLarge)
+   Surface(shape=RoundedCornerShape(18.dp),color=Color(0xFF38494F)) {
+    Text(count.toString(),style=MaterialTheme.typography.labelMedium,modifier=Modifier.padding(horizontal=8.dp,vertical=1.dp))
+   }
+   Spacer(Modifier.weight(1f))
+   Canvas(Modifier.size(18.dp)) {
+    val edge=if(expanded) .65f else .35f
+    val tip=1f-edge
+    drawLine(Muted,Offset(size.width*.22f,size.height*edge),Offset(size.width*.5f,size.height*tip),2.dp.toPx())
+    drawLine(Muted,Offset(size.width*.5f,size.height*tip),Offset(size.width*.78f,size.height*edge),2.dp.toPx())
+   }
+  }
+  HorizontalDivider(color=Color(0xFF3B4B50))
+ }
+}
+
+private fun shortChecklistDate(value: String) = runCatching {LocalDate.parse(value).format(ChecklistDateFormat)}.getOrDefault(value)
+
+@Composable private fun ChecklistRow(item: Occurrence, highlights: List<IntRange>, enabled: Boolean, actions: Actions, onOpen: ()->Unit) {
  Column {
   Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
    Checkbox(false,{actions.onComplete(item)},enabled=enabled,modifier=Modifier.semantics {contentDescription="Mark ${item.title} done"})
-   Column(Modifier.weight(1f).clickable(role=Role.Button,onClick=onOpen).padding(vertical=8.dp),verticalArrangement=Arrangement.spacedBy(2.dp)) {
+   Column(Modifier.weight(1f).clickable(role=Role.Button,onClick=onOpen).heightIn(min=56.dp).padding(vertical=7.dp),verticalArrangement=Arrangement.Center) {
     val highlightStyle=SpanStyle(color=MaterialTheme.colorScheme.onPrimary,background=MaterialTheme.colorScheme.primary)
     val title=remember(item.title,highlights,highlightStyle) {
      buildAnnotatedString {
@@ -236,48 +305,23 @@ private fun schedule(repeat: String, interval: Int): String = when(repeat) {
      }
     }
     Text(title,style=MaterialTheme.typography.titleLarge)
-    val timing=item.deadline?.let {" · Resets $it"} ?: if(item.overdue) " · Overdue ${item.dueDate}" else ""
-    Text(schedule(item.repeat,item.interval)+timing,style=MaterialTheme.typography.bodySmall,color=Muted)
-   }
-   Box(Modifier.widthIn(min=72.dp),contentAlignment=Alignment.Center) {
-    if(!current) TextButton(onClick={actions.onPick(item)},enabled=enabled,modifier=Modifier.semantics {contentDescription="Set ${item.title} as current"}) {
-     Text("Focus",style=MaterialTheme.typography.labelMedium)
-    } else Text("Current",style=MaterialTheme.typography.labelMedium,color=Mint)
+    val timing=item.deadline?.let {"Resets ${shortChecklistDate(it)}"} ?: if(item.overdue) "Overdue · ${shortChecklistDate(item.dueDate)}" else "Due today"
+    Text("$timing · ${schedule(item.repeat,item.interval)}",style=MaterialTheme.typography.bodySmall,color=Muted)
    }
   }
   HorizontalDivider(color=Color(0xFF3B4B50))
  }
 }
-@Composable private fun RecentCompletion(item: Occurrence, count: Int, expanded: Boolean, canUndo: Boolean, writable: Boolean, onToggle: ()->Unit, onUndo: ()->Unit) {
- Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-  Column(Modifier.weight(1f).clickable(role=Role.Button,onClick=onToggle).semantics {stateDescription=if(expanded) "Showing completed" else "Showing checklist"}
-   .padding(horizontal=8.dp,vertical=6.dp)) {
-   Text("Just completed: ${item.title}",style=MaterialTheme.typography.bodySmall,maxLines=1,overflow=TextOverflow.Ellipsis)
-   Text(if(expanded) "← Back to checklist" else "Completed today ($count)",color=Mint,style=MaterialTheme.typography.bodySmall)
-  }
-  if(canUndo) TextButton(onClick=onUndo,enabled=writable) {Text("Undo")}
- }
-}
-@Composable private fun CurrentTask(item: Occurrence, canSkip: Boolean, writable: Boolean, actions: Actions, onOpen: ()->Unit) {
- var menu by remember(item.occurrenceId) {mutableStateOf(false)}
+@Composable private fun RecentCompletion(item: Occurrence, canUndo: Boolean, writable: Boolean, onUndo: ()->Unit) {
  Surface(color=Focus,shape=RoundedCornerShape(8.dp)) {
-   Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-    Checkbox(false,{actions.onComplete(item)},enabled=writable,modifier=Modifier.semantics {contentDescription="Mark current task ${item.title} done"})
-    Text("Current: ${item.title}",color=Mint,style=MaterialTheme.typography.bodyLarge,maxLines=1,overflow=TextOverflow.Ellipsis,
-     modifier=Modifier.weight(1f).clickable(role=Role.Button,onClick=onOpen).heightIn(min=48.dp).wrapContentHeight())
-    Box {
-     IconButton(onClick={menu=true},enabled=writable,modifier=Modifier.semantics {contentDescription="Current task options"}) {Text("⋮",fontSize=28.sp)}
-     DropdownMenu(expanded=menu && writable,onDismissRequest={menu=false}) {
-      DropdownMenuItem(text={Text("Not now")},onClick={menu=false;actions.onNotNow()},enabled=canSkip)
-     DropdownMenuItem(text={Text("Clear current task")},onClick={menu=false;actions.onClearCurrent()})
-     }
-    }
-   }
-
+  Row(Modifier.fillMaxWidth().padding(start=10.dp,end=4.dp),verticalAlignment=Alignment.CenterVertically) {
+   Text("Just completed: ${item.title}",style=MaterialTheme.typography.bodySmall,maxLines=2,overflow=TextOverflow.Ellipsis,modifier=Modifier.weight(1f).padding(vertical=6.dp))
+   if(canUndo) TextButton(onClick=onUndo,enabled=writable) {Text("Undo")}
+  }
  }
 }
 
-@Composable private fun TaskDetailsPage(task: Task?, data: DayState?, selectedOccurrence: String?, writable: Boolean, currentId: String?, busy: Boolean, error: String?, origin: String, onBack: ()->Unit, onEdit: ()->Unit, onArchive: ()->Unit, actions: Actions) {
+@Composable private fun TaskDetailsPage(task: Task?, data: DayState?, selectedOccurrence: String?, writable: Boolean, busy: Boolean, error: String?, origin: String, onBack: ()->Unit, onEdit: ()->Unit, onArchive: ()->Unit, actions: Actions) {
  Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(22.dp),verticalArrangement=Arrangement.spacedBy(18.dp)) {
   Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
    TextButton(onClick=onBack,enabled=!busy) {Text("← $origin")}
@@ -299,10 +343,7 @@ private fun schedule(repeat: String, interval: Int): String = when(repeat) {
    error?.let {Text(it,color=MaterialTheme.colorScheme.error)}
    if(occurrence!=null && occurrence.isOpenOn(data!!.date)) {
     if(occurrence.completed) OutlinedButton(onClick={actions.onUndo(occurrence)},enabled=writable) {Text("Undo completion")}
-    else {
-     if(occurrence.occurrenceId==currentId) Text("Current task",color=Mint) else OutlinedButton(onClick={actions.onPick(occurrence)},enabled=writable) {Text("Make current")}
-     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End) {Button(onClick={actions.onComplete(occurrence)},enabled=writable) {Text("Mark done")} }
-    }
+    else Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End) {Button(onClick={actions.onComplete(occurrence)},enabled=writable) {Text("Mark done")} }
    }
    TextButton(onClick=onArchive,enabled=writable) {Text("Archive task")}
   }

@@ -32,7 +32,7 @@ class NativeConnectionFlowTest {
   assertFalse(prefs.all.values.any {it.toString().contains("Fixture task") || it.toString().contains("fixture-password")})
   assertEquals("fixture-token",ProtectedSessionVault(AndroidRecords(context),KeystoreTokenCipher()).load()?.token)
   assertTrue(fixture.requests.any {it.contains("Authorization: Bearer fixture-token",true)})
-  compose.onAllNodesWithText("Settings")[0].performClick()
+  compose.onNodeWithContentDescription("Settings").performClick()
   compose.onNodeWithText("Download cancelled.").assertDoesNotExist()
   compose.onNodeWithText("Edit connection").performScrollTo().performClick()
   compose.onNodeWithTag("password").performTextInput("wrong-password")
