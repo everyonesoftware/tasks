@@ -51,6 +51,37 @@ class TasksScreenTest {
   compose.onNodeWithText("Routines").performClick()
   compose.onNodeWithText("No tasks yet").assertExists()
  }
+ @Test fun todayPullRefreshesOnceAndShowsProgressUntilNewDataArrives() {
+  val state=mutableStateOf(ui(fixture()))
+  var refreshes=0
+  compose.setContent {TasksTheme {TasksScreen(state.value,Actions(onRefresh={
+   refreshes++
+   state.value=state.value.copy(busy=true,refreshing=true)
+  }))}}
+  val list=compose.onNode(hasScrollAction())
+  compose.onNodeWithText("Refresh").assertDoesNotExist()
+  list.performTouchInput {swipeDown()}
+  compose.runOnIdle {assertEquals(1,refreshes)}
+  compose.onNodeWithContentDescription("Refreshing tasks").assertIsDisplayed()
+  compose.onNodeWithText("Nothing due today").assertIsDisplayed()
+  list.performTouchInput {swipeDown()}
+  val updated=task(title="New task from server")
+  compose.runOnIdle {
+   assertEquals(1,refreshes)
+   state.value=ui(fixture(listOf(updated),listOf(occurrence(updated))))
+  }
+  compose.onNodeWithContentDescription("Refreshing tasks").assertDoesNotExist()
+  compose.onNodeWithText(updated.title).assertIsDisplayed()
+ }
+ @Test fun disconnectedTodayKeepsItsWarningAndRetriesWithAPullInsteadOfAButton() {
+  val state=ui(fixture()).copy(snapshot=Snapshot(error="Connection required"))
+  var refreshes=0
+  compose.setContent {TasksTheme {TasksScreen(state,Actions(onRefresh={refreshes++}))}}
+  compose.onNodeWithText("Connection required",substring=true).assertIsDisplayed()
+  compose.onNodeWithText("Refresh").assertDoesNotExist()
+  compose.onNode(hasScrollAction()).performTouchInput {swipeDown()}
+  compose.runOnIdle {assertEquals(1,refreshes)}
+ }
  @Test fun dueTodayShowsPaceOnlyOnce() {
   val due=task("due","Wash bedding")
   val late=task("late","Wash mirrors")

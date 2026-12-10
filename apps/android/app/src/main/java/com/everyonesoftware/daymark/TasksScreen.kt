@@ -24,6 +24,9 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.pullToRefresh
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,10 +44,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -118,6 +123,7 @@ private fun schedule(repeat: String, interval: Int): String = when(repeat) {
 internal class DueTodayClock(val now: () -> ZonedDateTime, val changes: Flow<Unit>?=null, val waitForTick: suspend (Long) -> Unit)
 private val SystemDueTodayClock = DueTodayClock(ZonedDateTime::now) {delay(it.coerceAtLeast(16L))}
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable internal fun TasksScreen(state: UiState, actions: Actions, completedSection: MutableState<Boolean>? = null, completionNotices: CompletionNotices? = null, paceClock: DueTodayClock = SystemDueTodayClock) {
  // Deliberately memory-only: task IDs, editor fields and list position are never saveable.
  key(state.session?.endpoint,state.session?.username,state.session?.token) {
@@ -194,6 +200,9 @@ private val SystemDueTodayClock = DueTodayClock(ZonedDateTime::now) {delay(it.co
   // In short windows, keep the footer scrollable so the pinned search still leaves room for results.
   val compact=maxHeight<420.dp*maxOf(1f,LocalDensity.current.fontScale) && page=="Today" && data!=null
   val activeListState=if(searching) searchState else listState
+  val isToday=page=="Today"
+  val pullState=rememberPullToRefreshState()
+  val canRefresh=state.session!=null && !state.busy
   val footer: @Composable () -> Unit = {
    NavigationBar(containerColor=Color(0xFF192328)) {
      listOf("Today" to "◉","Upcoming" to "▦","Routines" to "↻").forEach { (label,symbol) ->
@@ -232,10 +241,11 @@ private val SystemDueTodayClock = DueTodayClock(ZonedDateTime::now) {delay(it.co
       TextButton(onClick={edit(null)},enabled=writable) {Text("Add task")}
      }
     }
-    if(state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+    if(state.busy && !(isToday && state.refreshing)) LinearProgressIndicator(Modifier.fillMaxWidth())
     if(!writable && !state.busy || state.snapshot.error!=null) Row(Modifier.fillMaxWidth().padding(horizontal=16.dp),verticalAlignment=Alignment.CenterVertically) {
-     Text(state.snapshot.error ?: "Connection required",color=Mint,modifier=Modifier.weight(1f))
-     TextButton(onClick=actions.onRefresh,enabled=!state.busy) {Text("Refresh")}
+     val message=state.snapshot.error ?: "Connection required"
+     Text(if(isToday && canRefresh) "$message\nPull down to retry." else message,color=Mint,modifier=Modifier.weight(1f))
+     if(!isToday) TextButton(onClick=actions.onRefresh,enabled=!state.busy) {Text("Refresh")}
     }
     fun matching(items: List<Occurrence>)=items.mapNotNull {item ->
      val highlights=if(searching) search.match(item.title) else emptyList()
@@ -243,7 +253,11 @@ private val SystemDueTodayClock = DueTodayClock(ZonedDateTime::now) {delay(it.co
     }
     val completedRows=remember(done,search,searching) {matching(done)}
     val waitingRows=remember(grouped,search,searching) {grouped.mapValues {(_,items) -> matching(items.filterNot {it.completed})}}
-    LazyColumn(Modifier.weight(1f).fillMaxWidth(),state=activeListState,
+    val pullModifier=if(isToday) Modifier.pullToRefresh(state.refreshing,pullState,enabled=canRefresh,onRefresh=actions.onRefresh)
+     .semantics {if(canRefresh) customActions=listOf(CustomAccessibilityAction("Refresh tasks") {actions.onRefresh();true})}
+    else Modifier
+    Box(Modifier.weight(1f).fillMaxWidth().then(pullModifier)) {
+    LazyColumn(Modifier.fillMaxSize(),state=activeListState,
      contentPadding=PaddingValues(horizontal=16.dp,vertical=6.dp),verticalArrangement=Arrangement.spacedBy(if(page=="Today") 0.dp else 20.dp)) {
     if(page!="Today") item {Text(if(page=="Upcoming") "Not for today." else "Your routines.",style=MaterialTheme.typography.headlineLarge)}
     if(data!=null) when(page) {
@@ -266,9 +280,6 @@ private val SystemDueTodayClock = DueTodayClock(ZonedDateTime::now) {delay(it.co
         }
         ChecklistRow(item,highlights,writable && canAct(item),actions,dueText) {open(item.taskId,item.occurrenceId)}
        }
-      }
-      if(!searching && state.snapshot.error==null && (writable || state.busy)) item {
-       TextButton(onClick=actions.onRefresh,enabled=!state.busy) {Text("Refresh")}
       }
       if(completedRows.isNotEmpty()) {
        val isOpen=if(searching) matchesExpanded else expanded.value
@@ -298,6 +309,10 @@ private val SystemDueTodayClock = DueTodayClock(ZonedDateTime::now) {delay(it.co
     if(compact) {
      item(key=CompactNavigationKey) {footer()}
     }
+    }
+    if(isToday) PullToRefreshDefaults.Indicator(state=pullState,isRefreshing=state.refreshing,
+     modifier=Modifier.align(Alignment.TopCenter).semantics {if(state.refreshing) contentDescription="Refreshing tasks"},
+     containerColor=Panel,color=Mint)
     }
    }
    AnimatedVisibility(visible=recent!=null && showingNotice,modifier=Modifier.align(Alignment.BottomCenter).offset {
