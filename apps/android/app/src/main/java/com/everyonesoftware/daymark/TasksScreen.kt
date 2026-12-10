@@ -1,5 +1,9 @@
 package com.everyonesoftware.daymark
 
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
@@ -28,8 +32,12 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -44,13 +52,25 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
+
 import java.time.LocalDate
+import java.time.ZonedDateTime
 import java.time.Instant
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -58,6 +78,7 @@ import java.util.Locale
 private val Slate = Color(0xFF202B30)
 private val Panel = Color(0xFF2B393F)
 private val Mint = Color(0xFFBEDFC7)
+private val BehindRed = Color(0xFFFF8A8A)
 private val Muted = Color(0xFFA4B4B4)
 private val Focus = Color(0xFF30453E)
 private val Ink = Color(0xFFEDF2ED)
@@ -100,7 +121,11 @@ private fun schedule(repeat: String, interval: Int): String = when(repeat) {
  else -> repeat
 }
 
-@Composable internal fun TasksScreen(state: UiState, actions: Actions, completedSection: MutableState<Boolean>? = null, completionNotices: CompletionNotices? = null) {
+// A clock change source emits once after subscribing, then on each clock or zone change.
+internal class DueTodayClock(val now: () -> ZonedDateTime, val changes: Flow<Unit>?=null, val waitForTick: suspend (Long) -> Unit)
+private val SystemDueTodayClock = DueTodayClock(ZonedDateTime::now) {delay(it)}
+
+@Composable internal fun TasksScreen(state: UiState, actions: Actions, completedSection: MutableState<Boolean>? = null, completionNotices: CompletionNotices? = null, paceClock: DueTodayClock = SystemDueTodayClock) {
  // Deliberately memory-only: task IDs, editor fields and list position are never saveable.
  key(state.session?.endpoint,state.session?.username,state.session?.token) {
   var page by remember { mutableStateOf("Today") }
@@ -240,7 +265,7 @@ private fun schedule(repeat: String, interval: Int): String = when(repeat) {
        val rows=waitingRows[group].orEmpty()
        if(searching && rows.isEmpty()) continue
        item(key="due-group:${group.name}") {
-        DueGroupHeader(group.label,all.count {it.completed},all.size)
+        DueGroupHeader(group.label,all.count {it.completed},all.size,paceDate=data.date.takeIf {group==DueGroup.TODAY},paceClock=paceClock)
        }
        items(rows,key={it.first.occurrenceId}) {(item,highlights) ->
         ChecklistRow(item,highlights,writable && canAct(item),actions) {open(item.taskId,item.occurrenceId)}
@@ -321,7 +346,44 @@ private fun schedule(repeat: String, interval: Int): String = when(repeat) {
   }
  }
 }
-@Composable private fun DueGroupHeader(label: String, completed: Int, total: Int, expanded: Boolean=false, onToggle: (()->Unit)?=null) {
+@Composable private fun rememberDueTodayPace(date: String, travelPixels: Int, completed: Int, total: Int, clock: DueTodayClock): State<DueTodayPace?> {
+ val lifecycle=LocalLifecycleOwner.current.lifecycle
+ val context=LocalContext.current.applicationContext
+ val changes=clock.changes ?: remember(context) {deviceClockChanges(context)}
+ fun reading()=clock.now().takeIf {it.toLocalDate().toString()==date}?.let {
+  dueTodayPaceAt(it,travelPixels,completed,total)
+ }
+ return key(date,travelPixels,completed,total,clock) {
+  val initial=remember {reading()}
+  produceState(initial,lifecycle) {
+   lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+    changes.collectLatest {
+     while(true) {
+      val pace=reading()
+      value=pace
+      if(pace==null) break // The next day gets its own task counts and clock.
+      clock.waitForTick(pace.waitMillis)
+     }
+    }
+   }
+  }
+ }
+}
+
+private fun deviceClockChanges(context: Context): Flow<Unit> = callbackFlow {
+ val receiver=object : BroadcastReceiver() {
+  override fun onReceive(context: Context, intent: Intent) {trySend(Unit)}
+ }
+ val filter=IntentFilter(Intent.ACTION_TIME_CHANGED).apply {addAction(Intent.ACTION_TIMEZONE_CHANGED)}
+ ContextCompat.registerReceiver(context,receiver,filter,ContextCompat.RECEIVER_NOT_EXPORTED)
+ trySend(Unit)
+ awaitClose {context.unregisterReceiver(receiver)}
+}
+
+@Composable private fun DueGroupHeader(label: String, completed: Int, total: Int, expanded: Boolean=false, paceDate: String?=null, paceClock: DueTodayClock=SystemDueTodayClock, onToggle: (()->Unit)?=null) {
+ var widthPx by remember {mutableIntStateOf(0)}
+ val inset=with(LocalDensity.current) {2.dp.roundToPx()}.coerceAtMost(widthPx/2)
+ val pace=paceDate?.let {rememberDueTodayPace(it,widthPx-2*inset,completed,total,paceClock)}
  Column {
   val disclosure=if(onToggle==null) Modifier else Modifier.clickable(role=Role.Button,onClickLabel=if(expanded) "Collapse $label" else "Expand $label",onClick=onToggle)
    .semantics {stateDescription=if(expanded) "Expanded" else "Collapsed"}
@@ -340,9 +402,37 @@ private fun schedule(repeat: String, interval: Int): String = when(repeat) {
      drawLine(Muted,Offset(size.width*.5f,size.height*tip),Offset(size.width*.78f,size.height*edge),2.dp.toPx())
     }
    }
+   if(pace!=null) {
+    val behind by remember(pace) {
+     derivedStateOf(structuralEqualityPolicy()) {pace.value?.behind}
+    }
+    val deficit=behind
+    if(deficit!=null) Text(when(deficit) {
+     0 -> "On track"
+     1 -> "1 task behind"
+     else -> "$deficit tasks behind"
+    },color=if(deficit==0) Mint else BehindRed,style=MaterialTheme.typography.labelMedium,
+     textAlign=TextAlign.End,modifier=Modifier.weight(1f).semantics {liveRegion=LiveRegionMode.Polite})
+   }
   }
-  LinearProgressIndicator(progress={completed.toFloat()/total},modifier=Modifier.fillMaxWidth().height(6.dp),color=Mint,trackColor=Color(0xFF3B4B50))
+  if(pace==null) ChecklistProgress(completed,total)
+  else Box(Modifier.fillMaxWidth().height(16.dp).onSizeChanged {widthPx=it.width}.testTag("due-today-progress"),contentAlignment=Alignment.Center) {
+   ChecklistProgress(completed,total)
+   Canvas(Modifier.matchParentSize()) {
+    val reading=pace.value ?: return@Canvas
+    val position=(inset+reading.pixel).toFloat()
+    val x=if(layoutDirection==LayoutDirection.Rtl) size.width-position else position
+    val start=Offset(x,1.dp.toPx())
+    val end=Offset(x,size.height-1.dp.toPx())
+    drawLine(Slate,start,end,4.dp.toPx(),cap=StrokeCap.Round)
+    drawLine(if(reading.behind==0) Mint else BehindRed,start,end,2.dp.toPx(),cap=StrokeCap.Round)
+   }
+  }
  }
+}
+
+@Composable private fun ChecklistProgress(completed: Int,total: Int) {
+ LinearProgressIndicator(progress={completed.toFloat()/total},modifier=Modifier.fillMaxWidth().height(6.dp),color=Mint,trackColor=Color(0xFF3B4B50))
 }
 
 private fun shortChecklistDate(value: String) = runCatching {LocalDate.parse(value).format(ChecklistDateFormat)}.getOrDefault(value)

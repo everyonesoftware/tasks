@@ -35,6 +35,8 @@ Use HTTPS by default. Localhost, 127.0.0.1 and emulator-host 10.0.2.2 support lo
 
 **Due today** comes first, then **Overdue**. Active recurring completion windows appear in **Open windows**, with their reset dates. These groups stay open and show a completed/total badge and a progress bar. Check off any eligible task directly, or tap its title to open details. The header shows the Tasks logo and name on the left, and **+**, Search, and Settings on the right.
 
+The **Due today** bar has a vertical marker for local time from midnight to midnight. The marker and **On track** label are mint when completions are at or above pace; otherwise the marker and the number of tasks behind are red. The bar fill always represents completed tasks. While Today is visible, the marker updates when it can move a pixel on the measured bar, and the label updates when the task deficit changes. Neither reloads the checklist. Overdue tasks and open windows do not affect this comparison.
+
 Search expands **Find a task** below the header, where it stays visible while scrolling. Search words can be entered in any order, small typos are tolerated, and matching titles are highlighted. **Completed today** starts collapsed at the end of the checklist and lists completions newest first. Search reveals matching completed tasks; clearing it restores the prior disclosure and list position. The newest server-confirmed completion floats above the bottom tabs with eligible **Undo** and a dismiss button. It fades after three seconds without resizing the checklist. Offline or stale snapshots cannot submit changes.
 
 ## Settings and updates
