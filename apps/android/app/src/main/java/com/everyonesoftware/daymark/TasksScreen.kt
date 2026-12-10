@@ -30,7 +30,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -79,6 +81,8 @@ private val Slate = Color(0xFF202B30)
 private val Panel = Color(0xFF2B393F)
 private val Mint = Color(0xFFBEDFC7)
 private val BehindRed = Color(0xFFFF8A8A)
+private val PaceYellow = Color(0xFFFFD18E)
+private val ChecklistTrack = Color(0xFF3B4B50)
 private val Muted = Color(0xFFA4B4B4)
 private val Focus = Color(0xFF30453E)
 private val Ink = Color(0xFFEDF2ED)
@@ -112,7 +116,7 @@ private fun schedule(repeat: String, interval: Int): String = when(repeat) {
 
 // A clock change source emits once after subscribing, then on each clock or zone change.
 internal class DueTodayClock(val now: () -> ZonedDateTime, val changes: Flow<Unit>?=null, val waitForTick: suspend (Long) -> Unit)
-private val SystemDueTodayClock = DueTodayClock(ZonedDateTime::now) {delay(it)}
+private val SystemDueTodayClock = DueTodayClock(ZonedDateTime::now) {delay(it.coerceAtLeast(16L))}
 
 @Composable internal fun TasksScreen(state: UiState, actions: Actions, completedSection: MutableState<Boolean>? = null, completionNotices: CompletionNotices? = null, paceClock: DueTodayClock = SystemDueTodayClock) {
  // Deliberately memory-only: task IDs, editor fields and list position are never saveable.
@@ -374,8 +378,9 @@ private fun deviceClockChanges(context: Context): Flow<Unit> = callbackFlow {
 
 @Composable private fun DueGroupHeader(label: String, completed: Int, total: Int, expanded: Boolean=false, paceDate: String?=null, pacePeriod: PacePeriod=PacePeriod.DAY, paceClock: DueTodayClock=SystemDueTodayClock, onToggle: (()->Unit)?=null) {
  var widthPx by remember {mutableIntStateOf(0)}
+ val hourly=pacePeriod==PacePeriod.DAY
  val inset=with(LocalDensity.current) {2.dp.roundToPx()}.coerceAtMost(widthPx/2)
- val pace=paceDate?.let {rememberCalendarPace(it,pacePeriod,widthPx-2*inset,completed,total,paceClock)}
+ val pace=paceDate?.let {rememberCalendarPace(it,pacePeriod,if(hourly) widthPx else widthPx-2*inset,completed,total,paceClock)}
  Column {
   val disclosure=if(onToggle==null) Modifier else Modifier.clickable(role=Role.Button,onClickLabel=if(expanded) "Collapse $label" else "Expand $label",onClick=onToggle)
    .semantics {stateDescription=if(expanded) "Expanded" else "Collapsed"}
@@ -394,7 +399,8 @@ private fun deviceClockChanges(context: Context): Flow<Unit> = callbackFlow {
      drawLine(Muted,Offset(size.width*.5f,size.height*tip),Offset(size.width*.78f,size.height*edge),2.dp.toPx())
     }
    }
-   if(pace!=null) {
+   if(pace!=null && hourly) HourlyPaceLabel(pace,Modifier.weight(1f))
+   else if(pace!=null) {
     val behind by remember(pace) {
      derivedStateOf(structuralEqualityPolicy()) {pace.value?.behind}
     }
@@ -409,6 +415,15 @@ private fun deviceClockChanges(context: Context): Flow<Unit> = callbackFlow {
    }
   }
   if(pace==null) ChecklistProgress(completed,total)
+  else if(hourly) Canvas(Modifier.fillMaxWidth().padding(vertical=5.dp).height(6.dp).onSizeChanged {widthPx=it.width}.testTag("due-today-progress")) {
+   drawRoundRect(ChecklistTrack,cornerRadius=CornerRadius(size.height/2))
+   val reading=pace.value ?: return@Canvas
+   val fill=reading.pixel.toFloat().coerceAtMost(size.width)
+   val rate=reading.tasksPerHour ?: return@Canvas
+   if(fill>0f) drawRoundRect(hourlyPaceColor(rate),
+    topLeft=Offset(if(layoutDirection==LayoutDirection.Rtl) size.width-fill else 0f,0f),
+    size=Size(fill,size.height),cornerRadius=CornerRadius(minOf(fill,size.height)/2))
+  }
   else Box(Modifier.fillMaxWidth().height(16.dp).onSizeChanged {widthPx=it.width}.testTag(when(pacePeriod) {
    PacePeriod.DAY -> "due-today-progress"
    PacePeriod.WEEK -> "due-week-progress"
@@ -428,8 +443,25 @@ private fun deviceClockChanges(context: Context): Flow<Unit> = callbackFlow {
  }
 }
 
+private fun hourlyPaceColor(rate: Long): Color = when {
+ rate<=1L -> Mint
+ rate==2L -> PaceYellow
+ else -> BehindRed
+}
+
+@Composable private fun HourlyPaceLabel(pace: State<DueTodayPace?>, modifier: Modifier) {
+ val rate by remember(pace) {derivedStateOf(structuralEqualityPolicy()) {pace.value?.tasksPerHour}}
+ val value=rate ?: return
+ Text(when(value) {
+  0L -> "All done"
+  1L -> "1 task/hr"
+  else -> "$value tasks/hr"
+ },color=hourlyPaceColor(value),style=MaterialTheme.typography.labelMedium,textAlign=TextAlign.End,
+  modifier=modifier.semantics {liveRegion=LiveRegionMode.Polite})
+}
+
 @Composable private fun ChecklistProgress(completed: Int,total: Int) {
- LinearProgressIndicator(progress={completed.toFloat()/total},modifier=Modifier.fillMaxWidth().height(6.dp),color=Mint,trackColor=Color(0xFF3B4B50))
+ LinearProgressIndicator(progress={completed.toFloat()/total},modifier=Modifier.fillMaxWidth().height(6.dp),color=Mint,trackColor=ChecklistTrack)
 }
 
 private fun shortChecklistDate(value: String) = runCatching {LocalDate.parse(value).format(ChecklistDateFormat)}.getOrDefault(value)

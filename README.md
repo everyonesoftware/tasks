@@ -41,7 +41,7 @@ A new database has no sample tasks and no default username or password. The firs
 
 ## Run and provision the server
 
-Go 1.26.11+; SQLite uses the pure-Go `modernc.org/sqlite` driver. No Python runtime, CGO, or system SQLite library is required. Build from the repository root:
+Go 1.27.5+; SQLite uses the pure-Go `modernc.org/sqlite` driver. No Python runtime, CGO, or system SQLite library is required. Build from the repository root:
 
 ```sh
 CGO_ENABLED=0 go build -o bin/tasks ./cmd/tasks

@@ -1,6 +1,6 @@
 # Tasks server
 
-Go 1.26.11+ with pure-Go SQLite (`modernc.org/sqlite`). Build from the repository root with `CGO_ENABLED=0 go build -o bin/tasks ./cmd/tasks`. No Python runtime or system SQLite library is required. `go run ./cmd/tasks` accepts the same commands for development. No seeded account, password, or tasks. Run from the repository root. Task API shapes and recurrence are unchanged; all task data and exports now require authentication and are owner-scoped. Legacy configuration, database and session identifiers are retained for compatibility; see `docs/rebranding.md`.
+Go 1.27.5+ with pure-Go SQLite (`modernc.org/sqlite`). Build from the repository root with `CGO_ENABLED=0 go build -o bin/tasks ./cmd/tasks`. No Python runtime or system SQLite library is required. `go run ./cmd/tasks` accepts the same commands for development. No seeded account, password, or tasks. Run from the repository root. Task API shapes and recurrence are unchanged; all task data and exports now require authentication and are owner-scoped. Legacy configuration, database and session identifiers are retained for compatibility; see `docs/rebranding.md`.
 
 ## Administrator commands
 

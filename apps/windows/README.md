@@ -44,7 +44,7 @@ A valid candidate has canonical `vN` identity in `1..65534`, is non-draft/non-pr
 
 ## Build on Windows
 
-Prerequisites: Windows 10 2004+ x64, .NET SDK 10.0.404 (latest patch roll-forward), Node.js, full Git history, and the Windows SDK/WinUI build tools. From this directory:
+Prerequisites: Windows 10 2004+ x64, .NET SDK 10.0.405 (latest patch roll-forward), Node.js, full Git history, and the Windows SDK/WinUI build tools. From this directory:
 
 ```powershell
 ./build.ps1

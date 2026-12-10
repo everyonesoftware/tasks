@@ -21,7 +21,7 @@ func rootFile(t *testing.T, name string) string {
 func TestDockerBuildsStandaloneNonRootGoRuntime(t *testing.T) {
 	dockerfile := rootFile(t, "Dockerfile")
 	for _, required := range []string{
-		"FROM golang:1.26.11-bookworm AS build",
+		"FROM golang:1.27.5-bookworm AS build",
 		"CGO_ENABLED=0", "go build", "./cmd/tasks",
 		"FROM debian:bookworm-slim", "COPY --from=build /out/tasks /app/tasks",
 		"COPY apps/web/ ./apps/web/", "USER 10001:10001",

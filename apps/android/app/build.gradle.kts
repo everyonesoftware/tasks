@@ -1,4 +1,4 @@
-plugins { id("com.android.application"); id("org.jetbrains.kotlin.android"); id("org.jetbrains.kotlin.plugin.compose") }
+plugins { id("com.android.application"); id("org.jetbrains.kotlin.plugin.compose") }
 // CI supplies the full-history count; local builds must have complete Git history.
 val daymarkVersion = providers.environmentVariable("DAYMARK_VERSION").orNull ?: run {
  val shallow = providers.exec {
@@ -37,7 +37,9 @@ android {
   buildTypes.getByName("release").signingConfig = signingConfigs.getByName("provisionedRelease")
  }
  namespace = "com.everyonesoftware.daymark"
- compileSdk = 36
+ compileSdk {
+  version = release(37) { minorApiLevel = 1 }
+ }
  buildToolsVersion = "36.0.0"
  defaultConfig { applicationId = "com.everyonesoftware.daymark"; minSdk = 26; targetSdk = 36; versionCode = daymarkVersionCode; versionName = daymarkVersion; testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner" }
  buildFeatures { compose = true; buildConfig = true }
@@ -45,21 +47,21 @@ android {
 
  testOptions { unitTests.isReturnDefaultValues = true }
 }
-kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 dependencies {
- implementation("androidx.core:core-ktx:1.17.0")
- implementation("androidx.activity:activity-compose:1.11.0")
- implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.9.4")
- implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.4")
- implementation(platform("androidx.compose:compose-bom:2025.11.01"))
+ val composeBom = platform("androidx.compose:compose-bom:2026.12.00")
+ implementation("androidx.core:core-ktx:1.19.1")
+ implementation("androidx.activity:activity-compose:1.13.0")
+ implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.11.1")
+ implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.1")
+ implementation(composeBom)
  implementation("androidx.compose.material3:material3")
  implementation("androidx.compose.ui:ui-tooling-preview")
- implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
- implementation("com.squareup.okhttp3:okhttp:4.12.0")
+ implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
+ implementation("com.squareup.okhttp3:okhttp:5.5.1")
  testImplementation("junit:junit:4.13.2")
- testImplementation("org.json:json:20240303")
- testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
- androidTestImplementation(platform("androidx.compose:compose-bom:2025.11.01"))
+ testImplementation("org.json:json:20260814")
+ testImplementation("com.squareup.okhttp3:mockwebserver:5.5.1")
+ androidTestImplementation(composeBom)
  androidTestImplementation("androidx.compose.ui:ui-test-junit4")
  androidTestImplementation("androidx.test.ext:junit:1.3.0")
  androidTestImplementation("androidx.test:runner:1.7.0")

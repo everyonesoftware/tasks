@@ -22,7 +22,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneOffset
 import java.util.concurrent.atomic.AtomicReference
-import kotlin.math.roundToInt
+
 
 class TasksScreenTest {
  @get:Rule val compose=createAndroidComposeRule<ComponentActivity>()
@@ -55,18 +55,19 @@ class TasksScreenTest {
   val due=task("due","Wash bedding")
   val late=task("late","Wash mirrors")
   val yesterday=LocalDate.now().minusDays(1).toString()
-  compose.setContent {TasksTheme {TasksScreen(ui(fixture(listOf(due,late),listOf(occurrence(due),occurrence(late,due=yesterday)))),Actions())}}
-  compose.onNode(hasText("On track") or hasText("1 task behind")).assertIsDisplayed()
+  val clock=DueTodayClock({LocalDate.parse(date).atTime(18,0).atZone(ZoneOffset.UTC)}) {kotlinx.coroutines.awaitCancellation()}
+  compose.setContent {TasksTheme {TasksScreen(ui(fixture(listOf(due,late),listOf(occurrence(due),occurrence(late,due=yesterday)))),Actions(),paceClock=clock)}}
+  compose.onNodeWithText("1 task/hr").assertIsDisplayed()
  }
- @Test fun dueTodayClockChangesOnlyItsPaceAndMarkerAsTimePasses() {
+ @Test fun dueTodayShowsRoundedRequiredPaceAndCoolsAfterConfirmedCompletion() {
   val due=(1..4).map {task("due$it","Task $it")}
   val late=task("late","Overdue task")
   val active=task("active","Window task")
   val today=LocalDate.parse(date)
   val rows=due.mapIndexed {index,item -> occurrence(item,done=index<2)}+
    listOf(occurrence(late,due=today.minusDays(1).toString()),occurrence(active).copy(deadline=today.plusDays(1).toString()))
-  val data=ui(fixture(due+late+active,rows))
-  var now=today.atTime(6,0)
+  val data=mutableStateOf(ui(fixture(due+late+active,rows)))
+  var now=today.atTime(22,0)
   val scheduled=AtomicReference<Pair<LocalDateTime,Long>>()
   val ticks=Channel<Unit>(Channel.CONFLATED)
   val changes=MutableSharedFlow<Unit>(extraBufferCapacity=1)
@@ -76,11 +77,12 @@ class TasksScreenTest {
    ticks.receive()
   }
   fun advance(time: LocalDateTime) {compose.runOnIdle {now=time;assertTrue(ticks.trySend(Unit).isSuccess)}}
-  compose.setContent {TasksTheme {TasksScreen(data,Actions(),paceClock=clock)}}
+  compose.setContent {TasksTheme {TasksScreen(data.value,Actions(),paceClock=clock)}}
   val taskRow=compose.onNodeWithText("Task 3").assertIsDisplayed()
   val originalRow=taskRow.fetchSemanticsNode().id
   val originalBounds=taskRow.getUnclippedBoundsInRoot()
   val mint=Color(0xFFBEDFC7)
+  val yellow=Color(0xFFFFD18E)
   val red=Color(0xFFFF8A8A)
   fun verifyLabel(text: String,color: Color) {
    compose.waitUntil(5_000) {compose.onAllNodesWithText(text).fetchSemanticsNodes().size==1}
@@ -88,37 +90,33 @@ class TasksScreenTest {
    val layouts=mutableListOf<TextLayoutResult>()
    status.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {assertTrue(it(layouts))}
    assertEquals(color,layouts.single().layoutInput.style.color)
-   assertTrue(status.getUnclippedBoundsInRoot().left>compose.onNodeWithText("2 / 4").getUnclippedBoundsInRoot().right)
+   assertTrue(status.getUnclippedBoundsInRoot().left>compose.onNodeWithText("Due today").getUnclippedBoundsInRoot().right)
   }
-  fun verifyMarker(fraction: Float,color: Color) {
+  fun verifyRail(fraction: Float,color: Color) {
    val pixels=compose.onNodeWithTag("due-today-progress").captureToImage().toPixelMap()
-   val inset=with(compose.density) {2.dp.roundToPx()}
-   val x=(inset+(pixels.width-2*inset)*fraction).roundToInt()
-   val y=with(compose.density) {3.dp.roundToPx()}
-   val sample=(-1..1).map {pixels[x+it,y]}
-   assertTrue("Expected $color near ($x,$y), got $sample",color in sample)
+   val end=(pixels.width*fraction).toInt()
+   assertEquals(color,pixels[end-3,pixels.height/2])
+   assertEquals(Color(0xFF3B4B50),pixels[end+3,pixels.height/2])
   }
-  verifyLabel("On track",mint)
-  verifyMarker(.25f,mint)
-  val width=compose.onNodeWithTag("due-today-progress").captureToImage().width
-  val travel=width-2*with(compose.density) {2.dp.roundToPx()}
-  val nextPixel=((travel/4+1)*86_400_000L+travel-1)/travel-21_600_000L
-  compose.waitUntil(5_000) {scheduled.get()==(today.atTime(6,0) to nextPixel)}
-  advance(today.atTime(12,0))
-  compose.waitUntil(5_000) {scheduled.get()?.first==today.atTime(12,0)}
-  verifyLabel("On track",mint)
-  verifyMarker(.5f,mint)
-
-  advance(today.atTime(12,1))
-  verifyLabel("1 task behind",red)
-  compose.runOnIdle {now=today.atTime(18,1);assertEquals(1,changes.subscriptionCount.value);assertTrue(changes.tryEmit(Unit))}
-  verifyLabel("2 tasks behind",red)
-  verifyMarker((18*60+1)/1440f,red)
+  verifyLabel("1 task/hr",mint)
+  verifyRail(1f/6,mint)
+  compose.waitUntil(5_000) {scheduled.get()==(today.atTime(22,0) to 1L)}
+  advance(today.atTime(23,0))
+  verifyLabel("2 tasks/hr",yellow)
+  verifyRail(2f/6,yellow)
+  compose.runOnIdle {now=today.atTime(23,15);assertEquals(1,changes.subscriptionCount.value);assertTrue(changes.tryEmit(Unit))}
+  verifyLabel("3 tasks/hr",red)
+  verifyRail((2f/.75f)/6,red)
   assertEquals(originalRow,taskRow.fetchSemanticsNode().id)
   assertEquals(originalBounds,taskRow.getUnclippedBoundsInRoot())
+  compose.runOnIdle {data.value=ui(fixture(due+late+active,rows.map {if(it.taskId==due[2].id) it.copy(completed=true) else it}))}
+  verifyLabel("2 tasks/hr",yellow)
+  verifyRail((1f/.75f)/6,yellow)
+  compose.onNodeWithText("3 / 4").assertIsDisplayed()
+  compose.runOnIdle {data.value=ui(fixture(due+late+active,rows.map {if(it.taskId in due.map(Task::id)) it.copy(completed=true) else it}))}
+  compose.onNodeWithText("All done").assertIsDisplayed()
   advance(today.plusDays(1).atStartOfDay())
-  compose.waitUntil(5_000) {compose.onAllNodesWithText("2 tasks behind").fetchSemanticsNodes().isEmpty()}
-  compose.onNodeWithText("On track").assertDoesNotExist()
+  compose.waitUntil(5_000) {compose.onAllNodesWithText("All done").fetchSemanticsNodes().isEmpty()}
  }
  @Test fun calendarChecklistUsesSeparatePeriodsAndKeepsCompletedCohort() {
   val today=LocalDate.of(2026,12,9)

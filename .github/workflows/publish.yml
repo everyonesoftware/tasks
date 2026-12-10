@@ -42,7 +42,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: node scripts/selective-builds.mjs
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
       - name: Test and vet server and deployment
@@ -111,7 +111,7 @@ jobs:
       - name: Capture original Services publication metadata
         id: services_capture
         continue-on-error: true
-        uses: everyonesoftware/workflows-common/actions/capture-image-v1@21a071fdb747a8a652c88475ad71158af411c7eb
+        uses: everyonesoftware/workflows-common/actions/capture-image-v1@57459ecc3eeba16db0a64caf352126c818d815f7
         with:
           digest: ${{ steps.services_push.outputs.digest }}
           tags: ${{ steps.tags.outputs.tags }}
@@ -135,7 +135,7 @@ jobs:
           java-version: '17'
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
         with:
-          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
+          packages: 'platform-tools platforms;android-37.1 build-tools;36.0.0'
       - name: Test and lint Android
         working-directory: apps/android
         run: bash gradlew :app:testDebugUnitTest :app:lintDebug --console=plain --max-workers=2
@@ -215,10 +215,10 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
-      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: apps/windows/global.json
       - name: Test Windows helpers and shell contracts
@@ -376,7 +376,7 @@ jobs:
     name: Notify Services (publication remains separate)
     needs: container
     if: ${{ !cancelled() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && needs.container.result == 'success' && needs.container.outputs.services_artifact != '' && vars.SERVICES_PUBLISH_NOTIFICATIONS == 'true' }}
-    uses: everyonesoftware/workflows-common/.github/workflows/notify-image-v1.yml@21a071fdb747a8a652c88475ad71158af411c7eb
+    uses: everyonesoftware/workflows-common/.github/workflows/notify-image-v1.yml@57459ecc3eeba16db0a64caf352126c818d815f7
     permissions:
       contents: read
       id-token: write

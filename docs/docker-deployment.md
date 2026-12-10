@@ -118,7 +118,7 @@ The image supplies `/app/tasks healthcheck --url http://127.0.0.1:8787/health`.
 It checks the container's HTTP backend independently of the published port and
 Tailscale. It does not prove HTTPS, external reachability, or account access;
 check your actual Tailscale HTTPS address from a client too.
-The root filesystem is read-only; the database volume is writable. A multi-stage Go 1.26.11 build uses `CGO_ENABLED=0`; the non-root Debian slim runtime
+The root filesystem is read-only; the database volume is writable. A multi-stage Go 1.27.5 build uses `CGO_ENABLED=0`; the non-root Debian slim runtime
 contains `/app/tasks`, `/app/apps/web`, and CA certificates, not Python or the Go
 toolchain. The build context must allow `go.mod`, `go.sum`, `cmd/tasks`, Go
 server sources, and web assets, but not the database, Android artifacts, repository

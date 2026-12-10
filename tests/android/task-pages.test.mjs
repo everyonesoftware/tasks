@@ -2,9 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 const screen = readFileSync(new URL('../../apps/android/app/src/main/java/com/everyonesoftware/daymark/TasksScreen.kt', import.meta.url), 'utf8');
-test('navigation and daily progress retain explicit original slate mint palette', () => {
+test('navigation and calendar completion bars retain the slate and mint palette', () => {
  assert.ok(screen.includes('NavigationBarItemDefaults.colors(selectedIconColor=Mint,selectedTextColor=Mint,indicatorColor=Color(0xFF344B41),unselectedIconColor=Muted,unselectedTextColor=Muted)'), 'explicit navigation palette');
- assert.ok(/LinearProgressIndicator\(progress=.*color=Mint,trackColor=Color\(0xFF3B4B50\)/.test(screen), 'explicit daily progress palette');
+ assert.ok(screen.includes('private val ChecklistTrack = Color(0xFF3B4B50)'));
+ assert.ok(/LinearProgressIndicator\(progress=.*color=Mint,trackColor=ChecklistTrack/.test(screen), 'explicit completion palette');
+ assert.ok(screen.includes('drawRoundRect(ChecklistTrack,'), 'hourly pace uses the same track');
 });
 test('new and edit submit labels match approved dedicated pages', () => {
  assert.ok(screen.includes('Text(if(task==null) "Add task" else "Save changes")'));

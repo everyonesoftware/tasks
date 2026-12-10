@@ -4,7 +4,7 @@ Dependency-free HTML/CSS/native ES modules. Serve `apps/web` at `/` alongside th
 
 ## Run with the Go server
 
-From the repository root (Go 1.26.11+):
+From the repository root (Go 1.27.5+):
 
 ```sh
 CGO_ENABLED=0 go build -o bin/tasks ./cmd/tasks

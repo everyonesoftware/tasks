@@ -51,9 +51,9 @@ test('Windows uses pinned native toolchain and explicit shell contracts before i
   for (const required of [
     'runs-on: windows-2025', 'fetch-depth: 0', 'persist-credentials: false',
     'DAYMARK_VERSION: ${{ needs.validate.outputs.version }}',
-    'actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1',
+    'actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73',
     'global-json-file: apps/windows/global.json',
-    'actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1', "node-version: '24'",
+    'actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce', "node-version: '24'",
     "Get-ChildItem tests/windows -Filter '*.test.mjs'", 'node --test @windowsTests',
     'pwsh ./scripts/build-windows-installer.ps1 -BuildNumber $env:DAYMARK_VERSION -AllowUnsigned',
     'pwsh ./scripts/test-windows-installer.ps1 -InstallerPath "dist/windows/TasksWindows-0.1.${env:DAYMARK_VERSION}-win-x64-Setup.exe" -EvidenceDirectory "$env:RUNNER_TEMP/tasks-windows-evidence"',

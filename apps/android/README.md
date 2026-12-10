@@ -1,8 +1,10 @@
 # Tasks Android
 
-Native Kotlin / Jetpack Compose. Package `com.everyonesoftware.daymark` is retained for upgrade compatibility. Version name/build use the full Git commit count (or CI-provided `DAYMARK_VERSION`). Minimum API 26, target/compile API 36.
+Native Kotlin / Jetpack Compose. Package `com.everyonesoftware.daymark` is retained for upgrade compatibility. Version name/build use the full Git commit count (or CI-provided `DAYMARK_VERSION`). Minimum API 26 and target API 36.
 
 ## Build and verification
+
+Use JDK 17 or 21, SDK platform `platforms;android-37.1`, and `build-tools;36.0.0`. The compile SDK is 37.1 because the Compose UI artifacts require that minor API level; this does not change the app's target SDK. The Gradle wrapper and AGP pins stay within the supported range for the Kotlin/Compose compiler.
 
 ```sh
 cd /opt/data/code/tasks/apps/android
@@ -35,7 +37,7 @@ Use HTTPS by default. Localhost, 127.0.0.1 and emulator-host 10.0.2.2 support lo
 
 **Due today**, **Due this week**, and **Due this month** group started occurrences by their due date, in that order, without duplicates. The week starts at local midnight on Monday and ends at the next Monday's midnight; the month runs from the first to the first of the next month. A window resetting on Monday is due by the end of Sunday. Checklist rows show the due date, not the start date. Older servers that don't send calendar data retain the **Overdue** and **Open windows** groups.
 
-Each calendar group has a completed/total count, a mint completion bar, and a clock marker for its own period. A completed occurrence leaves the checklist but stays in its group's count while it is the current cycle. The label shows mint **Complete** or **On track**, or a red deficit. While Today is visible, each marker updates when it can move a pixel on the measured bar; labels update when the deficit changes. Neither reloads the checklist.
+Each calendar group has a completed/total count. **Due today** divides unfinished tasks by the hours until local midnight: the label rounds up, with **1 task/hr** or less in mint, **2** in yellow, and **3 or more** in red. The bar uses the unrounded rate and tops out at six tasks per hour. Confirmed completions lower the pace, and the last one clears the bar and shows **All done**. Week and month keep their mint completion bars and calendar clock markers. A completed occurrence leaves the checklist but stays in its group's count while it is the current cycle. Bars and labels update without reloading the checklist.
 
 Unfinished occurrences outside those periods remain available under **Overdue** or **Open windows** without affecting calendar pace.
 

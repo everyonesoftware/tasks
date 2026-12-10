@@ -1,4 +1,4 @@
-"""Run after sourcing /opt/data/tools/android-env.sh; serial Gradle probes."""
+"""Run with JAVA_HOME and the Android SDK set; serial Gradle probes."""
 import os
 from pathlib import Path
 import subprocess
@@ -11,7 +11,8 @@ class ReleaseSigningTest(unittest.TestCase):
     def gradle(self, task, extra=None):
         env = {k: v for k, v in os.environ.items() if k not in NAMES}
         env.update(extra or {})
-        return subprocess.run(["bash", "gradlew", task, "--dry-run", "--console=plain", "--max-workers=2", "-Dorg.gradle.jvmargs=-Xmx768m -XX:MaxMetaspaceSize=512m"], cwd=ROOT, env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
+        wrapper = [str(ROOT / "gradlew.bat")] if os.name == "nt" else ["bash", "gradlew"]
+        return subprocess.run([*wrapper, task, "--dry-run", "--console=plain", "--max-workers=2", "-Dorg.gradle.jvmargs=-Xmx768m -XX:MaxMetaspaceSize=512m"], cwd=ROOT, env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
 
     def test_unsigned_release_assembly_refused(self):
         result = self.gradle(":app:assembleRelease")

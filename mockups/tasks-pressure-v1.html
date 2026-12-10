@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="data:,">
+<title>Tasks · Deadline pace in Today</title>
+<style>
+:root{color-scheme:dark;--page:#121a1d;--slate:#1f2a2e;--nav:#192328;--line:#3b4b50;--ink:#edf2ef;--muted:#afbec0;--mint:#bcdec8;--badge:#38494f;--cool:#add1d3;--warm:#ffd18e;--hot:#ffada0;font:15px/1.4 system-ui,sans-serif;color:var(--ink);background:var(--page)}
+*{box-sizing:border-box}body{margin:0}main{display:grid;grid-template-columns:minmax(0,320px) minmax(0,440px);align-items:start;gap:clamp(25px,6vw,76px);max-width:910px;margin:auto;padding:clamp(20px,5vh,52px) 18px}.guide{padding-top:14px}.eyebrow{color:var(--mint);font-size:11px;font-weight:750;letter-spacing:.14em;text-transform:uppercase}h1{margin:8px 0 10px;letter-spacing:-.055em;font-size:clamp(2.2rem,6vw,3.6rem);line-height:1}p{margin:0;color:var(--muted)}.guide > p{max-width:34ch}.controls{margin-top:25px;padding:14px;background:var(--slate);border:1px solid var(--line);border-radius:14px}.clock{display:flex;align-items:baseline;justify-content:space-between;gap:8px;font-weight:650}.clock output{color:var(--mint);font-variant-numeric:tabular-nums}input[type=range]{display:block;width:100%;min-height:28px;margin:3px 0 5px;accent-color:var(--mint)}.actions{display:flex;flex-wrap:wrap;gap:6px}.actions+.actions{margin-top:8px}.actions button,dialog button{border:1px solid #4c6065;background:#29383d;border-radius:8px;padding:6px 10px;min-height:37px;font-size:13px}.actions button[aria-pressed=true]{background:var(--mint);color:var(--nav);border-color:var(--mint);font-weight:700}button,input{font:inherit;color:inherit}button{cursor:pointer}button:disabled{opacity:.45;cursor:default}button:focus-visible,input:focus-visible,.list:focus-visible{outline:2px solid var(--mint);outline-offset:-2px}button:not(:disabled):hover{background:#ffffff12}.actions button[aria-pressed=true]:hover{background:#a8c9b5}.explain{font-size:13px;margin-top:13px}
+.phone{background:var(--slate);border:1px solid #4a5c62;border-radius:25px;box-shadow:0 16px 44px #0005;display:flex;flex-direction:column;height:clamp(590px,89dvh,855px);min-width:0;overflow:hidden}.app-head{display:flex;align-items:center;gap:3px;padding:8px 12px 6px 16px}.app-head h2{font-size:24px;margin:0;flex:1}.mark{width:36px;height:36px;fill:var(--mint);padding:4px}.icon{display:grid;place-items:center;flex:0 0 39px;height:44px;border:0;background:none;color:var(--mint);border-radius:8px}.icon svg{width:22px;height:22px;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;fill:none}.search{margin:0 16px 6px}.search input{width:100%;border:1px solid #667a7e;background:transparent;border-radius:12px;padding:12px;font-size:16px}.search input::placeholder{color:var(--muted)}
+.list{padding:0 16px 14px;flex:1;min-height:0;overflow:auto;scrollbar-width:thin;scrollbar-color:#56676c transparent}.group+.group{margin-top:12px}.group-title{margin:0;font-size:16px;font-weight:650}.group-head,.archive-toggle{width:100%;display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;min-height:44px;padding:6px 4px}.badge{padding:1px 8px;border-radius:16px;background:var(--badge);font-size:13px;font-weight:550;font-variant-numeric:tabular-nums;white-space:nowrap}.heat{margin-left:auto;font-size:13px;font-weight:650}.cool{color:var(--cool)}.warm{color:var(--warm)}.hot{color:var(--hot)}.clear{color:var(--mint)}.rail{height:6px;border-radius:9px;background:var(--line);overflow:hidden}.fill{height:100%;width:var(--heat);border-radius:inherit;transition:width 220ms ease}.fill.cool{background:#91b9be}.fill.warm{background:linear-gradient(90deg,#92b9bd,#eeb76f)}.fill.hot{background:linear-gradient(90deg,#92b9bd,#efb06e 53%,#f38c80)}.reason{font-size:13px;padding:5px 4px 2px}.item{display:flex;align-items:stretch;min-height:56px;border-bottom:1px solid var(--line)}.check,.checked{display:grid;place-items:center;flex:0 0 44px;min-height:48px;background:transparent;border:0;border-radius:5px}.check::before,.checked::before{content:'';width:18px;height:18px;border:1.5px solid var(--muted);border-radius:3px}.checked::before{content:'✓';display:grid;place-items:center;background:var(--mint);border-color:var(--mint);color:var(--slate);font-size:13px;font-weight:800;line-height:1}.task{display:grid;place-content:center start;flex:1;min-width:0;text-align:left;border:0;background:none;padding:6px 2px;border-radius:5px}.task strong{font-size:18px;line-height:1.22;font-weight:600;overflow-wrap:anywhere}.task small{display:block;margin-top:2px;font-size:14px;color:var(--muted)}.empty{padding:10px 4px;font-size:14px}.archive-toggle{border:0;background:none;font-size:16px;font-weight:650;text-align:left}.chevron{margin-left:auto;color:var(--muted)}
+.archive-toggle[aria-expanded=true] .chevron{transform:rotate(180deg)}
+.app-footer{background:var(--nav);display:grid;grid-template-columns:repeat(3,1fr);padding:8px 0 10px;text-align:center;font-size:13px;color:var(--muted)}.nav-item{display:grid;justify-items:center;gap:3px}.nav-item b{width:46px;border-radius:15px;font-size:21px;line-height:26px}.nav-item[aria-current]{color:var(--mint)}.nav-item[aria-current] b{background:#344b41}.sr{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden;white-space:nowrap}
+dialog{width:min(88vw,350px);border:1px solid #566b70;border-radius:14px;background:var(--slate);color:var(--ink);padding:19px}dialog::backdrop{background:#0009}dialog h2{margin:0 0 6px;font-size:20px}dialog form{margin-top:13px;text-align:right}
+@media(max-width:710px){main{grid-template-columns:minmax(0,440px);justify-content:center;gap:14px;padding:14px 9px 15px}.guide{padding:0 5px}.guide > p{max-width:none}.controls{margin-top:12px;padding:9px}.explain{display:none}.phone{height:clamp(465px,72dvh,740px);border-radius:18px}}
+.fill.steady{background:#a8d5b7}.fill.busy{background:#edbf73}.fill.tight{background:#f18c80}
+.steady{color:var(--mint)}.busy{color:var(--warm)}.tight{color:var(--hot)}.metric{margin-left:auto;font-size:13px;font-weight:650;white-space:nowrap}
+.mode-set{margin:12px 0 0;padding:0;border:0;min-inline-size:0}.mode-set legend{padding:0 0 5px;font-weight:650}.controls .explain,.legend{display:block;margin-top:9px;font-size:13px}.legend{display:flex;gap:4px 11px;flex-wrap:wrap}.legend span{white-space:nowrap}.legend[hidden]{display:none}
+@media(prefers-reduced-motion:reduce){.fill{transition:none}}
+</style>
+</head>
+<body>
+<main>
+<header class="guide">
+<div class="eyebrow">Tasks / Android Today / Mockup</div><h1>Deadline pace</h1><p>Same checklist, three ways to show what’s left and how much time you have.</p>
+<div class="controls" aria-label="Demo controls">
+<div class="clock"><label for="clock">Simulated time</label><output id="time" for="clock"></output></div><input id="clock" type="range" min="0" max="23.75" step="0.25" value="16">
+<div class="actions"><button type="button" data-hour="22">10 PM</button><button type="button" data-hour="23.5">11:30 PM</button><button type="button" data-hour="23.75">11:45 PM</button></div>
+<div class="actions"><button type="button" id="tomorrow" aria-pressed="false">Next day</button><button type="button" id="undo" disabled>Undo</button><button type="button" id="reset">Reset</button></div>
+<fieldset class="mode-set"><legend>Compare bar labels</legend><div class="actions"><button type="button" data-mode="pace">Tasks per hour/day</button><button type="button" data-mode="room">Time per task</button><button type="button" data-mode="facts">Just the deadlines</button></div></fieldset>
+<p id="legend" class="legend" aria-label="Hourly pace color thresholds"><strong>Tasks/hr:</strong><span class="steady">● Green ≤1</span><span class="busy">● Yellow 2</span><span class="tight">● Red 3+</span></p>
+<p class="explain" id="explain"></p>
+</div>
+</header>
+<section class="phone" aria-label="Tasks Android Today preview">
+<header class="app-head">
+<svg class="mark" viewBox="19 19 68 68" aria-hidden="true"><path d="M52 24a30 30 0 1 0 30 30H52z M60 24v22h22a30 30 0 0 0-22-22z"/></svg><h2>Tasks</h2>
+<span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg></span>
+<button class="icon" id="search-toggle" aria-label="Find a task" aria-controls="search" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/></svg></button>
+<span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9.6 3.4h4.8l.6 2.5 1.7 1 2.5-.7 2.4 4.2-1.8 1.8v2l1.8 1.8-2.4 4.2-2.5-.7-1.7 1-.6 2.1H9.6L9 20.5l-1.7-1-2.5.7L2.4 16l1.8-1.8v-2l-1.8-1.8 2.4-4.2 2.5.7 1.7-1z"/><circle cx="12" cy="12" r="3"/></svg></span>
+</header>
+<div class="search" id="search" hidden><input id="query" type="search" aria-label="Find a task" placeholder="Find a task" autocomplete="off"></div>
+<div class="list" id="list" tabindex="0" role="region" aria-label="Today checklist"></div>
+<footer class="app-footer"><span class="nav-item" aria-current="page"><b aria-hidden="true">◉</b>Today</span><span class="nav-item"><b aria-hidden="true">▦</b>Upcoming</span><span class="nav-item"><b aria-hidden="true">↻</b>Routines</span></footer>
+</section>
+<p class="sr" id="status" role="status"></p>
+</main>
+<dialog aria-labelledby="task-name"><h2 id="task-name"></h2><p id="task-timing"></p><form method="dialog"><button>Close</button></form></dialog>
+<script>
+const tasks=[
+ ['Water the plants',0,'Every day',true],['Take a walk',0,'Every day',true],['Clear the kitchen counter',0,'Every day'],['Take out the recycling',0,'Every week'],['Send the renewal form',1,'One time'],['Pick up the library holds',3,'One time'],['Wash the vacuum filter',5,'Every month'],['Check the smoke alarms',9,'Every year'],['Replace the water filter',17,'Every 3 months'],['Back up photos',25,'Every month']
+].map(([name,day,repeat,initial],id)=>({name,day,repeat,initial,id}));
+const $=id=>document.getElementById(id), list=$('list'), dialog=document.querySelector('dialog');
+const groups=[['today','Due today',0,0],['week','Next 7 days',1,7],['month','Days 8–30',8,30]];
+let hour=16, day=0, history=[], expanded=false, priorScroll=0, mode='pace';
+const explanations={
+ pace:'Today shows tasks per hour; later groups show the daily pace needed to meet the tightest deadline. The number always rounds up. The bar moves with the exact pace and tops out at 6.',
+ room:'The same pace, flipped: how much clock time is available per task at the tightest deadline. It’s not an estimate of how long each task takes.',
+ facts:'No urgency scale. Keep the mint completion bar and show how many tasks are left and when the next deadline falls.'
+};
+const relative=t=>t.day-day;
+const isDone=t=>t.initial||history.some(item=>item.id===t.id);
+const clockText=h=>`${Math.floor(h)%12||12}:${String(Math.round((h%1)*60)).padStart(2,'0')} ${h<12?'AM':'PM'}`;
+function remaining(){const mins=Math.round((24-hour)*60);return [Math.floor(mins/60)?`${Math.floor(mins/60)}h`:'',mins%60?`${mins%60}m`:''].filter(Boolean).join(' ')}
+function timing(t){const d=relative(t);return d<0?'Overdue · Yesterday':d===0?'Due today':d===1?'Due tomorrow':`Due in ${d} days`}
+function requiredRate(left,today){
+ if(today)return left.length/(24-hour);
+ // For each deadline, divide the number due by then by the time left to meet it.
+ return left.reduce((peak,t,i)=>Math.max(peak,(i+1)/(relative(t)+(24-hour)/24)),0);
+}
+function timePerTask(rate,today){
+ const minutes=Math.max(1,Math.floor((today?60:1440)/rate+1e-9));
+ return minutes>=1440?`${Math.floor(minutes/1440)}d${Math.floor(minutes%1440/60)?` ${Math.floor(minutes%1440/60)}h`:''}`:minutes>=60?`${Math.floor(minutes/60)}h${minutes%60?` ${minutes%60}m`:''}`:`${minutes}m`;
+}
+function rows(items,done=false){return items.map(t=>`<div class="item">${done?'<span class="checked" aria-hidden="true"></span>':`<button type="button" class="check" data-done="${t.id}" aria-label="Mark ${t.name} done"></button>`}<button type="button" class="task" data-view="${t.id}"><strong>${t.name}</strong><small>${done?'Completed today':timing(t)} · ${t.repeat}</small></button></div>`).join('')}
+function section([key,label,from,to],match,filtering){
+ const all=tasks.filter(t=>relative(t)>=from&&relative(t)<=to),left=all.filter(t=>!isDone(t)).sort((a,b)=>a.day-b.day),visible=left.filter(match);
+ if(filtering&&!visible.length)return '';
+ const today=key==='today', done=all.length-left.length, facts=mode==='facts', rate=requiredRate(left,today), shown=Math.ceil(rate);
+ const [greenMax,yellowMax]=today?[1,2]:[2,4];
+ const tone=facts?'steady':shown>yellowMax?'tight':shown>greenMax?'busy':'steady';
+ const num=facts?done:Math.min(6,rate), max=facts?Math.max(1,all.length):6;
+ const deadline=left.length?(today?`${remaining()} to midnight`: `Next ${timing(left[0]).toLowerCase()}`):'Nothing left';
+ const metric=facts?`${left.length} left`:!left.length?'All done':mode==='room'?`${timePerTask(rate,today)} per task`:`${shown} ${shown===1?'task':'tasks'}/${today?'hr':'day'}`;
+ const reason=facts?deadline:left.length?`${left.length} left · ${deadline}`:'Nothing left in this range';
+ const speech=facts?`${done} of ${all.length} done`:!left.length?'No tasks left':mode==='room'?metric:`${shown} ${shown===1?'task':'tasks'} per ${today?'hour':'day'}`;
+ return `<section class="group" id="group-${key}" aria-labelledby="title-${key}"><div class="group-head"><h3 class="group-title" id="title-${key}">${label}</h3><span class="badge" aria-label="${done} of ${all.length} done">${done} / ${all.length}</span><span class="metric ${facts?'':tone}">${metric}</span></div><div class="rail" role="${facts?'progressbar':'meter'}" aria-label="${label} ${facts?'completion':'required pace'}" aria-valuemin="0" aria-valuemax="${max}" aria-valuenow="${num}" aria-valuetext="${speech}"><div class="fill ${tone}" style="--heat:${100*num/max}%"></div></div><p class="reason">${reason}</p>${rows(visible)}</section>`;
+}
+function render(message){
+ const q=$('query').value.toLowerCase().trim().split(/\s+/).filter(Boolean),filtering=q.length>0,match=t=>q.every(word=>t.name.toLowerCase().includes(word));
+ const late=tasks.filter(t=>relative(t)<0&&!isDone(t)&&match(t));
+ const lateSection=late.length?`<section class="group" id="group-overdue" aria-labelledby="title-overdue"><div class="group-head"><h3 class="group-title" id="title-overdue">Overdue</h3><span class="badge">${late.length}</span></div>${rows(late)}</section>`:'';
+ const done=[...history].reverse().filter(item=>item.day===day).map(item=>tasks[item.id]).concat(day===0?tasks.filter(t=>t.initial):[]).filter(match),showDone=expanded||filtering;
+ const archive=done.length?`<section class="group" id="group-completed"><button type="button" class="archive-toggle" id="completed" aria-controls="done-rows" aria-expanded="${showDone}" ${filtering?'disabled':''}>Completed today <span class="badge">${done.length}</span><span class="chevron" aria-hidden="true">⌄</span></button><div id="done-rows" ${showDone?'':'hidden'}>${rows(done,true)}</div></section>`:'';
+ const markup=section(groups[0],match,filtering)+lateSection+groups.slice(1).map(group=>section(group,match,filtering)).join('')+archive;
+ const oldRails=[...list.querySelectorAll('.group:has(.rail)')].reduce((map,group)=>{const rail=group.querySelector('.rail'),fill=rail.firstElementChild;map.set(group.id,[100*fill.getBoundingClientRect().width/Math.max(1,rail.clientWidth),fill.style.getPropertyValue('--heat')]);return map},new Map());
+ list.innerHTML=markup||'<p class="empty">No tasks match your search</p>';
+ if(!matchMedia('(prefers-reduced-motion: reduce)').matches) for(const fill of list.querySelectorAll('.fill')){const old=oldRails.get(fill.closest('.group').id);if(old&&old[1]!==fill.style.getPropertyValue('--heat'))fill.animate([{width:`${old[0]}%`},{width:fill.style.getPropertyValue('--heat')}],{duration:220,easing:'ease-out'});}
+ $('time').textContent=clockText(hour);$('clock').value=hour;$('clock').setAttribute('aria-valuetext',clockText(hour));
+ document.querySelectorAll('[data-hour]').forEach(b=>b.setAttribute('aria-pressed',Number(b.dataset.hour)===hour));
+ document.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.mode===mode));
+ $('legend').hidden=mode!=='pace';$('explain').textContent=explanations[mode];
+ $('tomorrow').setAttribute('aria-pressed',day===1);$('tomorrow').textContent=day?'Back to first day':'Next day';$('undo').disabled=!history.length;
+ if(message)$('status').textContent=message;
+}
+list.addEventListener('click',e=>{
+ const btn=e.target.closest('button');if(!btn)return;
+ if(btn.dataset.done!==undefined){const id=Number(btn.dataset.done),group=btn.closest('.group').id,scroll=list.scrollTop;history.push({id,day});render(`Completed: ${tasks[id].name}`);list.scrollTop=scroll;($(group)?.querySelector('[data-done]')||list).focus({preventScroll:true});}
+ if(btn.dataset.view!==undefined){const t=tasks[Number(btn.dataset.view)];$('task-name').textContent=t.name;$('task-timing').textContent=`${timing(t)} · ${t.repeat}`;dialog.showModal();}
+ if(btn.id==='completed'){expanded=!expanded;render();$('completed').focus({preventScroll:true});}
+});
+$('search-toggle').addEventListener('click',()=>{const opening=$('search').hidden;$('search').hidden=!opening;$('search-toggle').setAttribute('aria-expanded',opening);if(opening){priorScroll=list.scrollTop;$('query').focus();}else{$('query').value='';render();list.scrollTop=priorScroll;}});
+$('query').addEventListener('input',()=>{render();list.scrollTop=$('query').value?0:priorScroll});
+$('clock').addEventListener('input',e=>{hour=Number(e.target.value);render()});
+document.querySelectorAll('[data-hour]').forEach(button=>button.addEventListener('click',()=>{hour=Number(button.dataset.hour);render()}));
+document.querySelectorAll('[data-mode]').forEach(button=>button.addEventListener('click',()=>{mode=button.dataset.mode;render()}));
+$('tomorrow').addEventListener('click',()=>{day=1-day;hour=day?9:16;render(day?'Advanced to the next day':'Returned to the first day');list.scrollTop=0;});
+$('undo').addEventListener('click',()=>{const item=history.pop();if(!item)return;render(`Restored: ${tasks[item.id].name}`);if($('undo').disabled)($(`group-${relative(tasks[item.id])===0?'today':relative(tasks[item.id])<0?'overdue':relative(tasks[item.id])<=7?'week':'month'}`)?.querySelector(`[data-done="${item.id}"]`)||list).focus({preventScroll:true});});
+$('reset').addEventListener('click',()=>{hour=16;day=0;history=[];expanded=false;priorScroll=0;$('query').value='';$('search').hidden=true;$('search-toggle').setAttribute('aria-expanded','false');render('Reset the simulation');list.scrollTop=0;});
+render();
+</script>
+</body>
+</html>
