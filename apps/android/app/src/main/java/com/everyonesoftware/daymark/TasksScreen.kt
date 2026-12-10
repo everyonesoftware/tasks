@@ -96,17 +96,6 @@ internal class CompletionNotices {
  fun dismiss(item: Occurrence) { dismissed=dismissed+key(item) }
 }
 
-private enum class DueGroup(val label: String) {
- TODAY("Due today"), OVERDUE("Overdue"), OPEN_WINDOW("Open windows");
-
- companion object {
-  fun of(item: Occurrence) = when {
-   item.deadline!=null -> OPEN_WINDOW
-   item.overdue -> OVERDUE
-   else -> TODAY
-  }
- }
-}
 
 @Composable fun TasksTheme(content: @Composable () -> Unit) {
  MaterialTheme(colorScheme=darkColorScheme(primary=Mint,onPrimary=Color(0xFF1F392B),background=Slate,onBackground=Ink,surface=Panel,onSurface=Ink,surfaceVariant=Color(0xFF344B41),onSurfaceVariant=Muted,outline=Color(0xFF647579)),
@@ -147,9 +136,7 @@ private val SystemDueTodayClock = DueTodayClock(ZonedDateTime::now) {delay(it)}
   var matchesExpanded by remember(day,query.trim()) { mutableStateOf(true) }
   val listState=remember(page,day) { LazyListState() }
   val searchState=remember(day,query.trim()) { LazyListState() }
-  val grouped=remember(data) {data?.let { dayState ->
-   dayState.today.filter {it.deadline==null || it.isOpenOn(dayState.date)}.groupBy {DueGroup.of(it)}
-  }.orEmpty()}
+  val grouped=remember(data) {data?.checklistGroups().orEmpty()}
   val done=remember(data) {data?.today.orEmpty().filter {it.completed}.sortedByDescending {item ->
    item.completedAt?.let {runCatching {Instant.parse(it)}.getOrNull()}
   }}
@@ -265,10 +252,15 @@ private val SystemDueTodayClock = DueTodayClock(ZonedDateTime::now) {delay(it)}
        val rows=waitingRows[group].orEmpty()
        if(searching && rows.isEmpty()) continue
        item(key="due-group:${group.name}") {
-        DueGroupHeader(group.label,all.count {it.completed},all.size,paceDate=data.date.takeIf {group==DueGroup.TODAY},paceClock=paceClock)
+        DueGroupHeader(group.label,all.count {it.completed},all.size,paceDate=data.date.takeIf {group.period!=null},pacePeriod=group.period ?: PacePeriod.DAY,paceClock=paceClock)
        }
        items(rows,key={it.first.occurrenceId}) {(item,highlights) ->
-        ChecklistRow(item,highlights,writable && canAct(item),actions) {open(item.taskId,item.occurrenceId)}
+        val dueText=when {
+         data.calendar==null -> null
+         group==DueGroup.OPEN_WINDOW && item.deadline==null -> "No due date"
+         else -> "Due ${item.calendarDueDate().format(ChecklistDateFormat)}"
+        }
+        ChecklistRow(item,highlights,writable && canAct(item),actions,dueText) {open(item.taskId,item.occurrenceId)}
        }
       }
       if(!searching && state.snapshot.error==null && (writable || state.busy)) item {
@@ -346,14 +338,14 @@ private val SystemDueTodayClock = DueTodayClock(ZonedDateTime::now) {delay(it)}
   }
  }
 }
-@Composable private fun rememberDueTodayPace(date: String, travelPixels: Int, completed: Int, total: Int, clock: DueTodayClock): State<DueTodayPace?> {
+@Composable private fun rememberCalendarPace(date: String, period: PacePeriod, travelPixels: Int, completed: Int, total: Int, clock: DueTodayClock): State<DueTodayPace?> {
  val lifecycle=LocalLifecycleOwner.current.lifecycle
  val context=LocalContext.current.applicationContext
  val changes=clock.changes ?: remember(context) {deviceClockChanges(context)}
  fun reading()=clock.now().takeIf {it.toLocalDate().toString()==date}?.let {
-  dueTodayPaceAt(it,travelPixels,completed,total)
+  dueTodayPaceAt(it,travelPixels,completed,total,period)
  }
- return key(date,travelPixels,completed,total,clock) {
+ return key(date,period,travelPixels,completed,total,clock) {
   val initial=remember {reading()}
   produceState(initial,lifecycle) {
    lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -380,10 +372,10 @@ private fun deviceClockChanges(context: Context): Flow<Unit> = callbackFlow {
  awaitClose {context.unregisterReceiver(receiver)}
 }
 
-@Composable private fun DueGroupHeader(label: String, completed: Int, total: Int, expanded: Boolean=false, paceDate: String?=null, paceClock: DueTodayClock=SystemDueTodayClock, onToggle: (()->Unit)?=null) {
+@Composable private fun DueGroupHeader(label: String, completed: Int, total: Int, expanded: Boolean=false, paceDate: String?=null, pacePeriod: PacePeriod=PacePeriod.DAY, paceClock: DueTodayClock=SystemDueTodayClock, onToggle: (()->Unit)?=null) {
  var widthPx by remember {mutableIntStateOf(0)}
  val inset=with(LocalDensity.current) {2.dp.roundToPx()}.coerceAtMost(widthPx/2)
- val pace=paceDate?.let {rememberDueTodayPace(it,widthPx-2*inset,completed,total,paceClock)}
+ val pace=paceDate?.let {rememberCalendarPace(it,pacePeriod,widthPx-2*inset,completed,total,paceClock)}
  Column {
   val disclosure=if(onToggle==null) Modifier else Modifier.clickable(role=Role.Button,onClickLabel=if(expanded) "Collapse $label" else "Expand $label",onClick=onToggle)
    .semantics {stateDescription=if(expanded) "Expanded" else "Collapsed"}
@@ -407,16 +399,21 @@ private fun deviceClockChanges(context: Context): Flow<Unit> = callbackFlow {
      derivedStateOf(structuralEqualityPolicy()) {pace.value?.behind}
     }
     val deficit=behind
-    if(deficit!=null) Text(when(deficit) {
-     0 -> "On track"
-     1 -> "1 task behind"
+    if(deficit!=null) Text(when {
+     total>0 && completed==total -> "Complete"
+     deficit==0 -> "On track"
+     deficit==1 -> "1 task behind"
      else -> "$deficit tasks behind"
     },color=if(deficit==0) Mint else BehindRed,style=MaterialTheme.typography.labelMedium,
      textAlign=TextAlign.End,modifier=Modifier.weight(1f).semantics {liveRegion=LiveRegionMode.Polite})
    }
   }
   if(pace==null) ChecklistProgress(completed,total)
-  else Box(Modifier.fillMaxWidth().height(16.dp).onSizeChanged {widthPx=it.width}.testTag("due-today-progress"),contentAlignment=Alignment.Center) {
+  else Box(Modifier.fillMaxWidth().height(16.dp).onSizeChanged {widthPx=it.width}.testTag(when(pacePeriod) {
+   PacePeriod.DAY -> "due-today-progress"
+   PacePeriod.WEEK -> "due-week-progress"
+   PacePeriod.MONTH -> "due-month-progress"
+  }),contentAlignment=Alignment.Center) {
    ChecklistProgress(completed,total)
    Canvas(Modifier.matchParentSize()) {
     val reading=pace.value ?: return@Canvas
@@ -437,7 +434,7 @@ private fun deviceClockChanges(context: Context): Flow<Unit> = callbackFlow {
 
 private fun shortChecklistDate(value: String) = runCatching {LocalDate.parse(value).format(ChecklistDateFormat)}.getOrDefault(value)
 
-@Composable private fun ChecklistRow(item: Occurrence, highlights: List<IntRange>, enabled: Boolean, actions: Actions, onOpen: ()->Unit) {
+@Composable private fun ChecklistRow(item: Occurrence, highlights: List<IntRange>, enabled: Boolean, actions: Actions, dueText: String?=null, onOpen: ()->Unit) {
  Column {
   Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
    if(item.completed) Box(Modifier.size(48.dp),contentAlignment=Alignment.Center) {
@@ -455,7 +452,7 @@ private fun shortChecklistDate(value: String) = runCatching {LocalDate.parse(val
     val reset=item.deadline?.let {"Resets ${shortChecklistDate(it)}"}
     val timing=if(item.completed) "Completed · ${reset ?: shortChecklistDate(item.dueDate)}"
      else reset ?: if(item.overdue) "Overdue · ${shortChecklistDate(item.dueDate)}" else "Due today"
-    Text("$timing · ${schedule(item.repeat,item.interval)}",style=MaterialTheme.typography.bodySmall,color=Muted)
+    Text(dueText ?: "$timing · ${schedule(item.repeat,item.interval)}",style=MaterialTheme.typography.bodySmall,color=Muted)
    }
   }
   HorizontalDivider(color=Color(0xFF3B4B50))

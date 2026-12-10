@@ -38,7 +38,7 @@ func (s *Store) State(on string) (map[string]any, error) {
 			completedToday[id] = append(completedToday[id], c)
 		}
 	}
-	today, upcoming := []map[string]any{}, []map[string]any{}
+	today, upcoming, calendar := []map[string]any{}, []map[string]any{}, []map[string]any{}
 	order := map[string]int{}
 	for index, task := range tasks {
 		id := task["id"].(string)
@@ -76,8 +76,11 @@ func (s *Store) State(on string) (map[string]any, error) {
 		}
 		if latest.Year() != 0 {
 			c := completions[id+"@"+latest.Format("2006-01-02")]
+			// Calendar progress counts a completed current cycle until the schedule advances.
+			row := occurrence(latest)
+			calendar = append(calendar, row)
 			if c == nil || (!window && latest.Equal(date)) || c["completedOn"] == on {
-				today = append(today, occurrence(latest))
+				today = append(today, row)
 			}
 		}
 		for _, c := range completedToday[id] {
@@ -120,11 +123,12 @@ func (s *Store) State(on string) (map[string]any, error) {
 		return less(today[i], today[j], deadline)
 	})
 	sort.Slice(upcoming, func(i, j int) bool { return less(upcoming[i], upcoming[j], opening) })
+	sort.Slice(calendar, func(i, j int) bool { return less(calendar[i], calendar[j], deadline) })
 	completed := 0
 	for _, item := range today {
 		if item["completed"] == true {
 			completed++
 		}
 	}
-	return map[string]any{"date": on, "supportsWeekdays": true, "supportsCompletionWindows": true, "tasks": tasks, "today": today, "upcoming": upcoming, "progress": map[string]any{"completed": completed, "total": len(today)}}, nil
+	return map[string]any{"date": on, "supportsWeekdays": true, "supportsCompletionWindows": true, "tasks": tasks, "today": today, "upcoming": upcoming, "calendar": calendar, "progress": map[string]any{"completed": completed, "total": len(today)}}, nil
 }

@@ -37,6 +37,7 @@ State:
   "tasks": [Task],
   "today": [Occurrence],
   "upcoming": [Occurrence],
+  "calendar": [Occurrence],
   "progress": {"completed": 0, "total": 0}
 }
 ```
@@ -44,6 +45,8 @@ State:
 `supportsWeekdays` is a top-level State capability, not a task or occurrence field. Clients must see `true` from the connected server before sending explicit weekdays; absence means the server does not advertise support. Occurrences never include `weekdays`; read it from the corresponding task.
 
 Clients must see top-level `supportsCompletionWindows: true` before writing an explicit `completionWindow` value.
+
+`calendar`, when present, supplies the latest scheduled occurrence on or before `date` for each active task that has started. It includes completed current occurrences even when completed on an earlier date; it never includes older superseded cycles or future openings. Android uses the same wire occurrence and mutation ID, but groups completion windows by their last eligible day (`deadline` minus one local calendar day). It assigns each item to the first matching period: the day, the Monday-through-Sunday week, then the calendar month. This optional list is also returned after complete/undo and does not alter `today`, `upcoming`, `progress`, or any existing mutation rule.
 
 ## Scheduling rules
 

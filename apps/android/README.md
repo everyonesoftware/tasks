@@ -33,9 +33,11 @@ Use HTTPS by default. Localhost, 127.0.0.1 and emulator-host 10.0.2.2 support lo
 
 ## Today checklist
 
-**Due today** comes first, then **Overdue**. Active recurring completion windows appear in **Open windows**, with their reset dates. These groups stay open and show a completed/total badge and a progress bar. Check off any eligible task directly, or tap its title to open details. The header shows the Tasks logo and name on the left, and **+**, Search, and Settings on the right.
+**Due today**, **Due this week**, and **Due this month** group started occurrences by their due date, in that order, without duplicates. The week starts at local midnight on Monday and ends at the next Monday's midnight; the month runs from the first to the first of the next month. A window resetting on Monday is due by the end of Sunday. Checklist rows show the due date, not the start date. Older servers that don't send calendar data retain the **Overdue** and **Open windows** groups.
 
-The **Due today** bar has a vertical marker for local time from midnight to midnight. The marker and **On track** label are mint when completions are at or above pace; otherwise the marker and the number of tasks behind are red. The bar fill always represents completed tasks. While Today is visible, the marker updates when it can move a pixel on the measured bar, and the label updates when the task deficit changes. Neither reloads the checklist. Overdue tasks and open windows do not affect this comparison.
+Each calendar group has a completed/total count, a mint completion bar, and a clock marker for its own period. A completed occurrence leaves the checklist but stays in its group's count while it is the current cycle. The label shows mint **Complete** or **On track**, or a red deficit. While Today is visible, each marker updates when it can move a pixel on the measured bar; labels update when the deficit changes. Neither reloads the checklist.
+
+Unfinished occurrences outside those periods remain available under **Overdue** or **Open windows** without affecting calendar pace.
 
 Search expands **Find a task** below the header, where it stays visible while scrolling. Search words can be entered in any order, small typos are tolerated, and matching titles are highlighted. **Completed today** starts collapsed at the end of the checklist and lists completions newest first. Search reveals matching completed tasks; clearing it restores the prior disclosure and list position. The newest server-confirmed completion floats above the bottom tabs with eligible **Undo** and a dismiss button. It fades after three seconds without resizing the checklist. Offline or stale snapshots cannot submit changes.
 

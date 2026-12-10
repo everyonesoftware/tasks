@@ -8,11 +8,14 @@ internal data class DueTodayPace(val pixel: Int, val behind: Int, val waitMillis
 private const val MillisPerMinute = 60_000L
 private const val MillisPerDay = 24 * 60 * MillisPerMinute
 
-internal fun dueTodayPaceAt(now: ZonedDateTime, travelPixels: Int, completed: Int, total: Int): DueTodayPace {
- val date=now.toLocalDate()
- val start=date.atStartOfDay(now.zone)
- val end=date.plusDays(1).atStartOfDay(now.zone)
- return dueTodayPace(Duration.between(start,now).toMillis(),travelPixels,completed,total,Duration.between(start,end).toMillis())
+internal fun dueTodayPaceAt(now: ZonedDateTime, travelPixels: Int, completed: Int, total: Int, period: PacePeriod=PacePeriod.DAY): DueTodayPace {
+ val first=period.start(now.toLocalDate())
+ val start=first.atStartOfDay(now.zone)
+ val end=period.endFrom(first).atStartOfDay(now.zone)
+ val reading=dueTodayPace(Duration.between(start,now).toMillis(),travelPixels,completed,total,Duration.between(start,end).toMillis())
+ // Membership is based on a dated server snapshot. Recheck at midnight even if the longer meter would wait.
+ val nextDay=now.toLocalDate().plusDays(1).atStartOfDay(now.zone)
+ return reading.copy(waitMillis=minOf(reading.waitMillis,Duration.between(now,nextDay).toMillis().coerceAtLeast(1)))
 }
 
 internal fun dueTodayPace(elapsedMillis: Long, travelPixels: Int, completed: Int, total: Int, dayMillis: Long=MillisPerDay): DueTodayPace {
