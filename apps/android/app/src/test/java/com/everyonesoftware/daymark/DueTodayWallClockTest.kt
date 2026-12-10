@@ -13,21 +13,22 @@ class DueTodayWallClockTest {
  @Test fun springForwardUsesTheShorterDayAndDoesNotJumpAtTheClockChange() {
   val date=LocalDate.of(2026,3,8)
   val start=date.atStartOfDay(zone)
-  assertEquals(100, dueTodayPaceAt(start,600,0,23).pixel)
-  assertEquals(1L, dueTodayPaceAt(start,600,0,23).waitMillis)
+  val deadlines=List(23) {date}
+  assertEquals(100,deadlinePaceAt(start,600,deadlines,true).pixel)
+  assertEquals(1L,deadlinePaceAt(start,600,deadlines,true).waitMillis)
   val before=date.atTime(1,59,59).atZone(zone)
   val after=before.plusSeconds(1)
   assertEquals(LocalTime.of(3,0),after.toLocalTime())
-  assertTrue(dueTodayPaceAt(after,1_000,0,23).pixel-dueTodayPaceAt(before,1_000,0,23).pixel in 0..1)
+  assertTrue(deadlinePaceAt(after,1_000,deadlines,true).pixel-deadlinePaceAt(before,1_000,deadlines,true).pixel in 0..1)
  }
 
  @Test fun fallBackCountsTheExtraHourAndDoesNotCoolTheRail() {
   val date=LocalDate.of(2026,11,1)
   val first=date.atTime(1,30).atZone(zone).withEarlierOffsetAtOverlap()
   val second=first.withLaterOffsetAtOverlap()
-  assertEquals(100,dueTodayPaceAt(date.atStartOfDay(zone),600,0,25).pixel)
-  val a=dueTodayPaceAt(first,600,0,23)
-  val b=dueTodayPaceAt(second,600,0,23)
+  assertEquals(100,deadlinePaceAt(date.atStartOfDay(zone),600,List(25) {date},true).pixel)
+  val a=deadlinePaceAt(first,600,List(23) {date},true)
+  val b=deadlinePaceAt(second,600,List(23) {date},true)
   assertEquals(97,a.pixel)
   assertEquals(102,b.pixel)
  }

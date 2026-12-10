@@ -37,7 +37,6 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -270,7 +269,8 @@ private val SystemDueTodayClock = DueTodayClock(ZonedDateTime::now) {delay(it.co
        val rows=waitingRows[group].orEmpty()
        if(searching && rows.isEmpty()) continue
        item(key="due-group:${group.name}") {
-        DueGroupHeader(group.label,all.count {it.completed},all.size,paceDate=data.date.takeIf {group.period!=null},pacePeriod=group.period ?: PacePeriod.DAY,paceClock=paceClock)
+        val deadlines=remember(all,group) {if(group.paceTag==null) emptyList() else all.filterNot {it.completed}.map {it.calendarDueDate()}}
+        DueGroupHeader(group.label,all.count {it.completed},all.size,paceDate=data.date,paceGroup=group,deadlines=deadlines,paceClock=paceClock)
        }
        items(rows,key={it.first.occurrenceId}) {(item,highlights) ->
         val dueText=when {
@@ -357,14 +357,14 @@ private val SystemDueTodayClock = DueTodayClock(ZonedDateTime::now) {delay(it.co
   }
  }
 }
-@Composable private fun rememberCalendarPace(date: String, period: PacePeriod, travelPixels: Int, completed: Int, total: Int, clock: DueTodayClock): State<DueTodayPace?> {
+@Composable private fun rememberDeadlinePace(date: String, hourly: Boolean, travelPixels: Int, deadlines: List<LocalDate>, clock: DueTodayClock): State<DeadlinePace?> {
  val lifecycle=LocalLifecycleOwner.current.lifecycle
  val context=LocalContext.current.applicationContext
  val changes=clock.changes ?: remember(context) {deviceClockChanges(context)}
  fun reading()=clock.now().takeIf {it.toLocalDate().toString()==date}?.let {
-  dueTodayPaceAt(it,travelPixels,completed,total,period)
+  deadlinePaceAt(it,travelPixels,deadlines,hourly)
  }
- return key(date,period,travelPixels,completed,total,clock) {
+ return key(date,hourly,travelPixels,deadlines,clock) {
   val initial=remember {reading()}
   produceState(initial,lifecycle) {
    lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -391,12 +391,12 @@ private fun deviceClockChanges(context: Context): Flow<Unit> = callbackFlow {
  awaitClose {context.unregisterReceiver(receiver)}
 }
 
-@Composable private fun DueGroupHeader(label: String, completed: Int, total: Int, expanded: Boolean=false, paceDate: String?=null, pacePeriod: PacePeriod=PacePeriod.DAY, paceClock: DueTodayClock=SystemDueTodayClock, onToggle: (()->Unit)?=null) {
+@Composable private fun DueGroupHeader(label: String, completed: Int, total: Int, expanded: Boolean=false, paceDate: String?=null, paceGroup: DueGroup?=null, deadlines: List<LocalDate> = emptyList(), paceClock: DueTodayClock=SystemDueTodayClock, onToggle: (()->Unit)?=null) {
  var widthPx by remember {mutableIntStateOf(0)}
- val hourly=pacePeriod==PacePeriod.DAY
- val inset=with(LocalDensity.current) {2.dp.roundToPx()}.coerceAtMost(widthPx/2)
- val pace=paceDate?.let {rememberCalendarPace(it,pacePeriod,if(hourly) widthPx else widthPx-2*inset,completed,total,paceClock)}
- Column {
+ val hourly=paceGroup==DueGroup.TODAY
+ val tag=paceGroup?.paceTag
+ val pace=if(paceDate!=null && tag!=null) rememberDeadlinePace(paceDate,hourly,widthPx,deadlines,paceClock) else null
+ Column(if(tag!=null) Modifier.testTag("$tag-group") else Modifier) {
   val disclosure=if(onToggle==null) Modifier else Modifier.clickable(role=Role.Button,onClickLabel=if(expanded) "Collapse $label" else "Expand $label",onClick=onToggle)
    .semantics {stateDescription=if(expanded) "Expanded" else "Collapsed"}
   Row(Modifier.fillMaxWidth().then(disclosure).heightIn(min=48.dp).padding(horizontal=4.dp),
@@ -414,64 +414,35 @@ private fun deviceClockChanges(context: Context): Flow<Unit> = callbackFlow {
      drawLine(Muted,Offset(size.width*.5f,size.height*tip),Offset(size.width*.78f,size.height*edge),2.dp.toPx())
     }
    }
-   if(pace!=null && hourly) HourlyPaceLabel(pace,Modifier.weight(1f))
-   else if(pace!=null) {
-    val behind by remember(pace) {
-     derivedStateOf(structuralEqualityPolicy()) {pace.value?.behind}
-    }
-    val deficit=behind
-    if(deficit!=null) Text(when {
-     total>0 && completed==total -> "Complete"
-     deficit==0 -> "On track"
-     deficit==1 -> "1 task behind"
-     else -> "$deficit tasks behind"
-    },color=if(deficit==0) Mint else BehindRed,style=MaterialTheme.typography.labelMedium,
-     textAlign=TextAlign.End,modifier=Modifier.weight(1f).semantics {liveRegion=LiveRegionMode.Polite})
-   }
+   if(pace!=null) DeadlinePaceLabel(pace,hourly,Modifier.weight(1f))
   }
-  if(pace==null) ChecklistProgress(completed,total)
-  else if(hourly) Canvas(Modifier.fillMaxWidth().padding(vertical=5.dp).height(6.dp).onSizeChanged {widthPx=it.width}.testTag("due-today-progress")) {
+  if(pace==null || tag==null) ChecklistProgress(completed,total)
+  else Canvas(Modifier.fillMaxWidth().padding(vertical=5.dp).height(6.dp).onSizeChanged {widthPx=it.width}.testTag(tag)) {
    drawRoundRect(ChecklistTrack,cornerRadius=CornerRadius(size.height/2))
    val reading=pace.value ?: return@Canvas
    val fill=reading.pixel.toFloat().coerceAtMost(size.width)
-   val rate=reading.tasksPerHour ?: return@Canvas
-   if(fill>0f) drawRoundRect(hourlyPaceColor(rate),
+   if(fill>0f) drawRoundRect(deadlinePaceColor(reading.roundedRate,hourly),
     topLeft=Offset(if(layoutDirection==LayoutDirection.Rtl) size.width-fill else 0f,0f),
     size=Size(fill,size.height),cornerRadius=CornerRadius(minOf(fill,size.height)/2))
-  }
-  else Box(Modifier.fillMaxWidth().height(16.dp).onSizeChanged {widthPx=it.width}.testTag(when(pacePeriod) {
-   PacePeriod.DAY -> "due-today-progress"
-   PacePeriod.WEEK -> "due-week-progress"
-   PacePeriod.MONTH -> "due-month-progress"
-  }),contentAlignment=Alignment.Center) {
-   ChecklistProgress(completed,total)
-   Canvas(Modifier.matchParentSize()) {
-    val reading=pace.value ?: return@Canvas
-    val position=(inset+reading.pixel).toFloat()
-    val x=if(layoutDirection==LayoutDirection.Rtl) size.width-position else position
-    val start=Offset(x,1.dp.toPx())
-    val end=Offset(x,size.height-1.dp.toPx())
-    drawLine(Slate,start,end,4.dp.toPx(),cap=StrokeCap.Round)
-    drawLine(if(reading.behind==0) Mint else BehindRed,start,end,2.dp.toPx(),cap=StrokeCap.Round)
-   }
   }
  }
 }
 
-private fun hourlyPaceColor(rate: Long): Color = when {
- rate<=1L -> Mint
- rate==2L -> PaceYellow
+private fun deadlinePaceColor(rate: Long,hourly: Boolean): Color = when {
+ rate<=(if(hourly) 1L else 2L) -> Mint
+ rate<=(if(hourly) 2L else 4L) -> PaceYellow
  else -> BehindRed
 }
 
-@Composable private fun HourlyPaceLabel(pace: State<DueTodayPace?>, modifier: Modifier) {
- val rate by remember(pace) {derivedStateOf(structuralEqualityPolicy()) {pace.value?.tasksPerHour}}
+@Composable private fun DeadlinePaceLabel(pace: State<DeadlinePace?>, hourly: Boolean, modifier: Modifier) {
+ val rate by remember(pace) {derivedStateOf(structuralEqualityPolicy()) {pace.value?.roundedRate}}
  val value=rate ?: return
+ val unit=if(hourly) "hr" else "day"
  Text(when(value) {
   0L -> "All done"
-  1L -> "1 task/hr"
-  else -> "$value tasks/hr"
- },color=hourlyPaceColor(value),style=MaterialTheme.typography.labelMedium,textAlign=TextAlign.End,
+  1L -> "1 task/$unit"
+  else -> "$value tasks/$unit"
+ },color=deadlinePaceColor(value,hourly),style=MaterialTheme.typography.labelMedium,textAlign=TextAlign.End,
   modifier=modifier.semantics {liveRegion=LiveRegionMode.Polite})
 }
 

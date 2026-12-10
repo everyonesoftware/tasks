@@ -149,7 +149,7 @@ class TasksScreenTest {
   advance(today.plusDays(1).atStartOfDay())
   compose.waitUntil(5_000) {compose.onAllNodesWithText("All done").fetchSemanticsNodes().isEmpty()}
  }
- @Test fun calendarChecklistUsesSeparatePeriodsAndKeepsCompletedCohort() {
+ @Test fun rollingDeadlineGroupsUseTheSameStartedRowsForPaceAndCompletion() {
   val today=LocalDate.of(2026,12,9)
   fun row(id: String,title: String,opening: String,reset: String?,done: Boolean) = org.json.JSONObject().apply {
    put("occurrenceId","$id@$opening");put("taskId",id);put("title",title);put("notes","");put("category","Personal")
@@ -160,8 +160,9 @@ class TasksScreenTest {
   val weekly=row("b","Clean p-traps","2026-12-07","2026-12-14",false)
   val monthly=row("c","Wash blankets","2026-12-01","2027-01-01",false)
   val earlier=row("d","Checked earlier","2026-12-07","2026-12-14",true)
+  val future=row("e","Not started yet","2026-12-10","2026-12-11",false)
   fun payload(done: Boolean) = org.json.JSONObject().apply {
-   put("date",today.toString());put("tasks",org.json.JSONArray());put("upcoming",org.json.JSONArray())
+   put("date",today.toString());put("tasks",org.json.JSONArray());put("upcoming",org.json.JSONArray(listOf(future)))
    put("today",org.json.JSONArray(listOf(daily,weekly,monthly)))
    val week=org.json.JSONObject(weekly.toString()).put("completed",done)
    put("calendar",org.json.JSONArray(listOf(daily,week,earlier,monthly)))
@@ -171,17 +172,23 @@ class TasksScreenTest {
   val changes=MutableSharedFlow<Unit>().onSubscription {emit(Unit)}
   val clock=DueTodayClock({today.atTime(20,16).atZone(ZoneOffset.UTC)},changes) {kotlinx.coroutines.awaitCancellation()}
   compose.setContent {TasksTheme {TasksScreen(data.value,Actions(),paceClock=clock)}}
-  compose.onNodeWithText("Due this week").assertIsDisplayed()
+  compose.onNodeWithText("Next 7 days").assertIsDisplayed()
+  compose.onNodeWithTag("next-7-days-pace").assertIsDisplayed()
+  val nextSeven=hasAnyAncestor(hasTestTag("next-7-days-pace-group"))
+  compose.onNode(hasText("1 task/day") and nextSeven).assertIsDisplayed()
   compose.onNodeWithText("1 / 2").assertIsDisplayed()
   compose.onNodeWithText("Due Dec 13").assertIsDisplayed()
   compose.onNodeWithText("Checked earlier").assertDoesNotExist()
   compose.onNode(hasScrollAction()).performScrollToNode(hasText("Due Dec 31"))
-  compose.onNodeWithText("Due this month").assertIsDisplayed()
+  compose.onNodeWithText("Days 8–30").assertIsDisplayed()
+  compose.onNodeWithTag("days-8-30-pace").assertIsDisplayed()
   compose.onNodeWithText("Due Dec 31").assertIsDisplayed()
+  compose.onNodeWithText("Not started yet").assertDoesNotExist()
   compose.onNodeWithText("Open windows").assertDoesNotExist()
   compose.runOnIdle {data.value=ui(parseState(payload(true).toString()))}
   compose.onNode(hasScrollAction()).performScrollToNode(hasText("2 / 2"))
   compose.onNodeWithText("2 / 2").assertIsDisplayed()
+  compose.onNode(hasText("All done") and nextSeven).assertIsDisplayed()
   compose.onNodeWithText("Clean p-traps").assertDoesNotExist()
  }
  @Test fun todayGroupsShowCompletionFractionsAndStayExpanded() {
