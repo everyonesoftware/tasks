@@ -24,7 +24,7 @@ class NativeConnectionFlowTest {
   compose.onNodeWithTag("username").performTextInput("fixture")
   compose.onNodeWithTag("password").performTextInput("fixture-password")
   compose.onNodeWithText("Sign in").performScrollTo().performClick()
-  compose.waitUntil(20000) {compose.onAllNodesWithText("Find a task").fetchSemanticsNodes().isNotEmpty()}
+  compose.waitUntil(20000) {compose.onAllNodesWithContentDescription("Open search").fetchSemanticsNodes().isNotEmpty()}
   compose.onNode(hasScrollAction()).performScrollToNode(hasText("Fixture task"))
   val prefs=context.getSharedPreferences("daymark",Context.MODE_PRIVATE)
   assertEquals(setOf("autoCheck","sessionEnvelope"),prefs.all.keys)

@@ -21,6 +21,13 @@ class TasksScreenTest {
  private fun fixture(tasks: List<Task> = emptyList(),today: List<Occurrence> = emptyList(),upcoming: List<Occurrence> = emptyList())=DayState(date,tasks,today,upcoming,today.count {it.completed},today.size)
  private fun ui(data: DayState)=UiState(Snapshot(data,true),session=Session("https://example.test","one","fixture"))
  private fun openEdit() {compose.onNodeWithContentDescription("Edit task").performClick()}
+ private fun openSearch() {compose.onNodeWithContentDescription("Open search").performClick()}
+ private fun addTask() = compose.onNodeWithContentDescription("Add task")
+ private fun completedHeader() = compose.onNode(hasText("Completed today") and hasClickAction())
+ private fun openCompleted() {
+  compose.onNode(hasScrollAction()).performScrollToNode(hasText("Completed today") and hasClickAction())
+  completedHeader().performClick()
+ }
  private fun back() {compose.runOnIdle {compose.activity.onBackPressedDispatcher.onBackPressed()}}
  private fun noLegacyFields() {
   listOf("Category","Priority","Description","Notes","Hidden legacy notes","Private category","Next due date").forEach {compose.onNodeWithText(it,substring=true).assertDoesNotExist()}
@@ -33,40 +40,48 @@ class TasksScreenTest {
   compose.onNodeWithText("Routines").performClick()
   compose.onNodeWithText("No tasks yet").assertExists()
  }
- @Test fun todayGroupsCollapseIndependentlyAndSearchRestoresTheirState() {
+ @Test fun todayGroupsShowCompletionFractionsAndStayExpanded() {
   val late=task("late","Wash mirrors");val due=task("due","Wash bedding")
+  val finished=task("finished","Fold towels")
   val yesterday=LocalDate.now().minusDays(1).toString()
-  compose.setContent {TasksTheme {TasksScreen(ui(fixture(listOf(late,due),listOf(occurrence(late,due=yesterday),occurrence(due)))),Actions())}}
-  val dueHeader=compose.onNodeWithText("Due today")
-  val lateHeader=compose.onNodeWithText("Overdue")
+  compose.setContent {TasksTheme {TasksScreen(ui(fixture(listOf(late,due,finished),listOf(occurrence(late,due=yesterday),occurrence(due),occurrence(finished,true)))),Actions())}}
+  val dueHeader=compose.onNode(hasText("Due today") and !hasClickAction(),useUnmergedTree=true)
+  val lateHeader=compose.onNode(hasText("Overdue") and !hasClickAction(),useUnmergedTree=true)
   val dueRow=compose.onNodeWithText(due.title)
   val lateRow=compose.onNodeWithText(late.title)
-  dueHeader.assertIsDisplayed().assertTextContains("1")
-  lateHeader.assertIsDisplayed().assertTextContains("1")
+  compose.onNodeWithText("1 / 2").assertIsDisplayed()
+  compose.onNodeWithText("0 / 1").assertIsDisplayed()
+  dueHeader.assertIsDisplayed()
+  lateHeader.assertIsDisplayed()
   assertTrue(dueRow.getUnclippedBoundsInRoot().top < lateRow.getUnclippedBoundsInRoot().top)
-  dueHeader.performClick()
-  dueRow.assertDoesNotExist()
-  lateRow.assertIsDisplayed()
-  lateHeader.performClick()
-  lateRow.assertDoesNotExist()
-  dueHeader.assertIsDisplayed().assertTextContains("1")
-  lateHeader.assertIsDisplayed().assertTextContains("1")
-  compose.onNodeWithText("0 of 2 complete").assertIsDisplayed()
+  compose.onNodeWithText("Today’s progress").assertDoesNotExist()
+  compose.onNodeWithContentDescription("Open search").performClick()
   compose.onNodeWithText("Find a task").performTextReplacement("Wash")
+  compose.onNodeWithText("1 / 2").assertIsDisplayed()
   dueRow.assertIsDisplayed()
   lateRow.assertIsDisplayed()
   compose.onNodeWithContentDescription("Clear search").performClick()
-  dueRow.assertDoesNotExist()
-  lateRow.assertDoesNotExist()
-  lateHeader.performClick()
+  dueRow.assertIsDisplayed()
   lateRow.assertIsDisplayed()
-  dueRow.assertDoesNotExist()
+  compose.onNodeWithText(finished.title).assertDoesNotExist()
+  compose.onNode(hasScrollAction()).performScrollToNode(hasText("Completed today"))
+  compose.onNodeWithText("Completed today").performClick()
+  compose.onNode(hasScrollAction()).performScrollToNode(hasText(finished.title))
+  compose.onNodeWithText(finished.title).assertIsDisplayed()
+  compose.onNodeWithText(due.title).assertExists()
  }
  @Test fun todayShellUsesOneSettingsGearWithoutTheOldHeadingOrFocusActions() {
   val task=task();var opened=false
   compose.setContent {TasksTheme {TasksScreen(ui(fixture(listOf(task),listOf(occurrence(task)))),Actions(onSettings={opened=true}))}}
   val title=compose.onNodeWithText("Tasks").assertIsDisplayed()
   val settings=compose.onNodeWithContentDescription("Settings").assertIsDisplayed()
+  val add=compose.onNodeWithContentDescription("Add task").assertIsDisplayed()
+  val toggle=compose.onNodeWithContentDescription("Open search").assertIsDisplayed()
+  assertTrue(add.getUnclippedBoundsInRoot().right<=toggle.getUnclippedBoundsInRoot().left)
+  assertTrue(toggle.getUnclippedBoundsInRoot().right<=settings.getUnclippedBoundsInRoot().left)
+  compose.onNodeWithText("Add task").assertDoesNotExist()
+  compose.onNodeWithText("Find a task").assertDoesNotExist()
+  toggle.performClick()
   val search=compose.onNodeWithText("Find a task").assertIsDisplayed()
   assertTrue(title.getUnclippedBoundsInRoot().right < settings.getUnclippedBoundsInRoot().left)
   assertTrue(title.getUnclippedBoundsInRoot().bottom < search.getUnclippedBoundsInRoot().top)
@@ -74,9 +89,24 @@ class TasksScreenTest {
   compose.onNodeWithText("One thing at a time.").assertDoesNotExist()
   compose.onNodeWithText("Focus").assertDoesNotExist()
   compose.onNodeWithContentDescription("Set ${task.title} as current").assertDoesNotExist()
-  compose.onNodeWithText("Today’s progress").assertIsDisplayed()
+  compose.onNodeWithText("Today’s progress").assertDoesNotExist()
+  compose.onNodeWithContentDescription("Close search").performClick()
+  compose.onNodeWithText("Find a task").assertDoesNotExist()
   settings.performClick()
   compose.runOnIdle {assertTrue(opened)}
+ }
+ @Test fun expiredWindowStaysInHistoryWithoutInflatingOpenWindowProgress() {
+  val routine=task(title="Daily window")
+  val yesterday=LocalDate.now().minusDays(1).toString()
+  val tomorrow=LocalDate.now().plusDays(1).toString()
+  val expired=occurrence(routine,done=true,due=yesterday).copy(deadline=date)
+  val active=occurrence(routine).copy(deadline=tomorrow)
+  compose.setContent {TasksTheme {TasksScreen(ui(fixture(listOf(routine),listOf(active,expired))),Actions())}}
+  compose.onNodeWithText("Open windows").assertIsDisplayed()
+  compose.onNodeWithText("0 / 1").assertIsDisplayed()
+  openCompleted()
+  val reset=LocalDate.parse(date).format(java.time.format.DateTimeFormatter.ofPattern("MMM d",java.util.Locale.US))
+  compose.onNodeWithText("Completed · Resets $reset",substring=true).assertIsDisplayed()
  }
  @Test fun singleTaskTitleOpensDedicatedDetailsWithoutCompleting() {
   val task=task();var completed=false
@@ -90,7 +120,7 @@ class TasksScreenTest {
   noLegacyFields()
   compose.runOnIdle {assertFalse(completed)}
   back()
-  compose.onNodeWithText("Today’s progress").assertExists()
+  compose.onNodeWithText(task.title).assertIsDisplayed()
  }
  @Test fun detailsRequireExplicitCompletionAndHaveNoCurrentTaskAction() {
   val a=task();val b=task("b","Walk");val item=occurrence(b)
@@ -116,6 +146,7 @@ class TasksScreenTest {
   val overdue=occurrence(task("overdue","Water plants"),due=LocalDate.now().minusDays(2).toString())
   compose.setContent {TasksTheme {TasksScreen(ui(fixture(tasks,tasks.map {occurrence(it)}+overdue)),Actions())}}
   compose.onNode(hasScrollAction()).performScrollToNode(hasText("Checklist task 25"))
+  openSearch()
   val find=compose.onNodeWithText("Find a task")
   find.assertIsDisplayed().performTextReplacement("  PLANTS  ")
   compose.onNodeWithText(overdue.title).assertIsDisplayed()
@@ -131,16 +162,17 @@ class TasksScreenTest {
   compose.setContent {TasksTheme {Box(Modifier.height(height.dp)) {
    TasksScreen(ui(fixture(listOf(task,completed),listOf(occurrence(task),occurrence(completed,true)))),Actions())
   }}}
+  openSearch()
   compose.onNodeWithText("Find a task").assertIsDisplayed().performTextReplacement("houseplants")
   compose.onNodeWithContentDescription("Mark Water houseplants done").assertIsDisplayed()
   compose.onNodeWithContentDescription("Clear search").performClick()
   compose.onNodeWithContentDescription("Mark Water houseplants done").assertIsDisplayed()
-  compose.onNode(hasScrollAction()).performScrollToNode(hasContentDescription("Settings"))
   compose.onNodeWithContentDescription("Settings").assertIsDisplayed()
  }
  @Test fun findHighlightsOnlyTheMatchingSubstringAndKeepsTheOriginalAccessibleTitle() {
   val task=task(title="Water houseplants")
   compose.setContent {TasksTheme {TasksScreen(ui(fixture(listOf(task),listOf(occurrence(task)))),Actions())}}
+  openSearch()
   compose.onNodeWithText("Find a task").performTextReplacement("PLANTS")
   assertSearchHighlights(task.title,listOf(11 until 17))
  }
@@ -148,6 +180,7 @@ class TasksScreenTest {
   val titles=listOf("Water plants", "Plants by water", "Water windows")
   val tasks=titles.mapIndexed {i,title -> task("search$i",title)}
   compose.setContent {TasksTheme {TasksScreen(ui(fixture(tasks,tasks.map {occurrence(it)})),Actions())}}
+  openSearch()
   compose.onNodeWithText("Find a task").performTextReplacement("plnats WAT")
   val first=compose.onNodeWithText(titles[0]).assertIsDisplayed()
   val second=compose.onNodeWithText(titles[1]).assertIsDisplayed()
@@ -173,11 +206,11 @@ class TasksScreenTest {
   val active=occurrence(c);val state=mutableStateOf(ui(fixture(listOf(a,b,c),listOf(older,newest,active))))
   var undone: Occurrence?=null
   compose.setContent {TasksTheme {TasksScreen(state.value,Actions(onUndo={undone=it;state.value=ui(fixture(listOf(a,b,c),listOf(older,it.copy(completed=false,completedAt=null),active)))}))}}
-  compose.onNodeWithText("Just completed: Walk").assertIsDisplayed()
+  compose.onNodeWithText("Done: Walk").assertIsDisplayed()
   compose.onNodeWithText("Undo").assertIsDisplayed().performClick()
   compose.runOnIdle {assertEquals(newest,undone)}
-  compose.onNodeWithText("Just completed: Read").assertIsDisplayed()
-  compose.onNodeWithText("Completed today (1)").performClick()
+  compose.onNodeWithText("Done: Read").assertIsDisplayed()
+  openCompleted()
   compose.onNodeWithText("Read").assertIsDisplayed().performClick()
   compose.onNodeWithText("Task details").assertIsDisplayed()
  }
@@ -189,8 +222,11 @@ class TasksScreenTest {
   val data=fixture(tasks+done,tasks.map {occurrence(it)}+completed)
   var undone=false
   compose.setContent {TasksTheme {TasksScreen(ui(data),Actions(onUndo={undone=true}))}}
-  val banner=compose.onNodeWithText("Just completed: Walk").assertIsDisplayed()
+  val banner=compose.onNodeWithText("Done: Walk").assertIsDisplayed()
   val tabs=compose.onNodeWithText("Upcoming").assertIsDisplayed()
+  val list=compose.onNode(hasScrollAction())
+  val viewport=list.getUnclippedBoundsInRoot()
+  assertTrue("Completion must overlay the checklist",banner.getUnclippedBoundsInRoot().bottom < viewport.bottom)
   assertTrue("Completion should be next to the bottom tabs",tabs.getUnclippedBoundsInRoot().top-banner.getUnclippedBoundsInRoot().bottom < 80.dp)
   compose.onNode(hasScrollAction()).performScrollToNode(hasText("Checklist task 25"))
   banner.assertIsDisplayed()
@@ -199,35 +235,47 @@ class TasksScreenTest {
   assertTrue(dismiss.getUnclippedBoundsInRoot().left >= undo.getUnclippedBoundsInRoot().right)
   dismiss.performClick()
   banner.assertDoesNotExist()
+  assertEquals(viewport,list.getUnclippedBoundsInRoot())
   tabs.performClick()
   compose.onNodeWithText("Today").performClick()
   banner.assertDoesNotExist()
   compose.runOnIdle {assertFalse(undone)}
-  compose.onNodeWithText("Completed today (1)").performClick()
+  openCompleted()
+  compose.onNode(hasScrollAction()).performScrollToNode(hasText("Walk"))
   compose.onNodeWithText("Walk").assertIsDisplayed()
  }
 
- @Test fun recentCompletionExpiresAfterTenSecondsAndNewCompletionGetsItsOwnTimeout() {
+ @Test fun recentCompletionExpiresAfterThreeSecondsAndNewCompletionGetsItsOwnTimeout() {
   val a=task();val b=task("b","Walk")
   val first=occurrence(a,true);val second=occurrence(b,true).copy(completedAt="${date}T12:01:00Z")
   val state=mutableStateOf(ui(fixture(listOf(a,b),listOf(first,occurrence(b)))))
   compose.mainClock.autoAdvance=false
   compose.setContent {TasksTheme {TasksScreen(state.value,Actions())}}
   compose.mainClock.advanceTimeByFrame()
-  val read=compose.onNodeWithText("Just completed: Read").assertIsDisplayed()
-  compose.mainClock.advanceTimeBy(9_900)
+  val read=compose.onNodeWithText("Done: Read").assertIsDisplayed()
+  compose.mainClock.advanceTimeBy(2_900)
   read.assertIsDisplayed()
-  compose.mainClock.advanceTimeBy(150)
+  compose.mainClock.advanceTimeBy(400)
   read.assertDoesNotExist()
 
   compose.runOnIdle {state.value=ui(fixture(listOf(a,b),listOf(first,second)))}
   compose.mainClock.advanceTimeByFrame()
-  val walk=compose.onNodeWithText("Just completed: Walk").assertIsDisplayed()
-  compose.mainClock.advanceTimeBy(9_900)
+  val walk=compose.onNodeWithText("Done: Walk").assertIsDisplayed()
+  compose.mainClock.advanceTimeBy(2_900)
   walk.assertIsDisplayed()
-  compose.mainClock.advanceTimeBy(150)
+  compose.mainClock.advanceTimeBy(400)
   walk.assertDoesNotExist()
-  compose.onNodeWithText("Completed today (2)").assertIsDisplayed()
+  completedHeader().assertIsDisplayed().assertTextContains("2")
+ }
+ @Test fun recentCompletionDoesNotCoverTabsWhenCompactChecklistScrollsToTheEnd() {
+  val tasks=(1..12).map {task("compact$it","Checklist task $it")}
+  val done=task("done","Walk")
+  val data=fixture(tasks+done,tasks.map {occurrence(it)}+occurrence(done,true))
+  compose.setContent {TasksTheme {Box(Modifier.height(360.dp)) {TasksScreen(ui(data),Actions())}}}
+  val tab=hasText("Upcoming") and hasClickAction()
+  compose.onNode(hasScrollAction()).performScrollToNode(tab)
+  val banner=compose.onNodeWithText("Done: Walk").assertIsDisplayed()
+  assertTrue("Completion must not cover the compact tab bar",banner.getUnclippedBoundsInRoot().bottom<compose.onNode(tab).getUnclippedBoundsInRoot().top)
  }
 
  @Test fun editCancelReturnsUnchangedDetailsThenOriginWithHardwareBack() {
@@ -314,7 +362,7 @@ class TasksScreenTest {
  @Test fun completedRowsOpenDetailsWithRealHistoryAndUndoOnly() {
   val task=task();val item=occurrence(task,true);var undone: Occurrence?=null
   compose.setContent {TasksTheme {TasksScreen(ui(fixture(listOf(task),listOf(item))),Actions(onUndo={undone=it}))}}
-  compose.onNodeWithText("Completed today (1)").performClick()
+  openCompleted()
   compose.onNodeWithText(task.title).performScrollTo().performClick()
   compose.onNodeWithText("Task details").assertExists()
   compose.onNodeWithText("Completed ${date}T12:00:00Z").assertExists()
@@ -342,7 +390,7 @@ class TasksScreenTest {
   compose.onNodeWithText("Archive task").performScrollTo().performClick()
   compose.onNodeWithText("Archive",useUnmergedTree=true).performClick()
   compose.runOnIdle {assertEquals(task,archived)}
-  compose.onNodeWithText("Today’s progress").assertExists()
+  addTask().assertExists()
  }
  @Test fun idleEditorSurvivesRefreshOfflineAndFailedSaveWithSubmissionLockout() {
   val task=task();val online=ui(fixture(listOf(task),listOf(occurrence(task))));val state=mutableStateOf(online);var saves=0
@@ -382,7 +430,7 @@ class TasksScreenTest {
   compose.onNodeWithText("Task name").performTextReplacement("Other account secret")
   compose.runOnIdle {state.value=ui(data).copy(session=Session("https://example.test","two","other"))}
   compose.onNodeWithText("Task name").assertDoesNotExist()
-  compose.onNodeWithText("Today’s progress").assertExists()
+  addTask().assertExists()
   compose.onNodeWithText(task.title).performScrollTo().performClick();openEdit()
   compose.onNodeWithText("Task name").assertTextContains(task.title)
  }
@@ -404,13 +452,13 @@ class TasksScreenTest {
    state.value=ui(fixture(listOf(created),listOf(occurrence(created)))).copy(savedTaskId=created.id)
    done()
   }))}}
-  compose.onNodeWithText("Add task").performClick()
+  addTask().performClick()
   compose.onNodeWithText("New task").assertExists();noLegacyFields()
   compose.onNodeWithText("Add task").performScrollTo().performClick()
   compose.onNodeWithText("Enter a title of 1–200 characters.").assertExists()
   compose.onNodeWithText("Cancel").performScrollTo().performClick()
   compose.onNodeWithText("Nothing due today").assertExists()
-  compose.onNodeWithText("Add task").assertIsDisplayed().performClick()
+  addTask().assertIsDisplayed().performClick()
   compose.onNodeWithText("Task name").performTextReplacement("A new task")
   compose.onNodeWithText("Add task").performScrollTo().performClick()
   compose.onNodeWithText("Task details").assertExists()
@@ -420,7 +468,7 @@ class TasksScreenTest {
  @Test fun createWeekStripPreviewsAndSavesExplicitDays() {
   var saved: TaskDraft?=null
   compose.setContent {TasksTheme {TasksScreen(ui(fixture().copy(supportsWeekdays=true)),Actions(onSave={_,draft,_->saved=draft}))}}
-  compose.onNodeWithText("Add task").performClick()
+  addTask().performClick()
   compose.onNodeWithContentDescription("Wednesday").assertDoesNotExist()
   compose.onNodeWithText("Task name").performTextReplacement("Water garden")
   val start=compose.onNodeWithText("Start date (YYYY-MM-DD)")
@@ -491,7 +539,7 @@ class TasksScreenTest {
   var saved: TaskDraft?=null
   val state=ui(fixture())
   compose.setContent {TasksTheme {TasksScreen(state,Actions(onSave={_,draft,_->saved=draft}))}}
-  compose.onNodeWithText("Add task").performClick()
+  addTask().performClick()
   compose.onNodeWithText("Task name").performTextReplacement("Legacy routine")
   compose.onNodeWithText("Start date (YYYY-MM-DD)").performScrollTo().performTextReplacement("2026-12-08")
   compose.onNodeWithText("One time").performScrollTo().performClick()
@@ -530,7 +578,7 @@ class TasksScreenTest {
   compose.setContent {TasksTheme {TasksScreen(state.value,Actions(onSave={_,_,_ ->
    saves++;state.value=initial.copy(snapshot=Snapshot(error="Readback failed"),savedTaskId=exact.id)
   }))}}
-  compose.onNodeWithText("Add task").performClick()
+  addTask().performClick()
   compose.onNodeWithText("Task name").performTextReplacement(exact.title)
   compose.onNodeWithText("Add task").performScrollTo().performClick()
   compose.onNodeWithText("Add task").assertIsNotEnabled()
@@ -549,24 +597,23 @@ class TasksScreenTest {
   compose.setContent {TasksTheme {TasksScreen(state.value,Actions(onFinishCreateEditor={state.value=state.value.copy(savedTaskId=null)},onSave={_,_,_ ->
    saves++;state.value=initial.copy(savedTaskId="missing")
   }))}}
-  compose.onNodeWithText("Add task").performClick();compose.onNodeWithText("Task name").performTextReplacement("First")
+  addTask().performClick();compose.onNodeWithText("Task name").performTextReplacement("First")
   compose.onNodeWithText("Add task").performScrollTo().performClick()
   compose.onNodeWithText("Cancel").performScrollTo().performClick()
-  compose.onNodeWithText("Add task").performClick();compose.onNodeWithText("Task name").performTextReplacement("Second")
+  addTask().performClick();compose.onNodeWithText("Task name").performTextReplacement("Second")
   compose.onNodeWithText("Add task").performScrollTo().assertIsEnabled().performClick()
   compose.runOnIdle {assertEquals(2,saves)}
  }
  @Test fun accountSwitchCannotReconcilePreviousAccountsPendingCreate() {
   val initial=ui(fixture());val state=mutableStateOf(initial)
   compose.setContent {TasksTheme {TasksScreen(state.value,Actions(onSave={_,_,_ ->state.value=initial.copy(snapshot=Snapshot(error="Readback failed"),savedTaskId="same-id")}))}}
-  compose.onNodeWithText("Add task").performClick();compose.onNodeWithText("Task name").performTextReplacement("First account draft")
+  addTask().performClick();compose.onNodeWithText("Task name").performTextReplacement("First account draft")
   compose.onNodeWithText("Add task").performScrollTo().performClick()
   val other=task("same-id","Other account task")
   compose.runOnIdle {state.value=ui(fixture(listOf(other),listOf(occurrence(other)))).copy(session=Session("https://example.test","two","other"),savedTaskId="same-id")}
   compose.onNodeWithText("Task details").assertDoesNotExist()
   compose.onNodeWithText("Task name").assertDoesNotExist()
-  compose.onNodeWithText("Today’s progress").assertExists()
-  compose.onNodeWithText("Add task").assertIsDisplayed().performClick()
+  addTask().assertIsDisplayed().performClick()
   compose.onNodeWithText("First account draft").assertDoesNotExist()
   compose.onNodeWithText("Add task").assertIsEnabled()
  }
@@ -574,18 +621,18 @@ class TasksScreenTest {
   val task=task();val data=fixture(listOf(task),listOf(occurrence(task,true)));val state=mutableStateOf(ui(data))
   compose.setContent {TasksTheme {TasksApp(state.value,Actions())}}
   compose.onNodeWithText(task.title).assertDoesNotExist()
-  compose.onNodeWithText("Completed today (1)").performClick()
+  openCompleted()
   compose.runOnIdle {state.value=state.value.copy(busy=true)}
   compose.runOnIdle {state.value=state.value.copy(busy=false,settings=true)}
   compose.runOnIdle {state.value=state.value.copy(settings=false)}
-  compose.onNodeWithText("← Back to checklist").assertIsDisplayed()
+  completedHeader().assertIsDisplayed()
   compose.onNodeWithText(task.title).assertIsDisplayed()
   compose.onNodeWithText("Routines").performClick();compose.onNodeWithText(task.title).performScrollTo().performClick();back()
   compose.onNodeWithText("Today").performClick()
-  compose.onNodeWithText("← Back to checklist").assertIsDisplayed()
+  completedHeader().assertIsDisplayed()
   compose.onNodeWithText(task.title).assertIsDisplayed()
   compose.runOnIdle {state.value=state.value.copy(snapshot=Snapshot(data.copy(date=LocalDate.now().plusDays(1).toString()),true))}
-  compose.onNodeWithText("Completed today (1)").assertIsDisplayed()
+  completedHeader().assertIsDisplayed()
   compose.onNodeWithText(task.title).assertDoesNotExist()
  }
 
@@ -593,13 +640,13 @@ class TasksScreenTest {
   val task=task();val data=fixture(listOf(task),listOf(occurrence(task))).copy(date=LocalDate.now().minusDays(1).toString())
   val state=mutableStateOf(ui(data))
   compose.setContent {TasksTheme {TasksScreen(state.value,Actions())}}
-  compose.onNodeWithText("Add task").assertIsNotEnabled()
+  addTask().assertIsNotEnabled()
   compose.onNodeWithText(task.title).performScrollTo().performClick()
   compose.onNodeWithContentDescription("Edit task").assertIsNotEnabled()
   compose.onNodeWithText("Archive task").performScrollTo().assertIsNotEnabled()
   compose.runOnIdle {state.value=state.value.copy(snapshot=Snapshot(error="Connection failed"))}
   compose.onNodeWithText(task.title).assertDoesNotExist()
   back()
-  compose.onNodeWithText("Add task").assertIsNotEnabled()
+  addTask().assertIsNotEnabled()
  }
 }

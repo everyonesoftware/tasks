@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="data:,">
+<title>Tasks for Android · Section progress</title>
+<style>
+*{box-sizing:border-box}
+:root{--bg:#1f2a2e;--nav:#172226;--ink:#edf2ef;--muted:#a7b8ba;--mint:#bcdec8;--track:#3b4b50;--badge:#384a50}
+body{margin:0;background:#11191c;color:var(--ink);font:14px/1.36 Roboto,system-ui,sans-serif}
+main{max-width:450px;margin:auto;padding:12px 12px 16px}
+.caption{color:var(--muted);margin:0 0 8px;font-size:12px}
+.phone{height:clamp(480px,calc(100dvh - 54px),920px);display:flex;flex-direction:column;overflow:hidden;background:var(--bg);border:1px solid #46565b;border-radius:24px;box-shadow:0 14px 40px #0005}
+button,input{font:inherit;color:inherit}button{border:0;background:none;cursor:pointer}button:focus-visible,input:focus-visible,.list:focus-visible{outline:2px solid var(--mint);outline-offset:-2px}button:not(:disabled):hover{background:#ffffff0a}button:disabled{cursor:default}
+.status,.app-head,.group-head,.bottom{display:flex;align-items:center;justify-content:space-between}
+.status{padding:13px 26px 9px;color:#fff;font-size:13px;font-weight:650}.status svg{width:60px;height:14px}
+.app-head{padding:8px 15px 12px 20px;gap:10px}.app-head h1{flex:1;margin:0;font-size:24px;line-height:1.2}.logo{width:27px;height:27px;fill:var(--mint)}.icon{display:grid;place-items:center;width:44px;height:44px;color:var(--mint);border-radius:10px}.icon svg,.bottom svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+.app-head .icon:not(:last-child){margin-right:-8px}.icon[aria-expanded=false] .close-glyph,.icon[aria-expanded=true] .search-glyph{display:none}
+.controls{padding:0 15px 2px;flex:none}.search-panel{display:grid;grid-template-rows:0fr;opacity:0;transition:grid-template-rows 220ms ease,opacity 160ms ease}.search-panel[data-open=true]{grid-template-rows:1fr;opacity:1}.search-clip{min-height:0;overflow:hidden}.search{display:flex;width:100%;height:51px;border:1px solid #667a7e;border-radius:12px}.search input{background:none;border:0;min-width:0;flex:1;padding:0 14px;border-radius:11px;font-size:16px}.search input::placeholder{color:var(--muted)}.search button{width:44px;color:var(--mint);font-size:21px}.search button[hidden]{display:none}
+@media(prefers-reduced-motion:reduce){.search-panel{transition:none}}
+
+.meter{--fill:0%;height:6px;display:flex;gap:4px;position:relative}.meter::before,.meter::after{content:"";border-radius:99px;height:100%}.meter::before{width:var(--fill);background:var(--mint)}.meter::after{flex:1;background:var(--track)}.meter[data-empty=true]::before,.meter[data-full=true]::after{display:none}.meter:not([data-full=true]) span{position:absolute;right:1px;top:1px;border-radius:50%;width:4px;height:4px;background:var(--mint)}
+.text{color:var(--mint);min-height:44px;padding:0 10px;border-radius:8px}.bottom-chrome{position:relative;flex:none}.notice{position:absolute;z-index:1;inset-inline:15px;inset-block-end:calc(100% + 8px);display:flex;align-items:center;gap:4px;padding:2px 2px 2px 12px;color:var(--mint);background:#2a3d38;border-radius:10px;box-shadow:0 4px 12px #0005}.notice[hidden]{display:none}.notice span{flex:1;min-width:0;overflow-wrap:anywhere}.notice button{flex:none}.notice .icon svg{width:18px;height:18px}.sr-only{position:absolute;width:1px;height:1px;padding:0;clip-path:inset(50%);overflow:hidden;white-space:nowrap}
+.check.done span{display:grid;place-items:center;border-color:var(--mint);background:var(--mint);color:var(--bg);font-weight:750;line-height:1}
+.completed-group{padding-block-end:12px}
+.completed-heading{margin:0;font-size:inherit}.group-toggle{width:100%;min-height:44px;text-align:left}.group-label{display:flex;align-items:center;gap:7px;font-size:16px;font-weight:700;line-height:1.2}.group-toggle::after{content:"";flex:none;width:7px;height:7px;margin-inline:3px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:translateY(-2px) rotate(45deg)}.group-toggle[aria-expanded=true]::after{transform:translateY(2px) rotate(225deg)}
+.list{flex:1;min-height:0;overflow:auto;padding:0 15px;scrollbar-width:thin;scrollbar-color:#536365 transparent}.group-head{gap:6px;padding:11px 3px 10px}.group-head h2{margin:0;display:flex;align-items:center;gap:7px;font-size:16px;line-height:1.2}.badge{background:var(--badge);font-size:13px;font-weight:500;font-variant-numeric:tabular-nums;white-space:nowrap;border-radius:12px;padding:1px 8px}.group .meter{margin-bottom:1px}
+.row{display:flex;border-bottom:1px solid var(--track);min-height:56px;align-items:stretch}.check{flex:0 0 44px;display:grid;place-items:center}.check span{width:19px;height:19px;border:2px solid var(--muted);border-radius:2px}.task{text-align:left;flex:1;min-width:0;padding:8px 2px;font-size:17px;font-weight:600;line-height:1.17;overflow-wrap:anywhere}.task small{display:block;color:var(--muted);font-size:13px;font-weight:400;margin-top:3px}mark{background:#38544a;color:#e5f5ec}.empty{color:var(--muted);margin:0;padding:14px 4px}
+.bottom{flex:none;background:var(--nav);padding:6px 0 5px}.bottom button{flex:1;min-width:0;min-height:56px;display:grid;justify-items:center;gap:4px;color:var(--muted);font-size:13px}.bottom button[aria-current]{color:var(--mint)}.bottom button span{width:43px;height:29px;display:grid;place-items:center;border-radius:20px}.bottom button[aria-current] span{background:#324b41}.system-foot{background:var(--nav);padding:8px 0;display:flex;justify-content:center}.system-foot span{height:3px;width:74px;border-radius:8px;background:#edf2ef}
+ dialog{width:min(92vw,370px);max-height:75dvh;overflow:auto;background:#28363b;color:var(--ink);border:1px solid #596c70;border-radius:16px;padding:17px}dialog::backdrop{background:#0009}dialog h2{margin:0 0 10px;font-size:20px}dialog p{color:var(--muted)}dialog li{margin:6px 0}dialog input{display:block;width:100%;margin:6px 0;background:var(--bg);border:1px solid #667a7e;border-radius:8px;padding:10px}.dialog-actions{display:flex;justify-content:flex-end;gap:5px}
+@media(max-width:480px){main{padding:5px 0 0}.caption{padding:0 12px;margin-bottom:5px}.phone{height:calc(100dvh - 27px);min-height:360px;border:0;border-radius:0;box-shadow:none}}
+</style>
+</head>
+<body>
+<main>
+<p class="caption">Android Today mockup · Sample data only</p>
+<div class="phone">
+<div class="status" aria-hidden="true"><span>3:22</span><svg viewBox="0 0 60 14" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M2 11V9m4 2V7m4 4V5m4 6V3m7 2q7-6 14 0m-11 3q4-4 8 0m-6 3q2-2 4 0"/><rect x="42" y="3" width="14" height="8" rx="2"/><path d="M58 5v4M44 7h9"/></svg></div>
+<header class="app-head">
+<svg class="logo" viewBox="19 19 68 68" aria-hidden="true"><path d="M52 24a30 30 0 1 0 30 30H52z M60 24v22h22a30 30 0 0 0-22-22z"/></svg><h1>Tasks</h1>
+<button class="icon" id="add" aria-label="Add task" title="Add task"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+<button class="icon" id="search-toggle" aria-label="Open search" aria-controls="search-panel" aria-expanded="false"><svg class="search-glyph" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/></svg><svg class="close-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12m0-12L6 18"/></svg></button>
+<button class="icon" id="settings" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.6 3.4h4.8l.6 2.5 1.7 1 2.5-.7 2.4 4.2-1.8 1.8v2l1.8 1.8-2.4 4.2-2.5-.7-1.7 1-.6 2.1H9.6L9 20.5l-1.7-1-2.5.7L2.4 16l1.8-1.8v-2l-1.8-1.8 2.4-4.2 2.5.7 1.7-1z"/><circle cx="12" cy="12" r="3"/></svg></button>
+</header>
+<div class="controls">
+<div class="search-panel" id="search-panel" inert><div class="search-clip"><div class="search"><input id="query" type="text" aria-label="Find a task" placeholder="Find a task" autocomplete="off"><button id="clear" aria-label="Clear search" hidden>×</button></div></div></div>
+
+</div>
+<div class="list" id="checklist" role="region" aria-label="Today checklist" tabindex="0"></div>
+<div class="sr-only" id="done-status" role="status"></div>
+<div class="bottom-chrome">
+<div class="notice" id="notice" hidden><span id="done-name"></span><button class="text" id="undo">Undo</button><button class="icon" id="dismiss-notice" aria-label="Dismiss completion notification"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12m0-12L6 18"/></svg></button></div>
+<nav class="bottom" aria-label="Tasks pages">
+<button id="today" aria-current="page"><span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="3.8" fill="currentColor"/></svg></span>Today</button>
+<button id="upcoming"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v16H5zM5 9h14M5 14h14M10 9v11m4-11v11"/></svg></span>Upcoming</button>
+<button id="routines"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 6a7 7 0 1 0 9 .5M4 6h3v4"/></svg></span>Routines</button>
+</nav><div class="system-foot" aria-hidden="true"><span></span></div>
+</div>
+</div>
+</main>
+<dialog aria-labelledby="dialog-title"><h2 id="dialog-title"></h2><div id="dialog-body"></div><form method="dialog" class="dialog-actions"><button class="text">Close</button></form></dialog>
+<script>
+const byId=id=>document.getElementById(id);
+const checklist=byId('checklist'), search=byId('query'), sheet=document.querySelector('dialog');
+const searchToggle=byId('search-toggle'), searchPanel=byId('search-panel');
+const notice=byId('notice'), noticeDuration=3000;
+const groups=[
+  {id:'due',title:'Due today',repeat:'Every day',open:['Drink 1 liter of water','Play video games'],done:['Make coffee','Take a walk','Read a chapter','Open the blinds','Water houseplants','Clear the kitchen counter']},
+  {id:'overdue',title:'Overdue',repeat:'Every month',open:['Wash vacuum filter','Wash bathroom mirrors','Clean p-traps','Scrub showers','Clean toilets','Check car tires','Dust ceiling fans','Clean dishwasher filter','Wipe baseboards','Clean oven racks','Wash reusable bags','Clean window tracks','Replace air filter'],done:['Change bedsheets','Wash bath mats','Clean stovetop','Wipe cabinet fronts','Wash recycling bin']}
+];
+const tasks=groups.flatMap(g=>[...g.open.map(name=>({name,done:false})),...g.done.map(name=>({name,done:true}))].map(t=>({...t,group:g,repeat:g.repeat})));
+const history=[];
+let previousScroll=0, filtering=false, completedOpen=false, completedSearchOpen=true;
+let noticeTimer, noticeFade;
+function node(tag,cls,text){const el=document.createElement(tag);if(cls)el.className=cls;if(text!==undefined)el.textContent=text;return el;}
+function meter(el,done,total){el.style.setProperty('--fill',`${total?done/total*100:0}%`);el.dataset.empty=done===0;el.dataset.full=done===total&&total>0;el.setAttribute('aria-valuemin','0');el.setAttribute('aria-valuemax',total);el.setAttribute('aria-valuenow',done);el.setAttribute('aria-valuetext',`${done} of ${total} complete`);}
+function show(title,content){byId('dialog-title').textContent=title;byId('dialog-body').replaceChildren(content);sheet.showModal();}
+function dismissNotice(){
+  clearTimeout(noticeTimer);
+  if(notice.hidden||notice.inert)return;
+  if(notice.contains(document.activeElement))checklist.focus({preventScroll:true});
+  notice.inert=true;byId('done-status').textContent='';
+  if(matchMedia('(prefers-reduced-motion: reduce)').matches){notice.hidden=true;return;}
+  const fade=notice.animate([{opacity:1},{opacity:0}],{duration:200,easing:'ease-out',fill:'forwards'});
+  noticeFade=fade;
+  fade.finished.then(()=>{
+    if(noticeFade!==fade)return;
+    notice.hidden=true;noticeFade=null;fade.cancel();
+  },()=>{});
+}
+function showNotice(task){
+  const remaining=task?task.noticeUntil-performance.now():0;
+  if(remaining<=0){dismissNotice();return;}
+  clearTimeout(noticeTimer);
+  noticeFade?.cancel();noticeFade=null;
+  const message=`Done: ${task.name}`;
+  notice.hidden=false;notice.inert=false;byId('done-name').textContent=message;byId('done-status').textContent=message;
+  noticeTimer=setTimeout(dismissNotice,remaining);
+}
+function metadata(t){return `${t.done?'Completed today':t.group.id==='overdue'?'Overdue · Dec 1':t.group.title} · ${t.repeat}`;}
+function taskRow(t,q){
+  const row=node('div','row'), task=node('button','task');
+  const check=t.done?node('div','check done'):node('button','check');
+  check.append(node('span','',t.done?'✓':''));
+  if(t.done)check.setAttribute('aria-hidden','true');
+  else{
+    check.setAttribute('role','checkbox');check.setAttribute('aria-checked','false');check.setAttribute('aria-label',`Mark ${t.name} done`);
+    check.onclick=()=>{const next=row.nextElementSibling?.querySelector('.check')?.getAttribute('aria-label');t.done=true;t.noticeUntil=performance.now()+noticeDuration;history.push(t);showNotice(t);render();const target=[...checklist.querySelectorAll('button.check')].find(b=>b.getAttribute('aria-label')===next)||byId('undo');target.focus({preventScroll:true});};
+  }
+  const at=t.name.toLowerCase().indexOf(q);
+  if(q&&at>=0)task.append(t.name.slice(0,at),node('mark','',t.name.slice(at,at+q.length)),t.name.slice(at+q.length));else task.append(t.name);
+  task.append(node('small','',metadata(t)));
+  task.onclick=()=>show(t.name,node('p','',metadata(t)));
+  row.append(check,task);return row;
+}
+function groupSection({id,title,done,total,visible,q,collapsible=false}){
+  const section=node('section','group'), head=node(collapsible?'button':'div','group-head');
+  const label=node(collapsible?'span':'h2',collapsible?'group-label':'',title), badge=node('span','badge',id==='completed'?done:`${done} / ${total}`);
+  const heading=collapsible?node('h2','completed-heading'):label;
+  heading.id=`heading-${id}`;badge.setAttribute('aria-label',id==='completed'?`${done} completed`:`${done} of ${total} complete`);label.append(badge);section.setAttribute('aria-labelledby',heading.id);
+  head.append(label);
+  const bar=node('div','meter');bar.setAttribute('role','progressbar');bar.setAttribute('aria-label',`${title} progress`);bar.append(node('span'));meter(bar,done,total);
+  const rows=visible.map(t=>taskRow(t,q));
+  if(!collapsible){section.append(head,bar,...rows);return section;}
+  const panel=node('div');panel.id=`${id}-rows`;panel.append(...rows);
+  head.id=`${id}-toggle`;head.type='button';head.classList.add('group-toggle');head.setAttribute('aria-controls',panel.id);
+  const setOpen=open=>{head.setAttribute('aria-expanded',open);panel.hidden=!open;};
+  setOpen(q?completedSearchOpen:completedOpen);
+  head.onclick=()=>{const open=panel.hidden;if(q)completedSearchOpen=open;else completedOpen=open;setOpen(open);};
+  section.classList.add('completed-group');heading.append(head);section.append(heading,bar,panel);return section;
+}
+function render(){
+  const q=search.value.trim().toLowerCase(), scroll=checklist.scrollTop;
+  const matches=t=>t.name.toLowerCase().includes(q);
+  byId('clear').hidden=!search.value;
+  const sections=groups.flatMap(g=>{
+    const items=tasks.filter(t=>t.group===g), pending=items.filter(t=>!t.done), visible=pending.filter(matches);
+    if(q&&!visible.length)return [];
+    return [groupSection({...g,done:items.length-pending.length,total:items.length,visible,q})];
+  });
+  const completed=[...history].reverse().concat(tasks.filter(t=>t.done&&!history.includes(t)));
+  const visible=completed.filter(matches), count=completed.length;
+  if(visible.length)sections.push(groupSection({id:'completed',title:'Completed today',done:count,total:count,visible,q,collapsible:true}));
+  checklist.replaceChildren(...(sections.length?sections:[node('p','empty','No tasks match your search.')]));checklist.scrollTop=scroll;
+}
+function updateSearch(){const active=Boolean(search.value.trim());if(active&&!filtering)previousScroll=checklist.scrollTop;completedSearchOpen=true;render();if(active)checklist.scrollTop=0;else if(filtering)checklist.scrollTop=previousScroll;filtering=active;}
+function setSearchOpen(open){
+  searchToggle.setAttribute('aria-expanded',open);
+  searchToggle.setAttribute('aria-label',open?'Close search':'Open search');
+  searchPanel.dataset.open=open;
+  if(open){searchPanel.inert=false;search.focus({preventScroll:true});}
+  else{searchToggle.focus({preventScroll:true});searchPanel.inert=true;search.value='';updateSearch();}
+}
+searchToggle.onclick=()=>setSearchOpen(searchPanel.inert);
+searchPanel.onkeydown=e=>{if(e.key==='Escape'){e.preventDefault();setSearchOpen(false);}};
+search.oninput=updateSearch;
+byId('clear').onclick=()=>{search.value='';updateSearch();search.focus();};
+byId('dismiss-notice').onclick=dismissNotice;
+byId('undo').onclick=()=>{if(notice.hidden||notice.inert)return;const t=history.pop();if(!t)return;t.done=false;showNotice(history.at(-1));render();([...checklist.querySelectorAll('button.check')].find(b=>b.getAttribute('aria-label')===`Mark ${t.name} done`)||(searchPanel.inert?searchToggle:search)).focus({preventScroll:true});};
+
+byId('today').onclick=()=>{checklist.scrollTop=0;};
+byId('settings').onclick=()=>show('Settings',node('p','','Connection and update settings are outside this Today mockup.'));
+byId('upcoming').onclick=()=>show('Upcoming',node('p','','This mockup shows Today only.'));
+byId('routines').onclick=()=>show('Routines',node('p','','This mockup shows Today only.'));
+byId('add').onclick=()=>{
+  const form=node('form'), label=node('label','','Task name'), input=node('input'), submit=node('button','text','Add to Today');
+  input.required=true;input.maxLength=100;label.append(input);form.append(label,submit);
+  form.onsubmit=e=>{e.preventDefault();const name=input.value.trim();if(!name)return;tasks.unshift({name,group:groups[0],repeat:'One time',done:false});sheet.close();search.value='';updateSearch();checklist.scrollTop=0;};show('Add task',form);
+};
+render();
+</script>
+</body>
+</html>

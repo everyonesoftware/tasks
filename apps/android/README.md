@@ -33,9 +33,9 @@ Use HTTPS by default. Localhost, 127.0.0.1 and emulator-host 10.0.2.2 support lo
 
 ## Today checklist
 
-**Due today** comes first, then **Overdue**. Active recurring completion windows appear in **Open windows**, with their reset dates. Each group collapses independently without changing its count or the daily progress bar. Check off any eligible task directly, or tap its title to open details. The header shows the Tasks logo and name on the left and the Settings gear on the right.
+**Due today** comes first, then **Overdue**. Active recurring completion windows appear in **Open windows**, with their reset dates. These groups stay open and show a completed/total badge and a progress bar. Check off any eligible task directly, or tap its title to open details. The header shows the Tasks logo and name on the left, and **+**, Search, and Settings on the right.
 
-**Find a task** stays visible while scrolling. Search words can be entered in any order, small typos are tolerated, and matching titles are highlighted. Search reveals matching rows even in collapsed groups. Clearing it restores the prior group state and list position. The newest server-confirmed completion appears above the checklist, with **Undo** when still eligible. **Completed today** opens the full list for the day, newest first. Offline or stale snapshots cannot submit changes.
+Search expands **Find a task** below the header, where it stays visible while scrolling. Search words can be entered in any order, small typos are tolerated, and matching titles are highlighted. **Completed today** starts collapsed at the end of the checklist and lists completions newest first. Search reveals matching completed tasks; clearing it restores the prior disclosure and list position. The newest server-confirmed completion floats above the bottom tabs with eligible **Undo** and a dismiss button. It fades after three seconds without resizing the checklist. Offline or stale snapshots cannot submit changes.
 
 ## Settings and updates
 
