@@ -9,7 +9,7 @@ Each platform keeps its newest verified manifest-backed publication; versions ma
 
 | Platform | Version | Download | Status |
 | --- | --- | --- | --- |
-| Windows x64 | 0.1.72 | [Installer (.exe)](https://github.com/everyonesoftware/tasks/releases/download/v72/TasksWindows-0.1.72-win-x64-Setup.exe) · [SHA-256](https://github.com/everyonesoftware/tasks/releases/download/v72/TasksWindows-0.1.72-win-x64-Setup.exe.sha256) | Unsigned; Windows may show an unknown-publisher/SmartScreen warning. |
+| Windows x64 | 0.1.74 | [Installer (.exe)](https://github.com/everyonesoftware/tasks/releases/download/v74/TasksWindows-0.1.74-win-x64-Setup.exe) · [SHA-256](https://github.com/everyonesoftware/tasks/releases/download/v74/TasksWindows-0.1.74-win-x64-Setup.exe.sha256) | Unsigned; Windows may show an unknown-publisher/SmartScreen warning. |
 | Android | 70 | [APK](https://github.com/everyonesoftware/tasks/releases/download/v70/Tasks-70.apk) · [SHA-256](https://github.com/everyonesoftware/tasks/releases/download/v70/SHA256SUMS) | Signed with the Tasks release key. |
 | Web / server | — | [Deployment documentation](https://github.com/everyonesoftware/tasks/blob/main/docs/docker-deployment.md) | Self-hosted together; no standalone web installer. |
 
