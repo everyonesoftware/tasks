@@ -45,23 +45,38 @@ public class CalendarChecklistTests
         var soon7 = At("Soon 7", -1, 7);
         var later8 = At("Later 8", -1, 8);
         var later30 = At("Later 30", -1, 30);
-        var outside = At("Outside", -1, 31);
+        var distant = At("Distant", -1, 365);
         var expired = At("Expired", -1, -1);
         var future = At("Not yet", 1, 3);
         var unknown = At("Final window", -1, null) with { Overdue = false };
         var task = new TaskItem(unknown.TaskId, unknown.Title, "", "Personal", "yearly", 1, On(-1), 0, "", CompletionWindow: true);
-        var state = new DayState(On(0), [task], [overdue, today, soon1, soon7, later8, later30, outside], [future], new(0, 7),
-            Calendar: [future, later30, soon7, done, outside, today, overdue, expired, later8, unknown, soon1]);
+        var state = new DayState(On(0), [task], [overdue, today, soon1, soon7, later8, later30, distant, unknown], [future], new(0, 8),
+            Calendar: [future, later30, soon7, done, distant, today, overdue, expired, later8, unknown, soon1]);
         var groups = CalendarChecklist.Groups(state, Day);
-        Assert.Equal(new[] { DueGroup.Overdue, DueGroup.Today, DueGroup.Soon, DueGroup.Later, DueGroup.OpenWindows }, groups.Select(group => group.Kind));
+        Assert.Equal(new[] { DueGroup.Overdue, DueGroup.Today, DueGroup.Soon, DueGroup.Later }, groups.Select(group => group.Kind));
         Assert.Equal(new[] { overdue }, groups[0].Items);
         Assert.Equal(new[] { done, today }, groups[1].Items);
         Assert.Equal((1, 2), (groups[1].Completed, groups[1].Total));
         Assert.Equal(new[] { soon1, soon7 }, groups[2].Items);
-        Assert.Equal(new[] { later8, later30 }, groups[3].Items);
-        Assert.Equal(new[] { outside, unknown }, groups[4].Items);
+        Assert.Equal(new[] { later8, later30, distant, unknown }, groups[3].Items);
+        Assert.Equal("Soon: Nov 16–22", CalendarChecklist.Heading(DueGroup.Soon, Day));
+        Assert.Equal("Later: Nov 23 onward", CalendarChecklist.Heading(DueGroup.Later, Day));
         Assert.Empty(CalendarChecklist.Groups(state with { Calendar = [] }, Day));
-        Assert.Equal(new[] { DueGroup.Overdue, DueGroup.Today, DueGroup.OpenWindows }, CalendarChecklist.Groups(state with { Calendar = null }, Day).Select(group => group.Kind));
+        var legacy = CalendarChecklist.Groups(state with { Calendar = null }, Day);
+        Assert.Equal(groups.Select(group => group.Kind), legacy.Select(group => group.Kind));
+        Assert.Equal(groups[2].Items, legacy[2].Items);
+        Assert.Equal(groups[3].Items, legacy[3].Items);
+    }
+
+    [Fact]
+    public void Legacy_today_keeps_a_completed_window_in_its_dated_group_until_reset()
+    {
+        var current = FocusTests.Item("started", true) with { DueDate = "2026-11-14", Deadline = "2026-11-19" };
+        var state = State(null, current);
+        var group = Assert.Single(CalendarChecklist.Groups(state, Day));
+        Assert.Equal(DueGroup.Soon, group.Kind);
+        Assert.Equal((1, 1), (group.Completed, group.Total));
+        Assert.Empty(CalendarChecklist.Groups(state, Day.AddDays(4)));
     }
 
     [Fact]
@@ -92,17 +107,18 @@ public class CalendarChecklistTests
         var monthly = new TaskEditDraft(new("A", "hidden note", "Work", "monthly", 1, "2026-01-31", 2, CompletionWindow: true));
         var day = new DateOnly(2026, 3, 29);
         var april = new DateOnly(2026, 4, 28);
-        Assert.Equal(new(new(2026, 2, 28), new(2026, 3, 30), new(2026, 3, 31), true, DueGroup.Soon), monthly.PreviewTimeline(day, true));
-        Assert.Equal(DueGroup.OpenWindows, monthly.PreviewTimeline(day, false)!.Placement);
-        Assert.Equal(new DateOnly(2026, 4, 30), monthly.PreviewTimeline(april, true)!.Next);
+        Assert.Equal(new(new(2026, 2, 28), new(2026, 3, 30), new(2026, 3, 31), true, DueGroup.Soon), monthly.PreviewTimeline(day));
+        Assert.Equal(DueGroup.Soon, monthly.PreviewTimeline(day.AddDays(-6))!.Placement);
+        Assert.Equal(DueGroup.Later, monthly.PreviewTimeline(day.AddDays(-7))!.Placement);
+        Assert.Equal(new DateOnly(2026, 4, 30), monthly.PreviewTimeline(april)!.Next);
         monthly.CompletionWindow = false;
         Assert.True(monthly.HasChanges);
-        Assert.Equal(DueGroup.Overdue, monthly.PreviewTimeline(day, true)!.Placement);
+        Assert.Equal(DueGroup.Overdue, monthly.PreviewTimeline(day)!.Placement);
         Assert.Equal("hidden note", monthly.ToPayload().Notes);
         var weekly = new TaskEditDraft(new("Weekly", "", "Work", "weekly", 2, "2026-11-18", 0, [1, 5]));
-        Assert.Null(weekly.PreviewTimeline(Day, true)!.Placement);
-        Assert.Equal(new DateOnly(2026, 11, 20), weekly.PreviewTimeline(Day, true)!.Opens);
-        Assert.Equal(new DateOnly(2026, 11, 30), weekly.PreviewTimeline(Day, true)!.Next);
+        Assert.Null(weekly.PreviewTimeline(Day)!.Placement);
+        Assert.Equal(new DateOnly(2026, 11, 20), weekly.PreviewTimeline(Day)!.Opens);
+        Assert.Equal(new DateOnly(2026, 11, 30), weekly.PreviewTimeline(Day)!.Next);
         weekly.CompletionWindow = false; // Equivalent to omitted in the visible editor.
         Assert.False(weekly.HasChanges);
     }

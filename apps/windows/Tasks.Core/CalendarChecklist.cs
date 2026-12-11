@@ -2,7 +2,7 @@ using System.Globalization;
 
 namespace Tasks.Core;
 
-public enum DueGroup { Overdue, Today, Soon, Later, OpenWindows }
+public enum DueGroup { Overdue, Today, Soon, Later }
 
 public sealed record ChecklistGroup(DueGroup Kind, IReadOnlyList<Occurrence> Items)
 {
@@ -13,26 +13,28 @@ public sealed record ChecklistGroup(DueGroup Kind, IReadOnlyList<Occurrence> Ite
 
 public static class CalendarChecklist
 {
-    public static DateOnly? EffectiveDue(Occurrence item) => item.Deadline is { } reset
+    private const int SoonDays = 7;
+
+    public static DateOnly? EffectiveDue(Occurrence item) => EffectiveDue(item, false);
+
+    public static DateOnly? EffectiveDue(Occurrence item, bool completionWindow) => item.Deadline is { } reset
         ? TaskEditDraft.ParseDate(reset) is { } end && end > DateOnly.MinValue ? end.AddDays(-1) : null
-        : TaskEditDraft.ParseDate(item.DueDate);
+        : completionWindow ? null : TaskEditDraft.ParseDate(item.DueDate);
 
     private static bool IsOpen(Occurrence item, DateOnly date) =>
         TaskEditDraft.ParseDate(item.DueDate) is { } start && start <= date &&
         (item.Deadline is null || TaskEditDraft.ParseDate(item.Deadline) is { } reset && date < reset);
 
-    public static DueGroup? Classify(DateOnly date, DateOnly? due, bool window, bool completed, bool calendarAvailable)
-    {
-        if (!calendarAvailable)
-            return window ? DueGroup.OpenWindows : due < date ? DueGroup.Overdue : DueGroup.Today;
-        return (due?.DayNumber - date.DayNumber) switch
+    public static DueGroup? Classify(DateOnly date, DateOnly? due, bool window, bool completed) =>
+        (due?.DayNumber - date.DayNumber) switch
         {
             0 => DueGroup.Today,
-            >= 1 and <= 7 => DueGroup.Soon,
-            >= 8 and <= 30 => DueGroup.Later,
-            _ => completed ? null : window ? DueGroup.OpenWindows : DueGroup.Overdue
+            >= 1 and <= SoonDays => DueGroup.Soon,
+            > SoonDays => DueGroup.Later,
+            < 0 when !window && !completed => DueGroup.Overdue,
+            null when window => DueGroup.Later, // An open-ended window stays actionable, but has no pace deadline.
+            _ => null
         };
-    }
 
     public static IReadOnlyList<ChecklistGroup> Groups(DayState state, DateOnly date)
     {
@@ -41,32 +43,32 @@ public static class CalendarChecklist
             .Select(item =>
             {
                 var window = item.Deadline is not null || windowIds.Contains(item.TaskId);
-                DueGroup? group = state.Calendar is null
-                    ? window ? DueGroup.OpenWindows : item.Overdue ? DueGroup.Overdue : DueGroup.Today
-                    : Classify(date, window && item.Deadline is null ? null : EffectiveDue(item), window, item.Completed, true);
-                return (Item: item, Group: group);
+                var due = EffectiveDue(item, window);
+                var group = state.Calendar is null && !window
+                    ? item.Overdue ? DueGroup.Overdue : DueGroup.Today
+                    : Classify(date, due, window, item.Completed);
+                return (Item: item, Group: group, Due: due);
             })
-            // Legacy history is not a reliable denominator for overdue/open-window cohorts.
-            .Where(entry => entry.Group is not null && (state.Calendar is not null || !entry.Item.Completed || entry.Group == DueGroup.Today))
+            // A known reset and IsOpen prove that a legacy window belongs to the current cohort.
+            .Where(entry => entry.Group is not null && (state.Calendar is not null || !entry.Item.Completed ||
+                entry.Group == DueGroup.Today || entry.Item.Deadline is not null))
             .GroupBy(entry => entry.Group!.Value).OrderBy(group => group.Key)
-            .Select(group => new ChecklistGroup(group.Key, group.Select(entry => entry.Item)
-                .OrderBy(item => windowIds.Contains(item.TaskId) && item.Deadline is null ? DateOnly.MaxValue : EffectiveDue(item) ?? DateOnly.MaxValue)
-                .ToArray())).ToArray();
+            .Select(group => new ChecklistGroup(group.Key, group.OrderBy(entry => entry.Due is null)
+                .ThenBy(entry => entry.Due).Select(entry => entry.Item).ToArray())).ToArray();
     }
 
     public static string FormatDate(DateOnly date) => date.ToString("MMM d", CultureInfo.InvariantCulture);
 
     public static string Heading(DueGroup group, DateOnly date)
     {
-        static string Range(DateOnly first, DateOnly last) => FormatDate(first) + " - " +
+        static string Range(DateOnly first, DateOnly last) => FormatDate(first) + "–" +
             (first.Month == last.Month ? last.Day.ToString(CultureInfo.InvariantCulture) : FormatDate(last));
         DateOnly Later(int days) => DateOnly.FromDayNumber(Math.Min(DateOnly.MaxValue.DayNumber, date.DayNumber + days));
         return group switch
         {
             DueGroup.Today => "Today: " + FormatDate(date),
-            DueGroup.Soon => "Soon: " + Range(Later(1), Later(7)),
-            DueGroup.Later => "Later: " + Range(Later(8), Later(30)),
-            DueGroup.OpenWindows => "Open windows",
+            DueGroup.Soon => "Soon: " + Range(Later(1), Later(SoonDays)),
+            DueGroup.Later => "Later: " + FormatDate(Later(SoonDays + 1)) + " onward",
             _ => "Overdue"
         };
     }

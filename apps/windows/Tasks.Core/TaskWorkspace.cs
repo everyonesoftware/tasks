@@ -187,7 +187,7 @@ public sealed class TaskEditDraft(TaskDraft original)
         return new(summary, dates);
     }
 
-    public ScheduleTimeline? PreviewTimeline(DateOnly today, bool calendarAvailable)
+    public ScheduleTimeline? PreviewTimeline(DateOnly today)
     {
         if (ParseDate(StartDate) is not { } start || (Repeat != "once" && !ValidInterval(Interval))) return null;
         var floor = today < start ? start : today;
@@ -228,7 +228,7 @@ public sealed class TaskEditDraft(TaskDraft original)
         }
         var window = CanUseCompletionWindow && CompletionWindow == true;
         var finish = window ? next?.AddDays(-1) : opens;
-        var placement = opens > today ? null : CalendarChecklist.Classify(today, finish, window, false, calendarAvailable);
+        var placement = opens > today ? null : CalendarChecklist.Classify(today, finish, window, false);
         return new(opens, finish, next, window, placement);
     }
 

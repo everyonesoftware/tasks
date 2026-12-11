@@ -39,11 +39,11 @@ test('window uses an app-colored draggable title area instead of the classic fra
   assert.ok(code.includes('SetTitleBar(Find<Border>("TitleBar"))'), 'Keep native dragging and system caption controls');
   assert.ok(code.includes('AppWindow.TitleBar.ButtonBackgroundColor = Colors.Transparent'), 'Caption buttons blend into the app');
   assert.ok(code.includes('AppWindow.TitleBar.ButtonForegroundColor = Color.FromArgb(255, 237, 242, 237)'), 'Caption controls remain readable');
-  assert.ok(/<Border[^>]*x:Name="TitleBar"[^>]*Background="#202B30"[^>]*Height="32"/.test(xaml), 'Provide a dedicated drag area');
+  assert.ok(/<Border[^>]*x:Name="TitleBar"[^>]*Background="#202B30"[^>]*Height="26"/.test(xaml), 'Provide a compact dedicated drag area');
   for (const panel of ['SignInPanel', 'ConnectionPanel', 'Workspace']) {
     assert.ok(new RegExp(`x:Name="${panel}"[^>]*Grid.Row="1"`).test(xaml), `${panel} must not overlap the title bar`);
   }
-  assert.ok(/<StackPanel Grid.Row="2" Background="#192328"/.test(xaml), 'Status footer stays below content');
+  assert.ok(/x:Name="StatusFooter" Grid.Row="2"[^>]*Visibility="Collapsed"/.test(xaml), 'Idle status footer does not occupy space below content');
 });
 
 test('all navigation destinations have native icons, visible labels and stable accessible names', () => {

@@ -79,7 +79,7 @@ test('acknowledged creation offers verification rather than another add and free
 });
 test('weekly editing is live, accessible and gated by the advertised server capability', () => {
   const editor = read('Tasks.App/TaskEditor.cs');
-  assert.ok(code.includes('taskEditor.UpdateScheduleSupport(state.SupportsWeekdays, state.SupportsCompletionWindows, state.SupportsYearlyCompletionWindows, state.Calendar is not null)'));
+  assert.ok(code.includes('taskEditor.UpdateScheduleSupport(state.SupportsWeekdays, state.SupportsCompletionWindows, state.SupportsYearlyCompletionWindows)'));
   assert.match(editor, /supportsWeekdays && draft.Repeat == "weekly"/);
   assert.match(editor, /"Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"/);
   assert.match(editor, /GridLength\(1, GridUnitType.Star\)/);

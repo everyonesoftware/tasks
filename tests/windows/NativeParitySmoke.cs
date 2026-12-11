@@ -58,9 +58,9 @@ internal sealed partial class ParityApplication : Application, IXamlMetadataProv
                 await seed.AddTaskAsync(new(name, "fixture note", "Work", repeat, interval, date.AddDays(offset).ToString("yyyy-MM-dd"), 1, CompletionWindow: windowed), date);
             var overdueId = await Add("Spare keys unique", -1);
             await Add("Due fixture", 0);
-            await Add("Soon feeder", -1, "daily", 5, true);
-            await Add("Later camera", -1, "daily", 17, true);
-            await Add("Open filter", 0, "yearly", 1, true);
+            await Add("Soon feeder", -1, "daily", 9, true);
+            await Add("Later camera", -1, "daily", 10, true);
+            await Add("Yearly filter", 0, "yearly", 1, true);
             var monthlyId = await Add("Monthly deadline fixture", 0, "monthly", 1, true);
             await Add("Future title", 2);
             var completedId = await Add("Already done", 0);
@@ -75,38 +75,86 @@ internal sealed partial class ParityApplication : Application, IXamlMetadataProv
             using (var recorded = await independent.PostAsync(endpoint + "/api/occurrences/complete", historyPayload)) recorded.EnsureSuccessStatusCode();
             await seed.EditTaskAsync(lockedId, new("Expired history", "fixture note", "Work", "daily", 1,
                 date.AddDays(-1).ToString("yyyy-MM-dd"), 1, CompletionWindow: true), date);
-            for (var i = 0; i < 12; ++i) await Add($"Due filler {i:D2}", 0);
+            for (var i = 0; i < 20; ++i) await Add($"Due filler {i:D2}", 0);
             using var client = new TasksClient(vault);
             window = new MainWindow(client);
             window.Activate();
             var root = (FrameworkElement)window.Content;
             await Wait(() => root.XamlRoot is not null && client.IsConnected, "native session restore");
             var scale = root.XamlRoot.RasterizationScale;
-            window.AppWindow.ResizeClient(new((int)(1040 * scale), (int)(720 * scale)));
+            void Resize(int width) => window.AppWindow.ResizeClient(new((int)(width * scale), (int)(660 * scale)));
+            Resize(940);
             T Find<T>(string name) where T : class => (T)root.FindName(name);
             var today = Find<StackPanel>("TodayPanel");
             var queue = Find<StackPanel>("QueueList");
-            var archive = Find<StackPanel>("CompletedList");
+            var archive = Find<Grid>("CompletedList");
             var scroll = Find<ScrollViewer>("PageScroll");
-            await Wait(() => queue.ActualWidth > 0 && queue.Children.Count == 5, "five dated or fallback groups");
+            await Wait(() => queue.ActualWidth > 0 && queue.Children.Count == 4, "overdue and three dated groups, no Open windows");
             var groups = queue.Children.Cast<DependencyObject>().Select(group => Tree(group).OfType<TextBlock>().First().Text).ToArray();
-            Check(groups[0] == "Overdue" && groups[1].StartsWith("Today:") && groups[2].StartsWith("Soon:") && groups[3].StartsWith("Later:") && groups[4] == "Open windows", "approved group order");
+            Check(groups.SequenceEqual(new[] { "Overdue", CalendarChecklist.Heading(DueGroup.Today, date), CalendarChecklist.Heading(DueGroup.Soon, date), CalendarChecklist.Heading(DueGroup.Later, date) }), "approved group order");
+            Check(Tree(queue.Children[2]).OfType<TextBlock>().Any(text => text.Text == "Soon feeder"), "day seven is Soon");
+            Check(Tree(queue.Children[3]).OfType<TextBlock>().Any(text => text.Text == "Later camera") && Tree(queue.Children[3]).OfType<TextBlock>().Any(text => text.Text == "Yearly filter"), "day eight and yearly window are Later");
             Check(Tree(queue).OfType<ProgressBar>().Count() == 3, "three pace rails");
             Check(archive.Visibility == Visibility.Collapsed && !Tree(today).OfType<TextBlock>().Any(text => text.Text == "Future title"), "collapsed history and no future cycles");
 
+            var checks = Tree(queue.Children[1]).OfType<CheckBox>().Take(4).ToArray();
+            Check(checks.Length == 4, "first four Today checkboxes rendered");
+            var origin = (FrameworkElement)queue.Children[1];
+            (double X, double Y) Position(CheckBox check)
+            {
+                var point = check.TransformToVisual(origin).TransformPoint(new(0, 0));
+                return (point.X, point.Y);
+            }
+            bool InColumns(int count) => checks.All(check => check.ActualWidth > 0) &&
+                checks.Take(count).Zip(checks.Skip(1)).Take(count - 1).All(pair =>
+                    Position(pair.First).X + 100 < Position(pair.Second).X && Math.Abs(Position(pair.First).Y - Position(pair.Second).Y) < 3) &&
+                Math.Abs(Position(checks[0]).X - Position(checks[count]).X) < 1 && Position(checks[count]).Y > Position(checks[0]).Y;
+            await Wait(() => InColumns(2), "medium window reflows into two row-major columns");
+            Check(Tree(queue.Children[3]).OfType<TextBlock>().Any(text => text.Text == "Finish by " + CalendarChecklist.FormatDate(date.AddDays(8))), "completion windows show the inclusive finish-by date");
+            Check(checks[0].Focus(FocusState.Keyboard), "focus a Today checkbox before resizing");
+            Resize(1440);
+            await Wait(() => InColumns(3), "wide window reflows into three row-major columns");
+            Check(ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), checks[0]), "reflow preserves the focused native checkbox");
+            Check(origin.ActualWidth > 1000 && checks[0].ActualHeight <= 42, "compact checklist uses the wide pane and short rows");
+            Check(!Tree(origin).OfType<TextBlock>().Any(text => text.Text == "Due " + CalendarChecklist.FormatDate(date)), "Today does not repeat its date on each row");
+            Resize(510);
+            await Wait(() => InColumns(1) && Find<TextBlock>("TodayNavLabel").Visibility == Visibility.Collapsed, "compact rail fits alongside the single checklist column");
+            Check(AutomationProperties.GetName(Find<Button>("TodayNav")) == "Today, selected", "icon-only navigation keeps its accessible label");
+            Resize(640);
+            await Wait(() => InColumns(1) && Visible(Find<TextBlock>("TodayNavLabel")), "widening restores navigation labels without replacing rows");
+
             Invoke(Find<Button>("SearchToggle"));
             var search = Find<TextBox>("TodaySearch");
-            await Wait(() => Visible(search), "sticky search disclosure");
-            scroll.ChangeView(null, 220, null, true);
-            await Wait(() => scroll.VerticalOffset > 200, "long checklist scroll");
-            var offset = scroll.VerticalOffset;
+            await Wait(() => Visible(search) && search.FocusState != FocusState.Unfocused, "sticky search field is visible and focused");
+            const double offset = 220;
+            await Wait(() => scroll.ScrollableHeight > offset, "long checklist has a settled scroll range");
+            try
+            {
+                await Wait(() =>
+                {
+                    if (Math.Abs(scroll.VerticalOffset - offset) < 1) return true;
+                    scroll.ChangeView(null, offset, null, true);
+                    return false;
+                }, "long checklist settles at the requested offset");
+            }
+            catch
+            {
+                Console.Error.WriteLine($"Scroll setup: requested={offset}, actual={scroll.VerticalOffset}, extent={scroll.ScrollableHeight}, viewport={scroll.ViewportHeight}, searchFocus={search.FocusState}");
+                throw;
+            }
             search.Text = "spare KEYS";
-            await Wait(() => queue.Children.Count == 1, "case-insensitive filter");
+            await Wait(() => queue.Children.Count == 1 && scroll.VerticalOffset < 1, "case-insensitive filter resets to the top");
             var highlighted = Tree(queue).OfType<TextBlock>().Single(text => text.Text == "Spare keys unique");
             Check(highlighted.TextHighlighters.Single().Ranges.Select(range => (range.StartIndex, range.Length))
                 .SequenceEqual(new[] { (0, 5), (6, 4) }), "native UTF-16 highlights");
             search.Text = string.Empty;
-            await Wait(() => Math.Abs(scroll.VerticalOffset - offset) < 1, "clear restores scroll");
+            try { await Wait(() => Math.Abs(scroll.VerticalOffset - offset) < 1, "clear restores scroll"); }
+            catch
+            {
+                var saved = typeof(MainWindow).GetField("checklistOffset", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)?.GetValue(window);
+                Console.Error.WriteLine($"Scroll restore: requested={offset}, saved={saved}, actual={scroll.VerticalOffset}, extent={scroll.ScrollableHeight}, viewport={scroll.ViewportHeight}");
+                throw;
+            }
             scroll.ChangeView(null, 0, null, true);
             await Wait(() => scroll.VerticalOffset < 1, "scroll to overdue");
 
@@ -128,8 +176,9 @@ internal sealed partial class ParityApplication : Application, IXamlMetadataProv
             using var readback = new TasksClient(vault);
             Check(await readback.RestoreAsync(date) && readback.State!.Calendar!.Any(row => row.TaskId == overdueId && !row.Completed), "independent undo readback");
 
-            Button? RowButton() => Tree(queue).OfType<Button>().FirstOrDefault(button =>
-                button.Content is StackPanel contents && contents.Children.OfType<TextBlock>().Any(text => text.Text == "Spare keys unique"));
+            Button? ChecklistButton(string title) => Tree(queue).OfType<Button>()
+                .SingleOrDefault(button => AutomationProperties.GetName(button) == title);
+            Button? RowButton() => ChecklistButton("Spare keys unique");
             await Wait(() => RowButton() is { IsEnabled: true, IsLoaded: true, ActualHeight: > 0 }, "restored row rendered and actionable");
             Invoke(RowButton()!);
             var details = Find<StackPanel>("TaskDetailsPanel");
@@ -206,8 +255,7 @@ internal sealed partial class ParityApplication : Application, IXamlMetadataProv
             using var export = await independent.GetFromJsonAsync<System.Text.Json.JsonDocument>(endpoint + "/api/export");
             Check(readback.State!.Tasks.All(task => task.Id != overdueId) && export!.RootElement.GetProperty("completions").EnumerateArray()
                 .Any(completion => completion.GetProperty("taskId").GetString() == overdueId), "archive readback leaves recorded completion history intact");
-            Button? MonthlyRow() => Tree(queue).OfType<Button>().SingleOrDefault(button => button.Content is StackPanel contents &&
-                contents.Children.OfType<TextBlock>().Any(text => text.Text == "Monthly deadline fixture"));
+            Button? MonthlyRow() => ChecklistButton("Monthly deadline fixture");
             await Wait(() => MonthlyRow() is { IsLoaded: true, IsEnabled: true, ActualHeight: > 0 }, "monthly fixture row is actionable");
             Invoke(MonthlyRow()!);
             await Wait(() => Visible(details), "monthly fixture details");
@@ -236,7 +284,7 @@ internal sealed partial class ParityApplication : Application, IXamlMetadataProv
             await Wait(() => Visible(details), "fixed-mode save returns to details");
             await readback.RefreshAsync(date);
             Check(readback.State!.Tasks.Single(task => task.Id == monthlyId) is { Repeat: "monthly", CompletionWindow: false }, "monthly -> yearly -> monthly saves the displayed fixed due day to Go");
-            Console.WriteLine("PASS: production WinUI shell, calendar groups, history, search, completion/undo/edit/archive, deadline transition and discard, delete dialog, checkbox focus and independent Go readback; UI Automation peers, not physical gestures.");
+            Console.WriteLine("PASS: native WinUI 1/2/3-column reflow and focus, calendar groups, history, search, completion/undo/edit/archive, deadlines and confirmation dialogs with independent Go readback; automation peers, not physical gestures.");
             Environment.ExitCode = 0;
         }
         catch (Exception ex) { Console.Error.WriteLine(ex); }

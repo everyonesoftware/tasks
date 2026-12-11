@@ -39,7 +39,6 @@ internal sealed class TaskEditor
     private bool updatingWeek;
     private bool updatingDeadline;
     private bool supportsYearlyCompletionWindows;
-    private bool calendarAvailable;
 
     public TaskEditor(TaskEditDraft draft, EditorOperationGate operations, Func<TaskDraft, Task> save, Func<Task> cancelEdit, DateOnly today, bool isNew)
     {
@@ -203,13 +202,12 @@ internal sealed class TaskEditor
         week.Children.Add(rule);
     }
 
-    public void UpdateScheduleSupport(bool weekdays, bool windows, bool yearlyWindows, bool hasCalendar)
+    public void UpdateScheduleSupport(bool weekdays, bool windows, bool yearlyWindows)
     {
-        if (supportsWeekdays == weekdays && supportsCompletionWindows == windows && supportsYearlyCompletionWindows == yearlyWindows && calendarAvailable == hasCalendar) return;
+        if (supportsWeekdays == weekdays && supportsCompletionWindows == windows && supportsYearlyCompletionWindows == yearlyWindows) return;
         supportsWeekdays = weekdays;
         supportsCompletionWindows = windows;
         supportsYearlyCompletionWindows = yearlyWindows;
-        calendarAvailable = hasCalendar;
         RefreshWeek();
     }
 
@@ -244,7 +242,7 @@ internal sealed class TaskEditor
 
     private void RefreshTimeline()
     {
-        if (draft.PreviewTimeline(today, calendarAvailable) is not { } preview)
+        if (draft.PreviewTimeline(today) is not { } preview)
         {
             timelineText.Text = "Enter a valid date and repeat schedule.";
             return;
