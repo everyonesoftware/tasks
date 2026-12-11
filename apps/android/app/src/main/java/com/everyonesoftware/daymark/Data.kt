@@ -5,7 +5,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 data class Task(val id: String, val title: String, val notes: String, val category: String, val repeat: String, val interval: Int, val startDate: String, val priority: Int, val createdAt: String = "", val weekdays: List<Int>? = null, val completionWindow: Boolean = false) : java.io.Serializable
 data class Occurrence(val occurrenceId: String, val taskId: String, val title: String, val notes: String, val category: String, val repeat: String, val interval: Int, val priority: Int, val dueDate: String, val completed: Boolean, val overdue: Boolean, val completedAt: String? = null, val deadline: String? = null)
-data class DayState(val date: String, val tasks: List<Task>, val today: List<Occurrence>, val upcoming: List<Occurrence>, val completed: Int, val total: Int, val supportsWeekdays: Boolean = false, val supportsCompletionWindows: Boolean = false, val calendar: List<Occurrence>? = null)
+data class DayState(val date: String, val tasks: List<Task>, val today: List<Occurrence>, val upcoming: List<Occurrence>, val completed: Int, val total: Int, val supportsWeekdays: Boolean = false, val supportsCompletionWindows: Boolean = false, val calendar: List<Occurrence>? = null, val supportsYearlyCompletionWindows: Boolean = false)
 fun DayState.detailsOccurrence(taskId: String, selectedOccurrence: String?, origin: String): Occurrence? {
  val candidates=if(origin=="Upcoming") upcoming+today else today+upcoming
  return candidates.find {it.taskId==taskId && it.occurrenceId==selectedOccurrence}
@@ -35,7 +35,7 @@ fun parseState(raw: String): DayState {
  fun occurrences(key: String) = root.getJSONArray(key).let { a -> (0 until a.length()).map { i -> a.getJSONObject(i).let { t ->
   Occurrence(t.getString("occurrenceId"), t.getString("taskId"), t.getString("title"), t.getString("notes"), t.getString("category"), t.getString("repeat"), t.getInt("interval"), t.getInt("priority"), t.getString("dueDate"), t.getBoolean("completed"), t.getBoolean("overdue"), if(t.isNull("completedAt")) null else t.getString("completedAt"), if(t.isNull("deadline")) null else t.getString("deadline"))
  } } }
- return DayState(root.getString("date"), tasks(), occurrences("today"), occurrences("upcoming"), root.getJSONObject("progress").getInt("completed"), root.getJSONObject("progress").getInt("total"), supportsWeekdays=root.opt("supportsWeekdays")==true, supportsCompletionWindows=root.opt("supportsCompletionWindows")==true,calendar=if(root.has("calendar")) occurrences("calendar") else null)
+ return DayState(root.getString("date"), tasks(), occurrences("today"), occurrences("upcoming"), root.getJSONObject("progress").getInt("completed"), root.getJSONObject("progress").getInt("total"), supportsWeekdays=root.opt("supportsWeekdays")==true, supportsCompletionWindows=root.opt("supportsCompletionWindows")==true,calendar=if(root.has("calendar")) occurrences("calendar") else null,supportsYearlyCompletionWindows=root.opt("supportsYearlyCompletionWindows")==true)
 }
 class TasksRepository(val baseUrl: String, private val store: Store, private val token: String = "") {
  private val gate=Mutex()
@@ -48,6 +48,7 @@ class TasksRepository(val baseUrl: String, private val store: Store, private val
   if(method=="POST" && path=="/api/tasks" && savedTaskId!=null) return@withLock false
   if(body?.has("weekdays")==true && snapshot.data?.supportsWeekdays!=true) return@withLock false
   if(body?.has("completionWindow")==true && snapshot.data?.supportsCompletionWindows!=true) return@withLock false
+  if(body?.optString("repeat")=="yearly" && body.opt("completionWindow")==true && snapshot.data?.supportsYearlyCompletionWindows!=true) return@withLock false
   if(method in listOf("PUT","DELETE") && path.startsWith("/api/tasks/")) {
    val id=java.net.URLDecoder.decode(path.removePrefix("/api/tasks/"),"UTF-8")
    if(snapshot.data?.tasks?.none {it.id==id}!=false) return@withLock false

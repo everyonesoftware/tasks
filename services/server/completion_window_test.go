@@ -5,6 +5,49 @@ import (
 	"testing"
 )
 
+func TestYearlyCompletionWindowEditAndReset(t *testing.T) {
+	_, s := scopedFixture(t)
+	input := map[string]any{"title": "Annual", "repeat": "yearly", "startDate": "2026-01-01", "completionWindow": true}
+	task := createFixtureTask(t, s, input)
+	id := task["id"].(string)
+	delete(input, "completionWindow")
+	input["title"] = "Edited"
+	if edited, err := s.Update(id, input); err != nil || edited["completionWindow"] != true {
+		t.Fatalf("yearly window lost on edit: %v, %v", edited, err)
+	}
+	for _, dates := range [][3]string{{"2026-12-31", "2026-01-01", "2027-01-01"}, {"2027-01-01", "2027-01-01", "2028-01-01"}} {
+		state, err := s.State(dates[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		rows := state["calendar"].([]map[string]any)
+		if state["supportsYearlyCompletionWindows"] != true || len(rows) != 1 || rows[0]["dueDate"] != dates[1] || rows[0]["deadline"] != dates[2] || rows[0]["overdue"] != false {
+			t.Fatalf("calendar on %s = %v", dates[0], rows)
+		}
+	}
+	_, err := s.Complete(map[string]any{"taskId": id, "dueDate": "2026-01-01", "date": "2027-01-01"})
+	wantStatus(t, err, 400)
+}
+
+func TestSwitchToYearlyRequiresExplicitCompletionWindow(t *testing.T) {
+	_, s := scopedFixture(t)
+	input := map[string]any{"title": "Monthly", "repeat": "monthly", "startDate": "2026-01-01", "completionWindow": true}
+	id := createFixtureTask(t, s, input)["id"].(string)
+	delete(input, "completionWindow")
+	input["repeat"] = "yearly"
+	if edited, err := s.Update(id, input); err != nil || edited["repeat"] != "yearly" || edited["completionWindow"] != nil {
+		t.Fatalf("omitting completionWindow when switching to yearly must leave a fixed due date: %v, %v", edited, err)
+	}
+	input["repeat"], input["completionWindow"] = "monthly", true
+	if _, err := s.Update(id, input); err != nil {
+		t.Fatal(err)
+	}
+	input["repeat"] = "yearly"
+	if edited, err := s.Update(id, input); err != nil || edited["completionWindow"] != true {
+		t.Fatalf("explicit opt-in when switching to yearly must enable the window: %v, %v", edited, err)
+	}
+}
+
 func TestCompletionWindowsSortByResetNotOpeningDate(t *testing.T) {
 	_, s := scopedFixture(t)
 	for _, input := range []map[string]any{

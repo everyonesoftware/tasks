@@ -7,7 +7,7 @@ import "time"
 var noDate = time.Date(0, 1, 1, 0, 0, 0, 0, time.UTC)
 
 func supportsCompletionWindow(repeat string) bool {
-	return repeat == "daily" || repeat == "weekly" || repeat == "monthly"
+	return repeat == "daily" || repeat == "weekly" || repeat == "monthly" || repeat == "yearly"
 }
 
 func taskAround(task map[string]any, start, on time.Time) (time.Time, time.Time) {

@@ -130,5 +130,5 @@ func (s *Store) State(on string) (map[string]any, error) {
 			completed++
 		}
 	}
-	return map[string]any{"date": on, "supportsWeekdays": true, "supportsCompletionWindows": true, "tasks": tasks, "today": today, "upcoming": upcoming, "calendar": calendar, "progress": map[string]any{"completed": completed, "total": len(today)}}, nil
+	return map[string]any{"date": on, "supportsWeekdays": true, "supportsCompletionWindows": true, "supportsYearlyCompletionWindows": true, "tasks": tasks, "today": today, "upcoming": upcoming, "calendar": calendar, "progress": map[string]any{"completed": completed, "total": len(today)}}, nil
 }

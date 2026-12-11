@@ -133,14 +133,15 @@ func (s *Store) Update(id string, data map[string]any) (map[string]any, error) {
 	}
 	var task map[string]any
 	err = s.write(func(c *sql.Conn) error {
+		repeat := fields["repeat"].(string)
 		mask := weekdayMask(fields)
-		preserve := fields["repeat"] == "weekly" && mask == 0
+		preserve := repeat == "weekly" && mask == 0
 		window, explicitWindow := fields["completionWindow"].(bool)
-		preserveWindow := !explicitWindow && supportsCompletionWindow(fields["repeat"].(string))
+		preserveWindow := !explicitWindow && supportsCompletionWindow(repeat)
 		r, err := c.ExecContext(context.Background(), `UPDATE tasks SET title=?,notes=?,category=?,repeat=?,interval=?,startDate=?,priority=?,
 			weekdayMask=CASE WHEN ? AND repeat='weekly' THEN weekdayMask ELSE ? END,
-			completionWindow=CASE WHEN ? THEN completionWindow ELSE ? END
-			WHERE id=? AND ownerId=? AND archived=0`, fields["title"], fields["notes"], fields["category"], fields["repeat"], fields["interval"], fields["startDate"], fields["priority"], preserve, mask, preserveWindow, window, id, s.owner)
+			completionWindow=CASE WHEN ? AND (?<>'yearly' OR repeat='yearly') THEN completionWindow ELSE ? END
+			WHERE id=? AND ownerId=? AND archived=0`, fields["title"], fields["notes"], fields["category"], repeat, fields["interval"], fields["startDate"], fields["priority"], preserve, mask, preserveWindow, repeat, window, id, s.owner)
 		if err != nil {
 			return err
 		}

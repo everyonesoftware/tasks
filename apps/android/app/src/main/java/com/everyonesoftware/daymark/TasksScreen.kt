@@ -20,6 +20,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -188,7 +190,7 @@ private val SystemDueTodayClock = DueTodayClock(ZonedDateTime::now) {delay(it.co
   }
   if(editor || selectedId!=null) {
    Surface(Modifier.fillMaxSize().safeDrawingPadding(),color=Slate) {
-    if(editor) TaskEditorPage(original,draft,{draft=it},state.busy,state.editorBusy,writable && !pendingCreate && (original==null || task!=null),state.snapshot.error,pendingCreate,data?.supportsWeekdays,data?.supportsCompletionWindows==true,onRefresh=actions.onRefresh,onDismiss=::back,onSave={ value ->
+    if(editor) TaskEditorPage(original,draft,{draft=it},state.busy,state.editorBusy,writable && !pendingCreate && (original==null || task!=null),state.snapshot.error,pendingCreate,data?.supportsWeekdays,data?.supportsCompletionWindows==true,data?.supportsYearlyCompletionWindows==true,data?.date?.let(LocalDate::parse) ?: LocalDate.now(),calendarAvailable=data?.calendar!=null,onRefresh=actions.onRefresh,onDismiss=::back,onSave={ value ->
      if(original==null) createSubmitted=true
      actions.onSave(original,value) {
       if(original!=null) {occurrenceId=null;editor=false;original=null;draft=TaskDraft()}
@@ -516,25 +518,31 @@ private fun shortChecklistDate(value: String) = runCatching {LocalDate.parse(val
  }
 }
 
-@Composable private fun TaskEditorPage(task: Task?, draft: TaskDraft, update: (TaskDraft)->Unit, busy: Boolean, fieldBusy: Boolean, writable: Boolean, networkError: String?, pendingCreate: Boolean, supportsWeekdays: Boolean?, supportsCompletionWindows: Boolean, onRefresh: ()->Unit, onDismiss: ()->Unit, onSave: (TaskDraft)->Unit) {
+@Composable private fun TaskEditorPage(task: Task?, draft: TaskDraft, update: (TaskDraft)->Unit, busy: Boolean, fieldBusy: Boolean, writable: Boolean, networkError: String?, pendingCreate: Boolean, supportsWeekdays: Boolean?, supportsCompletionWindows: Boolean, supportsYearly: Boolean, today: LocalDate, calendarAvailable: Boolean, onRefresh: ()->Unit, onDismiss: ()->Unit, onSave: (TaskDraft)->Unit) {
  var submitted by remember {mutableStateOf(false)}
  val fieldsEnabled=!fieldBusy && !pendingCreate
  val window=draft.canUseCompletionWindow && draft.completionWindow==true
- val error=draft.error(supportsWeekdays==true,supportsCompletionWindows)
+ val error=draft.error(supportsWeekdays==true,supportsCompletionWindows,supportsYearly)
+ val preview=remember(draft,today,calendarAvailable) {draft.schedulePreview(today,calendarAvailable)}
+ val context=LocalContext.current
  Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(22.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {
   TextButton(onClick=onDismiss,enabled=!busy) {Text(if(task==null) "← Back" else "← Task details")}
   Text(if(task==null) "New task" else "Edit task",style=MaterialTheme.typography.headlineLarge)
   OutlinedTextField(draft.title,{update(draft.copy(title=it.take(200)))},label={Text("Task name")},modifier=Modifier.fillMaxWidth(),enabled=fieldsEnabled,singleLine=true)
-  ChoiceField("Repeat",schedule(draft.repeat,1),listOf("once","daily","weekly","monthly","yearly").map {it to schedule(it,1)},fieldsEnabled) {update(draft.copy(repeat=it,interval=if(it=="once") "1" else draft.interval))}
+  SchedulePreviewCard(preview)
+  Text("Schedule",style=MaterialTheme.typography.titleLarge)
+  ChoiceField("Repeat",schedule(draft.repeat,1),listOf("once","daily","weekly","monthly","yearly").map {it to schedule(it,1)},fieldsEnabled) {
+   update(draft.copy(repeat=it,interval=if(it=="once") "1" else draft.interval,
+    completionWindow=if(it=="yearly" && draft.repeat!="yearly" && draft.completionWindow==true)
+     false.takeIf {supportsCompletionWindows} else draft.completionWindow))
+  }
   if(draft.repeat!="once") OutlinedTextField(draft.interval,{update(draft.copy(interval=it))},label={Text("Repeat interval (1–365)")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),modifier=Modifier.fillMaxWidth(),enabled=fieldsEnabled,singleLine=true)
-  if(draft.canUseCompletionWindow && (supportsCompletionWindows || draft.completionWindow!=null)) {
-   Column {
-    Row(Modifier.fillMaxWidth().heightIn(min=48.dp).toggleable(value=window,enabled=fieldsEnabled,role=Role.Checkbox,onValueChange={update(draft.copy(completionWindow=it))}),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-     Checkbox(checked=window,onCheckedChange=null,enabled=fieldsEnabled)
-     Text("Complete any time before reset")
-    }
-    Text("The first scheduled date opens the window. Finish before the next scheduled date starts a new one.",style=MaterialTheme.typography.bodySmall,color=Muted)
-   }
+  Row(verticalAlignment=Alignment.CenterVertically) {
+   OutlinedTextField(draft.startDate,{update(draft.copy(startDate=it))},label={Text("First scheduled date (YYYY-MM-DD)")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Ascii),modifier=Modifier.weight(1f),enabled=fieldsEnabled,singleLine=true)
+   TextButton(enabled=fieldsEnabled,onClick={
+    val initial=draft.date ?: today
+    android.app.DatePickerDialog(context,{_,year,month,day -> update(draft.copy(startDate=LocalDate.of(year,month+1,day).toString()))},initial.year,initial.monthValue-1,initial.dayOfMonth).show()
+   }) {Text("Pick date")}
   }
   if(draft.repeat=="weekly") {
    val chosen=draft.selectedWeekdays
@@ -543,7 +551,17 @@ private fun shortChecklistDate(value: String) = runCatching {LocalDate.parse(val
    }
    if(supportsWeekdays==false) Text("This server repeats on the start date’s weekday. Update the server to choose other days.",style=MaterialTheme.typography.bodySmall,color=Muted)
   }
-  OutlinedTextField(draft.startDate,{update(draft.copy(startDate=it))},label={Text("Start date (YYYY-MM-DD)")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Ascii),modifier=Modifier.fillMaxWidth(),enabled=fieldsEnabled,singleLine=true)
+  val canSelectWindow=draft.canUseCompletionWindow && supportsCompletionWindows && (draft.repeat!="yearly" || supportsYearly)
+  Text("When can I finish it?",style=MaterialTheme.typography.titleLarge)
+  Column(Modifier.selectableGroup(),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+   DeadlineOption("Due that day","Finish by the end of the scheduled day.",!window,fieldsEnabled) {
+    update(draft.copy(completionWindow=if(supportsCompletionWindows && draft.canUseCompletionWindow) false else null))
+   }
+   DeadlineOption("Any time before it repeats","Start on the scheduled day. Finish by the end of the day before the next repeat.",window,fieldsEnabled && canSelectWindow) {
+    update(draft.copy(completionWindow=true))
+   }
+  }
+  if(!canSelectWindow) Text(if(draft.repeat=="once") "Completion windows require a repeating task." else "Update your Tasks server to use a completion window for this schedule.",style=MaterialTheme.typography.bodySmall,color=Muted)
   if(draft.repeat=="weekly") {
    val days=draft.selectedWeekdays.sorted()
    val interval=draft.interval.toIntOrNull()?.takeIf {it in 1..365}
@@ -560,7 +578,7 @@ private fun shortChecklistDate(value: String) = runCatching {LocalDate.parse(val
     }
    }
   }
-  Text(if(task==null) "A task name and a schedule." else "Changes apply to the entire task schedule, not just this occurrence. Previous completions are retained.",style=MaterialTheme.typography.bodySmall,color=Muted)
+  if(task!=null) Text("Changes apply to the entire task schedule, not just this occurrence. Previous completions are retained.",style=MaterialTheme.typography.bodySmall,color=Muted)
   if(submitted) error?.let {Text(it,color=MaterialTheme.colorScheme.error)}
   networkError?.let {Text(it,color=MaterialTheme.colorScheme.error)}
   if(pendingCreate) Text("Created task is not available. Retry refresh or return to the list.",color=Mint)
@@ -573,6 +591,40 @@ private fun shortChecklistDate(value: String) = runCatching {LocalDate.parse(val
   }
  }
 }
+@Composable private fun DeadlineOption(title: String, detail: String, selected: Boolean, enabled: Boolean, choose: ()->Unit) {
+ Surface(color=if(selected) Mint.copy(alpha=.12f) else Panel,shape=RoundedCornerShape(12.dp),border=androidx.compose.foundation.BorderStroke(1.dp,if(selected) Mint else MaterialTheme.colorScheme.outline)) {
+  Row(Modifier.fillMaxWidth().selectable(selected,enabled,Role.RadioButton,onClick=choose).padding(12.dp),horizontalArrangement=Arrangement.spacedBy(10.dp),verticalAlignment=Alignment.CenterVertically) {
+   RadioButton(selected,onClick=null,enabled=enabled)
+   Column {
+    Text(title,color=if(enabled) MaterialTheme.colorScheme.onSurface else Muted)
+    Text(detail,style=MaterialTheme.typography.bodySmall,color=Muted)
+   }
+  }
+ }
+}
+
+@Composable private fun SchedulePreviewCard(preview: SchedulePreview?) {
+ val format=remember {DateTimeFormatter.ofPattern("MMM d, uuuu",Locale.US)}
+ Surface(color=Panel,shape=RoundedCornerShape(12.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Mint.copy(alpha=.5f))) {
+  Column(Modifier.fillMaxWidth().padding(14.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+   Text("Schedule preview",style=MaterialTheme.typography.titleMedium,color=Mint)
+   if(preview==null) Text("Enter a valid date and repeat schedule to see what happens.",color=Muted)
+   else {
+    Text("${if(preview.window) "Opens" else "Starts"}: ${preview.opens.format(format)}")
+    Text("Finish by: ${preview.finishBy?.let {"${it.format(format)} · end of day"} ?: "No scheduled cutoff"}")
+    Text("${if(preview.window) "Resets" else "Next occurrence"}: ${preview.next?.format(format) ?: "None scheduled"}")
+    Text(preview.placement,style=MaterialTheme.typography.titleSmall,color=if(preview.placement=="Overdue") PaceYellow else Mint)
+    Text(when {
+     preview.window && preview.next!=null -> "If missed, this occurrence expires at reset. It does not carry over as overdue."
+     preview.window -> "This window stays open until completed."
+     preview.next!=null -> "If missed, it stays in Overdue until done or the next occurrence starts."
+     else -> "If missed, it stays in Overdue until done or rescheduled."
+    },style=MaterialTheme.typography.bodySmall,color=Muted)
+   }
+  }
+ }
+}
+
 @Composable private fun WeekStrip(selected: Set<Int>, enabled: Boolean, window: Boolean, onToggle: (Int,Boolean)->Unit) {
  val border=MaterialTheme.colorScheme.outline
  Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {

@@ -35,6 +35,8 @@ Use HTTPS by default. Localhost, 127.0.0.1 and emulator-host 10.0.2.2 support lo
 
 ## Today checklist
 
+Add and Edit show a live schedule preview above the recurrence controls. It distinguishes the opening date, the last eligible day, the next occurrence or reset, and what happens if the deadline is missed. **Due that day** can go to Overdue; **Any time before it repeats** expires at reset instead. Editing does not convert an existing schedule by default. Yearly completion windows require a server that advertises yearly support.
+
 **Due today**, **Next 7 days**, and **Days 8–30** group already-started occurrences by their due date, without duplicates. The ranges roll forward at local midnight. Future occurrences stay off Today until they start. A window resetting on Monday is due by the end of Sunday. Checklist rows show the due date, not the start date. Older servers that don't send calendar data retain the **Overdue** and **Open windows** fallback.
 
 Each group keeps a completed/total count. **Due today** shows tasks per remaining hour (mint at **1 or less**, yellow at **2**, red at **3 or more**). **Next 7 days** and **Days 8–30** show tasks per day, using the highest pace needed to meet any deadline in that group (mint at **2 or less**, yellow at **3–4**, red at **5 or more**). Labels round up; bars use the unrounded rate and fill at six. Confirmed completions lower the pace, and the last one clears the bar and shows **All done**. A completed occurrence leaves the checklist but stays in its group's count while it is the current cycle. Bars and labels update without reloading the checklist.

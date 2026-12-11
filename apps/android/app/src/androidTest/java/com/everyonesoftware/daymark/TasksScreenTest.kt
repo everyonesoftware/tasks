@@ -474,7 +474,7 @@ class TasksScreenTest {
    state.value=ui(fixture(listOf(changed),listOf(replacement)));done()
   }))}}
   compose.onNodeWithText(task.title).performScrollTo().performClick();openEdit()
-  compose.onNodeWithText("Start date (YYYY-MM-DD)").performTextReplacement(date)
+  compose.onNodeWithText("First scheduled date (YYYY-MM-DD)").performTextReplacement(date)
   compose.onNodeWithText("Save changes").performScrollTo().performClick()
   compose.onNodeWithText("Task details").assertExists()
   compose.onNodeWithText("Due $date").assertExists()
@@ -491,7 +491,7 @@ class TasksScreenTest {
    state.value=ui(fixture(listOf(changed),listOf(occurrence(task,true)),listOf(future)));done()
   }))}}
   compose.onNodeWithText("Upcoming").performClick();compose.onNodeWithText(task.title).performScrollTo().performClick();openEdit()
-  compose.onNodeWithText("Start date (YYYY-MM-DD)").performTextReplacement(future.dueDate)
+  compose.onNodeWithText("First scheduled date (YYYY-MM-DD)").performTextReplacement(future.dueDate)
   compose.onNodeWithText("Save changes").performScrollTo().performClick()
   compose.onNodeWithText("Due ${future.dueDate}").assertExists()
   compose.onNodeWithText("Undo completion").assertDoesNotExist()
@@ -616,13 +616,45 @@ class TasksScreenTest {
   compose.onNodeWithText("A new task").assertExists()
   compose.runOnIdle {assertEquals("",saved?.notes);assertEquals("Personal",saved?.category);assertEquals(0,saved?.priority)}
  }
+ @Test fun addYearlyTaskPreviewsAndSubmitsItsCompletionWindow() {
+  var saved: TaskDraft?=null
+  val data=fixture().copy(date="2026-12-10",supportsCompletionWindows=true,calendar=emptyList(),supportsYearlyCompletionWindows=true)
+  compose.setContent {TasksTheme {TasksScreen(ui(data),Actions(onSave={_,draft,_->saved=draft}))}}
+  addTask().performClick()
+  compose.onNodeWithText("Task name").performTextReplacement("Annual example")
+  compose.onNodeWithText("One time").performScrollTo().performClick()
+  compose.onNodeWithText("Every year").performClick()
+  compose.onNodeWithText("First scheduled date (YYYY-MM-DD)").performScrollTo().performTextReplacement("2026-01-01")
+  compose.onNodeWithText("Overdue").performScrollTo().assertIsDisplayed()
+  compose.onNodeWithText("Any time before it repeats").performScrollTo().performClick()
+  compose.onNodeWithText("Finish by: Dec 31, 2026 · end of day").performScrollTo().assertIsDisplayed()
+  compose.onNodeWithText("Resets: Jan 1, 2027").performScrollTo().assertIsDisplayed()
+  compose.onNodeWithText("Days 8–30").performScrollTo().assertIsDisplayed()
+  compose.onNodeWithText("Add task").performScrollTo().performClick()
+  compose.runOnIdle {assertEquals(true,saved?.json(supportsYearlyCompletionWindows=true)?.getBoolean("completionWindow"))}
+ }
+ @Test fun editExistingMonthlyTaskKeepsFixedDateUntilWindowIsSelected() {
+  var saved: TaskDraft?=null
+  val monthly=task(title="Wash vacuum filter").copy(repeat="monthly",interval=1,startDate="2026-12-01")
+  val data=fixture(listOf(monthly),listOf(occurrence(monthly,due="2026-12-01"))).copy(date="2026-12-10",supportsCompletionWindows=true)
+  compose.setContent {TasksTheme {TasksScreen(ui(data),Actions(onSave={_,draft,_->saved=draft}))}}
+  compose.onNodeWithText("Wash vacuum filter").performClick()
+  openEdit()
+  compose.onNodeWithText("Finish by: Dec 1, 2026 · end of day").performScrollTo().assertIsDisplayed()
+  compose.onNodeWithText("Due that day").performScrollTo().assertIsSelected()
+  compose.onNodeWithText("Any time before it repeats").performScrollTo().performClick().assertIsSelected()
+  compose.onNodeWithText("Finish by: Dec 31, 2026 · end of day").performScrollTo().assertIsDisplayed()
+  compose.onNodeWithText("Open windows").performScrollTo().assertIsDisplayed()
+  compose.onNodeWithText("Save changes").performScrollTo().performClick()
+  compose.runOnIdle {assertEquals(true,saved?.completionWindow)}
+ }
  @Test fun createWeekStripPreviewsAndSavesExplicitDays() {
   var saved: TaskDraft?=null
   compose.setContent {TasksTheme {TasksScreen(ui(fixture().copy(supportsWeekdays=true)),Actions(onSave={_,draft,_->saved=draft}))}}
   addTask().performClick()
   compose.onNodeWithContentDescription("Wednesday").assertDoesNotExist()
   compose.onNodeWithText("Task name").performTextReplacement("Water garden")
-  val start=compose.onNodeWithText("Start date (YYYY-MM-DD)")
+  val start=compose.onNodeWithText("First scheduled date (YYYY-MM-DD)")
   start.performScrollTo().performTextReplacement("2026-12-08")
   compose.onNodeWithText("One time").performScrollTo().performClick()
   compose.onNodeWithText("Every week").performClick()
@@ -651,7 +683,7 @@ class TasksScreenTest {
   val state=ui(fixture(listOf(task),listOf(occurrence(task))).copy(supportsWeekdays=true))
   compose.setContent {TasksTheme {TasksScreen(state,Actions())}}
   compose.onNodeWithText(task.title).performScrollTo().performClick();openEdit()
-  val start=compose.onNodeWithText("Start date (YYYY-MM-DD)")
+  val start=compose.onNodeWithText("First scheduled date (YYYY-MM-DD)")
   compose.onNodeWithText("Next 1: Fri, Dec 31").performScrollTo().assertIsDisplayed()
   start.performScrollTo().performTextReplacement("9999-12-30")
   compose.onNodeWithText("Next 2: Thu, Dec 30 · Fri, Dec 31").performScrollTo().assertIsDisplayed()
@@ -692,7 +724,7 @@ class TasksScreenTest {
   compose.setContent {TasksTheme {TasksScreen(state,Actions(onSave={_,draft,_->saved=draft}))}}
   addTask().performClick()
   compose.onNodeWithText("Task name").performTextReplacement("Legacy routine")
-  compose.onNodeWithText("Start date (YYYY-MM-DD)").performScrollTo().performTextReplacement("2026-12-08")
+  compose.onNodeWithText("First scheduled date (YYYY-MM-DD)").performScrollTo().performTextReplacement("2026-12-08")
   compose.onNodeWithText("One time").performScrollTo().performClick()
   compose.onNodeWithText("Every week").performClick()
   compose.onNodeWithContentDescription("Monday").performScrollTo().assertIsOff().assertIsNotEnabled()

@@ -13,6 +13,18 @@ test('cached state rejects malformed rows and unsafe progress fields', () => {
     assert.equal(helpers.readCachedState(JSON.stringify({state:{...state,...change},savedAt:'saved'}),state.date),null);
   }
 });
+test('live state accepts yearly completion windows without dropping other tasks', () => {
+  const date = '2026-11-14';
+  const fields = {title:'Annual',notes:'',category:'Personal',repeat:'yearly',interval:1,priority:0};
+  const annual = {...fields,id:'annual',startDate:date,completionWindow:true};
+  const ordinary = {...fields,id:'ordinary',title:'Ordinary',repeat:'once',startDate:date};
+  const occurrence = {...fields,taskId:annual.id,occurrenceId:`${annual.id}@${date}`,dueDate:date,deadline:'2027-11-14',completed:false,overdue:false};
+  const state = {date,tasks:[ordinary,annual],today:[occurrence],upcoming:[],progress:{completed:0,total:1},supportsYearlyCompletionWindows:true};
+  const read = () => helpers.readCachedState(JSON.stringify({state,savedAt:'saved'}),date);
+  assert.deepEqual(read()?.state,state);
+  ordinary.completionWindow = true;
+  assert.equal(read(),null,'one-time tasks still cannot carry a completion window');
+});
 test('mutation permission requires a live, idle, current-date state', () => {
   assert.equal(typeof helpers.canMutate, 'function');
   assert.equal(helpers.canMutate({date:'2026-11-14'}, true, false, '2026-11-14'), true);

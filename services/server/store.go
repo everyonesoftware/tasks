@@ -90,9 +90,10 @@ WHEN NEW.repeat <> 'weekly' AND NEW.weekdayMask <> 0
 BEGIN
 	UPDATE tasks SET weekdayMask=0 WHERE rowid=NEW.rowid;
 END;
-CREATE TRIGGER IF NOT EXISTS tasks_clear_unsupported_window
+DROP TRIGGER IF EXISTS tasks_clear_unsupported_window;
+CREATE TRIGGER tasks_clear_unsupported_window
 AFTER UPDATE OF repeat ON tasks
-WHEN NEW.repeat NOT IN ('daily','weekly','monthly') AND NEW.completionWindow <> 0
+WHEN NEW.repeat NOT IN ('daily','weekly','monthly','yearly') AND NEW.completionWindow <> 0
 BEGIN
 	UPDATE tasks SET completionWindow=0 WHERE rowid=NEW.rowid;
 END;

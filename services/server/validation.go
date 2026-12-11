@@ -94,7 +94,7 @@ func taskFields(data map[string]any) (map[string]any, error) {
 			return nil, apiError("completionWindow must be true or false")
 		}
 		if window && !supportsCompletionWindow(repeat.(string)) {
-			return nil, apiError("Completion windows require a daily, weekly or monthly schedule")
+			return nil, apiError("Completion windows require a daily, weekly, monthly or yearly schedule")
 		}
 		result["completionWindow"] = window
 	}

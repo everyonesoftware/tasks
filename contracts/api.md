@@ -19,7 +19,7 @@ Task fields:
 - `interval`: integer 1..365, default 1
 - `startDate`: ISO local date; anchors recurrence. No scheduled date (fixed due date or window opening) is earlier than `startDate`.
 - `weekdays`: optional for `weekly` tasks only. Nonempty array of distinct ISO weekday integers (`1` Monday through `7` Sunday). Input may be unsorted; task responses and exports return selected days in ascending order. Reject `null`, empty arrays, duplicates, out-of-range values, non-integers, and any presence on a nonweekly task. Legacy weekly tasks omit the field and use the weekday of `startDate`.
-- `completionWindow`: optional boolean, off by default. `true` is allowed for `daily`, `weekly`, and `monthly` tasks. The task is available from the first scheduled date until the next scheduled date opens a new window. Off is omitted in task responses and exports. Existing tasks remain fixed-date unless explicitly changed.
+- `completionWindow`: optional boolean, off by default. `true` is allowed for `daily`, `weekly`, `monthly`, and `yearly` tasks. The task is available from the first scheduled date until the next scheduled date opens a new window. Off is omitted in task responses and exports. Existing tasks remain fixed-date unless explicitly changed.
 - `priority`: integer 0..2 (2=high), default 0
 - `createdAt`: UTC ISO timestamp, assigned by server
 
@@ -34,6 +34,7 @@ State:
   "date": "2026-11-14",
   "supportsWeekdays": true,
   "supportsCompletionWindows": true,
+  "supportsYearlyCompletionWindows": true,
   "tasks": [Task],
   "today": [Occurrence],
   "upcoming": [Occurrence],
@@ -44,7 +45,7 @@ State:
 
 `supportsWeekdays` is a top-level State capability, not a task or occurrence field. Clients must see `true` from the connected server before sending explicit weekdays; absence means the server does not advertise support. Occurrences never include `weekdays`; read it from the corresponding task.
 
-Clients must see top-level `supportsCompletionWindows: true` before writing an explicit `completionWindow` value.
+Clients must see top-level `supportsCompletionWindows: true` before writing an explicit `completionWindow` value. Enabling a yearly window also requires `supportsYearlyCompletionWindows: true`; its absence means yearly support is not advertised.
 
 `calendar`, when present, supplies the latest scheduled occurrence on or before `date` for each active task that has started. It includes completed current occurrences even when completed on an earlier date; it never includes older superseded cycles or future openings. Android uses the same wire occurrence and mutation ID, but groups completion windows by their last eligible day (`deadline` minus one local calendar day). It assigns each item to the first matching period: the day, the Monday-through-Sunday week, then the calendar month. This optional list is also returned after complete/undo and does not alter `today`, `upcoming`, `progress`, or any existing mutation rule.
 

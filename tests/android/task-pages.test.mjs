@@ -8,6 +8,16 @@ test('navigation and calendar completion bars retain the slate and mint palette'
  assert.ok(/LinearProgressIndicator\(progress=.*color=Mint,trackColor=ChecklistTrack/.test(screen), 'explicit completion palette');
  assert.ok(screen.includes('drawRoundRect(ChecklistTrack,'), 'hourly pace uses the same track');
 });
+test('the shared task editor offers explicit deadline modes and previews their outcome', () => {
+ const editor=screen.slice(screen.indexOf('private fun TaskEditorPage'),screen.indexOf('private fun WeekStrip'));
+ for (const label of ['Due that day','Any time before it repeats','First scheduled date (YYYY-MM-DD)','Schedule preview']) assert.ok(editor.includes(label),label);
+ assert.ok(editor.includes('selectableGroup()'));
+});
+test('entering Yearly clears a carried completion window without changing other repeat selections', () => {
+ const repeatChoice=screen.slice(screen.indexOf('ChoiceField("Repeat",'),screen.indexOf('if(draft.repeat!="once") OutlinedTextField'));
+ assert.match(repeatChoice, /completionWindow\s*=\s*if\s*\(it=="yearly" && draft\.repeat!="yearly" && draft\.completionWindow==true\)\s*false\.takeIf \{\s*supportsCompletionWindows\s*\}\s*else draft\.completionWindow/,
+  'enter Yearly fixed-date, without sending the window flag to servers that do not support it');
+});
 test('new and edit submit labels match approved dedicated pages', () => {
  assert.ok(screen.includes('Text(if(task==null) "Add task" else "Save changes")'));
  assert.ok(!screen.includes('"Save task"'));
