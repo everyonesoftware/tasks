@@ -12,7 +12,7 @@ class SchedulePreviewTest {
   val window=task.copy(completionWindow=true).schedulePreview(today,calendarAvailable=true)!!
   assertEquals(LocalDate.parse("2026-12-31"),window.finishBy)
   assertEquals(LocalDate.parse("2027-01-01"),window.next)
-  assertEquals("Days 8–30",window.placement)
+  assertEquals("Later",window.placement)
   assertEquals("Not on Today yet",task.schedulePreview(today.minusDays(10),calendarAvailable=true)?.placement)
  }
 
@@ -25,10 +25,10 @@ class SchedulePreviewTest {
   assertEquals(LocalDate.parse("2026-12-31"),window.finishBy)
   assertEquals(LocalDate.parse("2027-01-01"),window.next)
   assertEquals("Open windows",draft.schedulePreview(window.finishBy!!,calendarAvailable=false)?.placement)
-  assertEquals("Due today",draft.schedulePreview(window.finishBy,calendarAvailable=true)?.placement)
+  assertEquals("Today",draft.schedulePreview(window.finishBy,calendarAvailable=true)?.placement)
   val fixed=draft.copy(completionWindow=false)
   assertEquals("Not on Today yet",fixed.schedulePreview(window.opens.minusDays(1),calendarAvailable=false)?.placement)
-  assertEquals("Due today",fixed.schedulePreview(window.opens,calendarAvailable=false)?.placement)
+  assertEquals("Today",fixed.schedulePreview(window.opens,calendarAvailable=false)?.placement)
   assertEquals("Overdue",fixed.schedulePreview(today,calendarAvailable=false)?.placement)
  }
 
@@ -48,6 +48,6 @@ class SchedulePreviewTest {
   assertEquals(LocalDate.parse("2026-12-11"),preview.opens)
   assertEquals(LocalDate.parse("2026-12-20"),preview.finishBy)
   assertEquals(LocalDate.parse("2026-12-21"),preview.next)
-  assertEquals("Next 7 days",preview.placement)
+  assertEquals("Soon",preview.placement)
  }
 }

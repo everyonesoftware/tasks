@@ -1,3 +1,12 @@
+# Android Today date groups and completion undo
+
+- Today, Soon, and Later use the approved abbreviated dates. The rail tracks completed / total independently of the rounded required-pace label. No server, Windows, or web code changed.
+- Native regressions were observed failing before the changes: rolling date headings, sampled completion fill, completed checkbox availability, and read-only historical rows without a checklist destination. Native tests also sample an intermediate placement and use a hardware key to undo and refocus a row above the viewport.
+- The owned API 29 emulator exercised Today, Soon, and Later with actual taps against a disposable Go API and SQLite database. Each Undo was independently read back for the exact occurrence. No live account, database, or personal device was used.
+- Final verification passed 70 JVM tests, 65 emulator tests, 13 Android source checks, debug and instrumentation APK assembly, and lint (zero errors). This is a local debug build, not a published or production-signed update.
+
+---
+
 # Recurring completion windows
 
 - Opt-in daily, weekly and monthly windows preserve existing fixed-date schedules and completion records during SQLite migration. The next recurrence is the exclusive deadline. Today uses the earliest effective deadline unless the user explicitly changes focus.

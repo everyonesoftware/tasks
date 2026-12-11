@@ -1,11 +1,27 @@
 package com.everyonesoftware.daymark
 
 import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+private const val SoonEnd = 7L
+private const val LaterEnd = 30L
+private val GroupDateFormat = DateTimeFormatter.ofPattern("MMM d",Locale.US)
 
 internal enum class DueGroup(val label: String,val paceTag: String?=null) {
- TODAY("Due today","due-today-progress"), WEEK("Next 7 days","next-7-days-pace"), MONTH("Days 8–30","days-8-30-pace"),
+ TODAY("Today","due-today-progress"), WEEK("Soon","next-7-days-pace"), MONTH("Later","days-8-30-pace"),
  OVERDUE("Overdue"), OPEN_WINDOW("Open windows");
+
+ fun heading(today: LocalDate): String = when(this) {
+  TODAY -> "$label: ${today.format(GroupDateFormat)}"
+  WEEK -> "$label: ${groupRange(today.plusDays(1),today.plusDays(SoonEnd))}"
+  MONTH -> "$label: ${groupRange(today.plusDays(SoonEnd+1),today.plusDays(LaterEnd))}"
+  else -> label
+ }
 }
+
+private fun groupRange(start: LocalDate,end: LocalDate): String =
+ "${start.format(GroupDateFormat)} - ${if(start.month==end.month) end.dayOfMonth.toString() else end.format(GroupDateFormat)}"
 
 // A reset is exclusive: a window resetting on Monday is due by the end of Sunday.
 internal fun Occurrence.calendarDueDate(): LocalDate = deadline?.let {LocalDate.parse(it).minusDays(1)} ?: LocalDate.parse(dueDate)
@@ -18,8 +34,8 @@ internal fun legacyDueGroup(hasDeadline: Boolean, overdue: Boolean): DueGroup = 
 
 internal fun rollingDueGroup(day: LocalDate, due: LocalDate?, isWindow: Boolean, completed: Boolean): DueGroup? = when {
  due==day -> DueGroup.TODAY
- due!=null && due>day && due<=day.plusDays(7) -> DueGroup.WEEK
- due!=null && due>day && due<=day.plusDays(30) -> DueGroup.MONTH
+ due!=null && due>day && due<=day.plusDays(SoonEnd) -> DueGroup.WEEK
+ due!=null && due>day && due<=day.plusDays(LaterEnd) -> DueGroup.MONTH
  completed -> null
  isWindow -> DueGroup.OPEN_WINDOW
  else -> DueGroup.OVERDUE

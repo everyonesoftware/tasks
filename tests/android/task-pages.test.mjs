@@ -5,8 +5,9 @@ const screen = readFileSync(new URL('../../apps/android/app/src/main/java/com/ev
 test('navigation and calendar completion bars retain the slate and mint palette', () => {
  assert.ok(screen.includes('NavigationBarItemDefaults.colors(selectedIconColor=Mint,selectedTextColor=Mint,indicatorColor=Color(0xFF344B41),unselectedIconColor=Muted,unselectedTextColor=Muted)'), 'explicit navigation palette');
  assert.ok(screen.includes('private val ChecklistTrack = Color(0xFF3B4B50)'));
- assert.ok(/LinearProgressIndicator\(progress=.*color=Mint,trackColor=ChecklistTrack/.test(screen), 'explicit completion palette');
- assert.ok(screen.includes('drawRoundRect(ChecklistTrack,'), 'hourly pace uses the same track');
+ const progress=screen.slice(screen.indexOf('private fun ChecklistProgress'),screen.indexOf('private fun shortChecklistDate'));
+ assert.match(progress,/drawRoundRect\(Mint,/,'mint completion fill');
+ assert.match(progress,/drawRoundRect\(ChecklistTrack,/,'slate completion track');
 });
 test('the shared task editor offers explicit deadline modes and previews their outcome', () => {
  const editor=screen.slice(screen.indexOf('private fun TaskEditor'),screen.indexOf('private fun DeadlineOption'));

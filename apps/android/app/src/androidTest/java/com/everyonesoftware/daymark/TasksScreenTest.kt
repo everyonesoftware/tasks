@@ -32,6 +32,7 @@ import java.util.concurrent.atomic.AtomicReference
 class TasksScreenTest {
  @get:Rule val compose=createAndroidComposeRule<ComponentActivity>()
  private val date=LocalDate.now().toString()
+ private val todayHeading="Today: ${LocalDate.parse(date).format(DateTimeFormatter.ofPattern("MMM d",Locale.US))}"
  private fun task(id: String="a",title: String="Read")=Task(id,title,"Hidden legacy notes","Private category","monthly",3,"2026-01-31",2,"2026-01-01T10:00:00Z")
  private fun occurrence(task: Task=task(),done: Boolean=false,due: String=date)=Occurrence("${task.id}@$due",task.id,task.title,task.notes,task.category,task.repeat,task.interval,task.priority,due,done,due<date,if(done) "${date}T12:00:00Z" else null)
  private fun fixture(tasks: List<Task> = emptyList(),today: List<Occurrence> = emptyList(),upcoming: List<Occurrence> = emptyList())=DayState(date,tasks,today,upcoming,today.count {it.completed},today.size)
@@ -97,6 +98,111 @@ class TasksScreenTest {
   compose.setContent {TasksTheme {TasksScreen(ui(fixture(listOf(due,late),listOf(occurrence(due),occurrence(late,due=yesterday)))),Actions(),paceClock=clock)}}
   compose.onNodeWithText("1 task/hr").assertIsDisplayed()
  }
+ @Test fun completionRailUsesConfirmedFractionNotClockPace() {
+  val today=LocalDate.parse(date)
+  val rows=(1..2).map {task("fraction$it","Fraction $it")}
+  val occurrences=rows.mapIndexed {i,task -> occurrence(task,done=i==0)}
+  val state=mutableStateOf(ui(fixture(rows,occurrences)))
+  val clock=DueTodayClock({today.atTime(18,0).atZone(ZoneOffset.UTC)}) {kotlinx.coroutines.awaitCancellation()}
+  compose.setContent {TasksTheme {TasksScreen(state.value,Actions(),paceClock=clock)}}
+  compose.onNodeWithText("1 task/hr").assertIsDisplayed()
+  val rail=compose.onNodeWithTag("due-today-progress")
+  val partial=rail.captureToImage().toPixelMap()
+  val mint=Color(0xFFBEDFC7);val track=Color(0xFF3B4B50)
+  assertEquals(mint,partial[partial.width*2/5,partial.height/2])
+  assertEquals(track,partial[partial.width*3/5,partial.height/2])
+  compose.runOnIdle {state.value=ui(fixture(rows,occurrences.map {it.copy(completed=true)}))}
+  compose.onNodeWithText("All done").assertIsDisplayed()
+  val full=rail.captureToImage().toPixelMap()
+  assertEquals(mint,full[full.width*9/10,full.height/2])
+ }
+ @Test fun completedCheckboxWaitsForConfirmedUndoThenReturnsToItsDueGroup() {
+  val today=LocalDate.parse(date)
+  val finished=task("finished-window","Refill the bird feeder").copy(completionWindow=true)
+  val checked=occurrence(finished,true).copy(deadline=today.plusDays(5).toString())
+  val pending=checked.copy(completed=false,completedAt=null)
+  val initial=ui(fixture(listOf(finished),listOf(checked)).copy(calendar=listOf(checked)))
+  val state=mutableStateOf(initial)
+  val expired=task("expired","Expired window").copy(completionWindow=true)
+  val expiredRow=occurrence(expired,true,due=today.minusDays(7).toString()).copy(deadline=date)
+  val superseded=task("superseded","Past fixed occurrence").copy(repeat="weekly",interval=1)
+  val pastRow=occurrence(superseded,true,due=today.minusDays(8).toString())
+  val currentRow=occurrence(superseded,true,due=today.minusDays(1).toString()).copy(completedAt="${today.minusDays(1)}T12:00:00Z")
+  fun withHistory(value: UiState)=value.copy(snapshot=value.snapshot.copy(data=value.snapshot.data!!.let {
+   it.copy(tasks=it.tasks+expired+superseded,today=it.today+expiredRow+pastRow,calendar=it.calendar.orEmpty()+currentRow)
+  }))
+  state.value=withHistory(initial)
+  var requested: Occurrence?=null
+  val clock=DueTodayClock({today.atTime(18,0).atZone(ZoneOffset.UTC)}) {kotlinx.coroutines.awaitCancellation()}
+  compose.setContent {TasksTheme {TasksScreen(state.value,Actions(onUndo={requested=it;state.value=state.value.copy(busy=true)}),paceClock=clock)}}
+  openCompleted()
+  val list=compose.onNode(hasScrollAction())
+  val undo=hasContentDescription("Undo completion of ${finished.title}")
+  list.performScrollToNode(undo)
+  compose.onNodeWithContentDescription("Undo completion of ${expired.title}").assertDoesNotExist()
+  compose.onNodeWithContentDescription("Undo completion of ${superseded.title}").assertDoesNotExist()
+  compose.onNode(undo).assertIsOn().performTouchInput {click()}
+  compose.runOnIdle {assertEquals(checked,requested)}
+  list.performScrollToNode(undo)
+  compose.onNode(undo).assertIsOn().assertIsNotEnabled()
+  compose.runOnIdle {state.value=withHistory(initial.copy(snapshot=initial.snapshot.copy(error="Undo failed")))}
+  list.performScrollToNode(undo)
+  compose.onNode(undo).assertIsOn().assertIsEnabled().performClick()
+  compose.runOnIdle {state.value=withHistory(ui(fixture(listOf(finished),listOf(pending)).copy(calendar=listOf(pending))))}
+  val restored=compose.onNodeWithContentDescription("Mark ${finished.title} done")
+  restored.assertIsDisplayed().assertIsOff()
+  compose.onNode(undo).assertDoesNotExist()
+  compose.onNodeWithText("0 / 1").assertIsDisplayed()
+  compose.onNodeWithText("1 task/day").assertIsDisplayed()
+ }
+ @Test fun confirmedUndoAnimatesTheSameRowIntoItsVisibleDestination() {
+  val finished=task("moving","Move this task")
+  val checked=occurrence(finished,true)
+  val state=mutableStateOf(ui(fixture(listOf(finished),listOf(checked))))
+  compose.setContent {TasksTheme {TasksScreen(state.value,Actions(onUndo={state.value=state.value.copy(busy=true)}))}}
+  openCompleted()
+  val undo=compose.onNodeWithContentDescription("Undo completion of ${finished.title}")
+  val from=undo.getUnclippedBoundsInRoot().top
+  undo.performClick()
+  compose.mainClock.autoAdvance=false
+  try {
+   compose.runOnIdle {state.value=ui(fixture(listOf(finished),listOf(checked.copy(completed=false,completedAt=null))))}
+   compose.mainClock.advanceTimeBy(96)
+   val restored=compose.onNodeWithContentDescription("Mark ${finished.title} done")
+   val during=restored.getUnclippedBoundsInRoot().top
+   compose.mainClock.advanceTimeBy(1_000)
+   val settled=restored.getUnclippedBoundsInRoot().top
+   assertTrue("expected $during between $from and $settled",settled<during && during<from)
+  } finally {compose.mainClock.autoAdvance=true}
+ }
+ @Test fun legacyHistoryDoesNotOfferUndoForAnUnverifiedRecurringCycle() {
+  val weekly=task("weekly-history","Older weekly task").copy(repeat="weekly",interval=1)
+  val completed=occurrence(weekly,true,due=LocalDate.parse(date).minusDays(8).toString())
+  compose.setContent {TasksTheme {TasksScreen(ui(fixture(listOf(weekly),listOf(completed)).copy(calendar=null)),Actions())}}
+  openCompleted()
+  compose.onNodeWithText(weekly.title).assertIsDisplayed()
+  compose.onNodeWithContentDescription("Undo completion of ${weekly.title}").assertDoesNotExist()
+ }
+ @Test fun keyboardUndoFollowsAndFocusesTheRestoredRowAboveTheViewport() {
+  val finished=task("moving","Move this task")
+  val checked=occurrence(finished,true)
+  val other=(1..13).map {task("other$it","Other $it")}
+  val open=other.map {occurrence(it)}
+  val state=mutableStateOf(ui(fixture(listOf(finished)+other,open+checked)))
+  val archive=mutableStateOf(true)
+  compose.setContent {TasksTheme {TasksScreen(state.value,Actions(onUndo={
+   state.value=ui(fixture(listOf(finished)+other,listOf(checked.copy(completed=false,completedAt=null))+open))
+  }),completedSection=archive)}}
+  val label="Undo completion of ${finished.title}"
+  compose.onNode(hasScrollAction()).performScrollToNode(hasContentDescription(label))
+  val undo=compose.onNodeWithContentDescription(label)
+  val instrumentation=InstrumentationRegistry.getInstrumentation()
+  instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_TAB)
+  undo.performSemanticsAction(SemanticsActions.RequestFocus)
+  undo.assertIsFocused()
+  instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_ENTER)
+  compose.onNodeWithContentDescription("Mark ${finished.title} done").assertIsDisplayed().assertIsFocused()
+ }
  @Test fun dueTodayShowsRoundedRequiredPaceAndCoolsAfterConfirmedCompletion() {
   val due=(1..4).map {task("due$it","Task $it")}
   val late=task("late","Overdue task")
@@ -128,28 +234,18 @@ class TasksScreenTest {
    val layouts=mutableListOf<TextLayoutResult>()
    status.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {assertTrue(it(layouts))}
    assertEquals(color,layouts.single().layoutInput.style.color)
-   assertTrue(status.getUnclippedBoundsInRoot().left>compose.onNodeWithText("Due today").getUnclippedBoundsInRoot().right)
-  }
-  fun verifyRail(fraction: Float,color: Color) {
-   val pixels=compose.onNodeWithTag("due-today-progress").captureToImage().toPixelMap()
-   val end=(pixels.width*fraction).toInt()
-   assertEquals(color,pixels[end-3,pixels.height/2])
-   assertEquals(Color(0xFF3B4B50),pixels[end+3,pixels.height/2])
+   assertTrue(status.getUnclippedBoundsInRoot().left>compose.onNodeWithText(todayHeading).getUnclippedBoundsInRoot().right)
   }
   verifyLabel("1 task/hr",mint)
-  verifyRail(1f/6,mint)
   compose.waitUntil(5_000) {scheduled.get()==(today.atTime(22,0) to 1L)}
   advance(today.atTime(23,0))
   verifyLabel("2 tasks/hr",yellow)
-  verifyRail(2f/6,yellow)
   compose.runOnIdle {now=today.atTime(23,15);assertEquals(1,changes.subscriptionCount.value);assertTrue(changes.tryEmit(Unit))}
   verifyLabel("3 tasks/hr",red)
-  verifyRail((2f/.75f)/6,red)
   assertEquals(originalRow,taskRow.fetchSemanticsNode().id)
   assertEquals(originalBounds,taskRow.getUnclippedBoundsInRoot())
   compose.runOnIdle {data.value=ui(fixture(due+late+active,rows.map {if(it.taskId==due[2].id) it.copy(completed=true) else it}))}
   verifyLabel("2 tasks/hr",yellow)
-  verifyRail((1f/.75f)/6,yellow)
   compose.onNodeWithText("3 / 4").assertIsDisplayed()
   compose.runOnIdle {data.value=ui(fixture(due+late+active,rows.map {if(it.taskId in due.map(Task::id)) it.copy(completed=true) else it}))}
   compose.onNodeWithText("All done").assertIsDisplayed()
@@ -179,7 +275,7 @@ class TasksScreenTest {
   val changes=MutableSharedFlow<Unit>().onSubscription {emit(Unit)}
   val clock=DueTodayClock({today.atTime(20,16).atZone(ZoneOffset.UTC)},changes) {kotlinx.coroutines.awaitCancellation()}
   compose.setContent {TasksTheme {TasksScreen(data.value,Actions(),paceClock=clock)}}
-  compose.onNodeWithText("Next 7 days").assertIsDisplayed()
+  compose.onNodeWithText("Soon: Dec 10 - 16").assertIsDisplayed()
   compose.onNodeWithTag("next-7-days-pace").assertIsDisplayed()
   val nextSeven=hasAnyAncestor(hasTestTag("next-7-days-pace-group"))
   compose.onNode(hasText("1 task/day") and nextSeven).assertIsDisplayed()
@@ -187,7 +283,7 @@ class TasksScreenTest {
   compose.onNodeWithText("Due Dec 13").assertIsDisplayed()
   compose.onNodeWithText("Checked earlier").assertDoesNotExist()
   compose.onNode(hasScrollAction()).performScrollToNode(hasText("Due Dec 31"))
-  compose.onNodeWithText("Days 8–30").assertIsDisplayed()
+  compose.onNodeWithText("Later: Dec 17 - Jan 8").assertIsDisplayed()
   compose.onNodeWithTag("days-8-30-pace").assertIsDisplayed()
   compose.onNodeWithText("Due Dec 31").assertIsDisplayed()
   compose.onNodeWithText("Not started yet").assertDoesNotExist()
@@ -203,7 +299,7 @@ class TasksScreenTest {
   val finished=task("finished","Fold towels")
   val yesterday=LocalDate.now().minusDays(1).toString()
   compose.setContent {TasksTheme {TasksScreen(ui(fixture(listOf(late,due,finished),listOf(occurrence(late,due=yesterday),occurrence(due),occurrence(finished,true)))),Actions())}}
-  val dueHeader=compose.onNode(hasText("Due today") and !hasClickAction(),useUnmergedTree=true)
+  val dueHeader=compose.onNode(hasText(todayHeading) and !hasClickAction(),useUnmergedTree=true)
   val lateHeader=compose.onNode(hasText("Overdue") and !hasClickAction(),useUnmergedTree=true)
   val dueRow=compose.onNodeWithText(due.title)
   val lateRow=compose.onNodeWithText(late.title)
@@ -699,32 +795,37 @@ class TasksScreenTest {
  }
  @Test fun addYearlyTaskPreviewsAndSubmitsItsCompletionWindow() {
   var saved: TaskDraft?=null
-  val data=fixture().copy(date="2026-12-10",supportsCompletionWindows=true,calendar=emptyList(),supportsYearlyCompletionWindows=true)
+  val reset=LocalDate.parse(date).plusDays(22)
+  val start=reset.minusYears(1)
+  val actualReset=start.plusYears(1)
+  val spokenReset=actualReset.format(DateTimeFormatter.ofPattern("MMM d, uuuu",Locale.US))
+  val data=fixture().copy(supportsCompletionWindows=true,calendar=emptyList(),supportsYearlyCompletionWindows=true)
   compose.setContent {TasksTheme {TasksScreen(ui(data),Actions(onSave={_,draft,_->saved=draft}))}}
   addTask().performClick()
   compose.onNodeWithText("Task name").performTextReplacement("Annual example")
   compose.onNodeWithText("One time").performScrollTo().performClick()
   compose.onNodeWithText("Every year").performClick()
-  compose.onNodeWithText("First scheduled date (YYYY-MM-DD)").performScrollTo().performTextReplacement("2026-01-01")
+  compose.onNodeWithText("First scheduled date (YYYY-MM-DD)").performScrollTo().performTextReplacement(start.toString())
   compose.onNodeWithText("Overdue").performScrollTo().assertIsDisplayed()
   compose.onNodeWithText("Any time before it repeats").performScrollTo().performClick()
-  finishBy("2026-12-31").performScrollTo().assertIsDisplayed()
-  compose.onNodeWithContentDescription("Resets, Jan 1, 2027").performScrollTo().assertIsDisplayed()
-  compose.onNodeWithText("Days 8–30").performScrollTo().assertIsDisplayed()
+  finishBy(actualReset.minusDays(1).toString()).performScrollTo().assertIsDisplayed()
+  compose.onNodeWithContentDescription("Resets, $spokenReset").performScrollTo().assertIsDisplayed()
+  compose.onNodeWithText("Later").performScrollTo().assertIsDisplayed()
   compose.onNodeWithText("Add task").performClick()
   compose.runOnIdle {assertEquals(true,saved?.json(supportsYearlyCompletionWindows=true)?.getBoolean("completionWindow"))}
  }
  @Test fun editExistingMonthlyTaskKeepsFixedDateUntilWindowIsSelected() {
   var saved: TaskDraft?=null
-  val monthly=task(title="Wash vacuum filter").copy(repeat="monthly",interval=1,startDate="2026-12-01")
-  val data=fixture(listOf(monthly),listOf(occurrence(monthly,due="2026-12-01"))).copy(date="2026-12-10",supportsCompletionWindows=true)
+  val start=LocalDate.parse(date).minusDays(9)
+  val monthly=task(title="Wash vacuum filter").copy(repeat="monthly",interval=1,startDate=start.toString())
+  val data=fixture(listOf(monthly),listOf(occurrence(monthly,due=start.toString()))).copy(supportsCompletionWindows=true)
   compose.setContent {TasksTheme {TasksScreen(ui(data),Actions(onSave={_,draft,_->saved=draft}))}}
   compose.onNodeWithText("Wash vacuum filter").performClick()
   openEdit()
-  finishBy("2026-12-01").performScrollTo().assertIsDisplayed()
+  finishBy(start.toString()).performScrollTo().assertIsDisplayed()
   compose.onNodeWithText("Due that day").performScrollTo().assertIsSelected()
   compose.onNodeWithText("Any time before it repeats").performScrollTo().performClick().assertIsSelected()
-  finishBy("2026-12-31").performScrollTo().assertIsDisplayed()
+  finishBy(start.plusMonths(1).minusDays(1).toString()).performScrollTo().assertIsDisplayed()
   compose.onNodeWithText("Open windows").performScrollTo().assertIsDisplayed()
   compose.onNodeWithText("Save changes").performClick()
   compose.runOnIdle {assertEquals(true,saved?.completionWindow)}

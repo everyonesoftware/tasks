@@ -15,6 +15,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.progressSemantics
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyListState
@@ -42,7 +43,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -109,6 +109,7 @@ internal class CompletionNotices {
  fun dismiss(item: Occurrence) { dismissed=dismissed+key(item) }
 }
 
+private data class ChecklistUndo(val occurrenceId: String,val source: DayState,val keyboard: Boolean)
 
 @Composable fun TasksTheme(content: @Composable () -> Unit) {
  MaterialTheme(colorScheme=darkColorScheme(primary=Mint,onPrimary=Color(0xFF1F392B),background=Slate,onBackground=Ink,surface=Panel,onSurface=Ink,surfaceVariant=Color(0xFF344B41),onSurfaceVariant=Muted,outline=Color(0xFF647579)),
@@ -145,6 +146,7 @@ private val SystemDueTodayClock = DueTodayClock(ZonedDateTime::now) {delay(it.co
   val data=state.snapshot.data.takeIf { state.snapshot.online }
   val writable=state.snapshot.online && !state.busy && data?.date==LocalDate.now().toString()
   val day=data?.date
+  val checklistDate=remember(day) {day?.let(LocalDate::parse)}
   val expanded=completedSection ?: remember(day) { mutableStateOf(false) }
   var searchOpen by remember(day) { mutableStateOf(false) }
   var query by remember(day) { mutableStateOf("") }
@@ -169,8 +171,15 @@ private val SystemDueTodayClock = DueTodayClock(ZonedDateTime::now) {delay(it.co
    }
   }
   val taskIds=remember(data) {data?.tasks.orEmpty().map {it.id}.toSet()}
+  val currentOccurrenceIds=remember(data) {
+   // Legacy history can omit a newer completed cycle. Only offer inline Undo when
+   // the row is known to return: it cannot recur, opens today, or is in an active window.
+   val current=data?.calendar ?: data?.today.orEmpty().filter {it.repeat=="once" || it.dueDate==day || it.deadline!=null}
+   current.mapTo(hashSetOf()) {it.occurrenceId}
+  }
   fun canAct(item: Occurrence)=data!=null && item.isOpenOn(data.date) && item.taskId in taskIds
   val searching=page=="Today" && !search.isEmpty
+  var checklistUndo by remember(day,page,query) {mutableStateOf<ChecklistUndo?>(null)}
   fun closeSearch() {searchOpen=false;query=""}
   val task=data?.tasks?.find { it.id==selectedId }
   fun open(id: String, occurrence: String?=null) { selectedId=id;occurrenceId=occurrence }
@@ -274,6 +283,32 @@ private val SystemDueTodayClock = DueTodayClock(ZonedDateTime::now) {delay(it.co
     }
     val completedRows=remember(done,search,searching) {matching(done)}
     val waitingRows=remember(grouped,search,searching) {grouped.mapValues {(_,items) -> matching(items.filterNot {it.completed})}}
+    val undoFocus=remember {FocusRequester()}
+    val inputMode=LocalInputModeManager.current
+    LaunchedEffect(state.snapshot,state.busy) {
+     val undo=checklistUndo ?: return@LaunchedEffect
+     if(state.busy) return@LaunchedEffect
+     if(state.snapshot.error!=null || data==null) {checklistUndo=null;return@LaunchedEffect}
+     if(data===undo.source) return@LaunchedEffect
+     // Reuse the list's exact visible order, not the task's position in the server payload.
+     var index=0
+     val destination=DueGroup.entries.firstNotNullOfOrNull {group ->
+      val rows=waitingRows[group] ?: return@firstNotNullOfOrNull null
+      if(searching && rows.isEmpty()) return@firstNotNullOfOrNull null
+      val offset=rows.indexOfFirst {it.first.occurrenceId==undo.occurrenceId}
+      if(offset>=0) index+1+offset else {index+=1+rows.size;null}
+     }
+     if(destination!=null) {
+      withFrameNanos {}
+      val layout=activeListState.layoutInfo
+      val row=layout.visibleItemsInfo.find {it.key==undo.occurrenceId}
+      if(row==null || row.offset<layout.viewportStartOffset || row.offset+row.size>layout.viewportEndOffset) {
+       activeListState.animateScrollToItem(destination)
+      }
+      if(undo.keyboard) undoFocus.requestFocus()
+     }
+     checklistUndo=null
+    }
     val pullModifier=if(isToday) Modifier.pullToRefresh(state.refreshing,pullState,enabled=canRefresh,onRefresh=actions.onRefresh)
      .semantics {if(canRefresh) customActions=listOf(CustomAccessibilityAction("Refresh tasks") {actions.onRefresh();true})}
     else Modifier
@@ -292,7 +327,7 @@ private val SystemDueTodayClock = DueTodayClock(ZonedDateTime::now) {delay(it.co
        if(searching && rows.isEmpty()) continue
        item(key="due-group:${group.name}") {
         val deadlines=remember(all,group) {if(group.paceTag==null) emptyList() else all.filterNot {it.completed}.map {it.calendarDueDate()}}
-        DueGroupHeader(group.label,all.count {it.completed},all.size,paceDate=data.date,paceGroup=group,deadlines=deadlines,paceClock=paceClock)
+        DueGroupHeader(group.heading(checkNotNull(checklistDate)),all.count {it.completed},all.size,paceDate=data.date,paceGroup=group,deadlines=deadlines,paceClock=paceClock)
        }
        items(rows,key={it.first.occurrenceId}) {(item,highlights) ->
         val dueText=when {
@@ -300,7 +335,8 @@ private val SystemDueTodayClock = DueTodayClock(ZonedDateTime::now) {delay(it.co
          group==DueGroup.OPEN_WINDOW && item.deadline==null -> "No due date"
          else -> "Due ${item.calendarDueDate().format(ChecklistDateFormat)}"
         }
-        ChecklistRow(item,highlights,writable && canAct(item),actions,dueText) {open(item.taskId,item.occurrenceId)}
+        val checkbox=if(checklistUndo?.let {it.occurrenceId==item.occurrenceId && it.keyboard}==true) Modifier.focusRequester(undoFocus) else Modifier
+        ChecklistRow(item,highlights,writable && canAct(item),actions,modifier=Modifier.animateItem(),dueText=dueText,checkboxModifier=checkbox) {open(item.taskId,item.occurrenceId)}
        }
       }
       if(completedRows.isNotEmpty()) {
@@ -310,8 +346,12 @@ private val SystemDueTodayClock = DueTodayClock(ZonedDateTime::now) {delay(it.co
          if(searching) matchesExpanded=!isOpen else expanded.value=!isOpen
         }
        }
-       if(isOpen) items(completedRows,key={"done:${it.first.occurrenceId}"}) {(item,highlights) ->
-        ChecklistRow(item,highlights,false,actions) {open(item.taskId,item.occurrenceId)}
+       if(isOpen) items(completedRows,key={it.first.occurrenceId}) {(item,highlights) ->
+        val undo: (()->Unit)?=if(canAct(item) && item.occurrenceId in currentOccurrenceIds) {{
+         checklistUndo=ChecklistUndo(item.occurrenceId,data,inputMode.inputMode==InputMode.Keyboard)
+         actions.onUndo(item)
+        }} else null
+        ChecklistRow(item,highlights,writable,actions,modifier=Modifier.animateItem(),onUndo=undo) {open(item.taskId,item.occurrenceId)}
        }
        item(key="completed-padding") {Spacer(Modifier.height(12.dp))}
       }
@@ -384,14 +424,14 @@ private val SystemDueTodayClock = DueTodayClock(ZonedDateTime::now) {delay(it.co
   }
  }
 }
-@Composable private fun rememberDeadlinePace(date: String, hourly: Boolean, travelPixels: Int, deadlines: List<LocalDate>, clock: DueTodayClock): State<DeadlinePace?> {
+@Composable private fun rememberDeadlinePace(date: String, hourly: Boolean, deadlines: List<LocalDate>, clock: DueTodayClock): State<DeadlinePace?> {
  val lifecycle=LocalLifecycleOwner.current.lifecycle
  val context=LocalContext.current.applicationContext
  val changes=clock.changes ?: remember(context) {deviceClockChanges(context)}
  fun reading()=clock.now().takeIf {it.toLocalDate().toString()==date}?.let {
-  deadlinePaceAt(it,travelPixels,deadlines,hourly)
+  deadlinePaceAt(it,deadlines,hourly)
  }
- return key(date,hourly,travelPixels,deadlines,clock) {
+ return key(date,hourly,deadlines,clock) {
   val initial=remember {reading()}
   produceState(initial,lifecycle) {
    lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -419,21 +459,21 @@ private fun deviceClockChanges(context: Context): Flow<Unit> = callbackFlow {
 }
 
 @Composable private fun DueGroupHeader(label: String, completed: Int, total: Int, expanded: Boolean=false, paceDate: String?=null, paceGroup: DueGroup?=null, deadlines: List<LocalDate> = emptyList(), paceClock: DueTodayClock=SystemDueTodayClock, onToggle: (()->Unit)?=null) {
- var widthPx by remember {mutableIntStateOf(0)}
  val hourly=paceGroup==DueGroup.TODAY
  val tag=paceGroup?.paceTag
- val pace=if(paceDate!=null && tag!=null) rememberDeadlinePace(paceDate,hourly,widthPx,deadlines,paceClock) else null
+ val pace=if(paceDate!=null && tag!=null) rememberDeadlinePace(paceDate,hourly,deadlines,paceClock) else null
  Column(if(tag!=null) Modifier.testTag("$tag-group") else Modifier) {
   val disclosure=if(onToggle==null) Modifier else Modifier.clickable(role=Role.Button,onClickLabel=if(expanded) "Collapse $label" else "Expand $label",onClick=onToggle)
    .semantics {stateDescription=if(expanded) "Expanded" else "Collapsed"}
   Row(Modifier.fillMaxWidth().then(disclosure).heightIn(min=48.dp).padding(horizontal=4.dp),
    verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-   Text(label,style=MaterialTheme.typography.labelLarge)
-   Surface(shape=RoundedCornerShape(18.dp),color=Color(0xFF38494F)) {
-    Text(if(onToggle==null) "$completed / $total" else completed.toString(),style=MaterialTheme.typography.labelMedium,modifier=Modifier.padding(horizontal=8.dp,vertical=1.dp))
+   Row(Modifier.weight(1f),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+    Text(label,style=MaterialTheme.typography.labelLarge,modifier=Modifier.weight(1f,fill=false))
+    Surface(shape=RoundedCornerShape(18.dp),color=Color(0xFF38494F)) {
+     Text(if(onToggle==null) "$completed / $total" else completed.toString(),style=MaterialTheme.typography.labelMedium,modifier=Modifier.padding(horizontal=8.dp,vertical=1.dp))
+    }
    }
    if(onToggle!=null) {
-    Spacer(Modifier.weight(1f))
     Canvas(Modifier.size(18.dp)) {
      val edge=if(expanded) .65f else .35f
      val tip=1f-edge
@@ -441,17 +481,9 @@ private fun deviceClockChanges(context: Context): Flow<Unit> = callbackFlow {
      drawLine(Muted,Offset(size.width*.5f,size.height*tip),Offset(size.width*.78f,size.height*edge),2.dp.toPx())
     }
    }
-   if(pace!=null) DeadlinePaceLabel(pace,hourly,Modifier.weight(1f))
+   if(pace!=null) DeadlinePaceLabel(pace,hourly,Modifier.widthIn(max=112.dp))
   }
-  if(pace==null || tag==null) ChecklistProgress(completed,total)
-  else Canvas(Modifier.fillMaxWidth().padding(vertical=5.dp).height(6.dp).onSizeChanged {widthPx=it.width}.testTag(tag)) {
-   drawRoundRect(ChecklistTrack,cornerRadius=CornerRadius(size.height/2))
-   val reading=pace.value ?: return@Canvas
-   val fill=reading.pixel.toFloat().coerceAtMost(size.width)
-   if(fill>0f) drawRoundRect(deadlinePaceColor(reading.roundedRate,hourly),
-    topLeft=Offset(if(layoutDirection==LayoutDirection.Rtl) size.width-fill else 0f,0f),
-    size=Size(fill,size.height),cornerRadius=CornerRadius(minOf(fill,size.height)/2))
-  }
+  ChecklistProgress(completed,total,if(tag==null) Modifier else Modifier.padding(vertical=5.dp).testTag(tag))
  }
 }
 
@@ -473,18 +505,25 @@ private fun deadlinePaceColor(rate: Long,hourly: Boolean): Color = when {
   modifier=modifier.semantics {liveRegion=LiveRegionMode.Polite})
 }
 
-@Composable private fun ChecklistProgress(completed: Int,total: Int) {
- LinearProgressIndicator(progress={completed.toFloat()/total},modifier=Modifier.fillMaxWidth().height(6.dp),color=Mint,trackColor=ChecklistTrack)
+@Composable private fun ChecklistProgress(completed: Int,total: Int,modifier: Modifier=Modifier) {
+ val fraction=if(total>0) completed.toFloat()/total else 0f
+ Canvas(modifier.fillMaxWidth().height(6.dp).progressSemantics(fraction)) {
+  drawRoundRect(ChecklistTrack,cornerRadius=CornerRadius(size.height/2))
+  val fill=size.width*fraction
+  if(fill>0f) drawRoundRect(Mint,topLeft=Offset(if(layoutDirection==LayoutDirection.Rtl) size.width-fill else 0f,0f),
+   size=Size(fill,size.height),cornerRadius=CornerRadius(minOf(fill,size.height)/2))
+ }
 }
 
 private fun shortChecklistDate(value: String) = runCatching {LocalDate.parse(value).format(ChecklistDateFormat)}.getOrDefault(value)
 
-@Composable private fun ChecklistRow(item: Occurrence, highlights: List<IntRange>, enabled: Boolean, actions: Actions, dueText: String?=null, onOpen: ()->Unit) {
- Column {
+@Composable private fun ChecklistRow(item: Occurrence, highlights: List<IntRange>, enabled: Boolean, actions: Actions, modifier: Modifier=Modifier, dueText: String?=null, checkboxModifier: Modifier=Modifier, onUndo: (()->Unit)?=null, onOpen: ()->Unit) {
+ Column(modifier) {
   Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-   if(item.completed) Box(Modifier.size(48.dp),contentAlignment=Alignment.Center) {
+   if(item.completed && onUndo!=null) Checkbox(true,{onUndo()},enabled=enabled,modifier=Modifier.semantics {contentDescription="Undo completion of ${item.title}"})
+   else if(item.completed) Box(Modifier.size(48.dp),contentAlignment=Alignment.Center) {
     Checkbox(true,null,modifier=Modifier.clearAndSetSemantics {})
-   } else Checkbox(false,{actions.onComplete(item)},enabled=enabled,modifier=Modifier.semantics {contentDescription="Mark ${item.title} done"})
+   } else Checkbox(false,{actions.onComplete(item)},enabled=enabled,modifier=checkboxModifier.semantics {contentDescription="Mark ${item.title} done"})
    Column(Modifier.weight(1f).clickable(role=Role.Button,onClick=onOpen).heightIn(min=56.dp).padding(vertical=7.dp),verticalArrangement=Arrangement.Center) {
     val highlightStyle=SpanStyle(color=MaterialTheme.colorScheme.onPrimary,background=MaterialTheme.colorScheme.primary)
     val title=remember(item.title,highlights,highlightStyle) {
