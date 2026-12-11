@@ -1,42 +1,31 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-const code = readFileSync(new URL('../../apps/windows/Tasks.App/MainWindow.cs', import.meta.url), 'utf8');
-const xaml = readFileSync(new URL('../../apps/windows/Tasks.App/Shell.xaml', import.meta.url), 'utf8');
+const app = name => readFileSync(new URL(`../../apps/windows/Tasks.App/${name}`, import.meta.url), 'utf8');
+const code = app('MainWindow.cs');
+const xaml = app('Shell.xaml');
 
-test('Today has a fixed, native search field above the scrolling checklist', () => {
-  const pinned = xaml.indexOf('<StackPanel x:Name="TodayControls"');
-  const search = xaml.indexOf('<TextBox x:Name="TodaySearch"');
-  const scroll = xaml.indexOf('<ScrollViewer x:Name="PageScroll"');
-  const list = xaml.indexOf('x:Name="QueueList"');
-  assert.ok(pinned >= 0 && search > pinned && scroll > search && list > scroll);
+test('Today renders calendar groups with separate meters and pace, not a focus or completion banner', () => {
+  assert.ok(code.includes('CalendarChecklist.Groups(state'));
+  assert.ok(code.includes('group.Completed') && code.includes('group.Total') && code.includes('DeadlinePace.At'));
+  assert.ok(!/x:Name="(?:CurrentCard|QuickUndo|LatestCompletion|DailyProgress)"/.test(xaml));
+});
+
+test('Today search is a toolbar toggle with a fixed field and restores unfiltered scroll', () => {
+  assert.ok(xaml.includes('x:Name="SearchToggle"'));
+  assert.match(xaml, /x:Name="TodaySearch"[\s\S]*?x:Name="PageScroll"/);
   assert.match(code, /TodaySearch"\)\.TextChanged/);
   assert.match(code, /checklistOffset = scroll.VerticalOffset/);
-});
-
-test('checklist checkbox and Focus are native sibling actions on the exact row', () => {
-  assert.match(code, /var check = new CheckBox/);
-  assert.match(code, /check\.Checked \+=/);
-  assert.match(code, /client\.CompleteAsync\(occurrence, date, ct\)/);
-  assert.match(code, /Content = "Focus"/);
-  assert.match(code, /layout\.Children\.Insert\(0, check\)/);
-  assert.match(code, /layout\.Children\.Insert\(2, focus\)/);
-  assert.match(code, /ClearCurrent\(\)/);
-});
-
-test('Today uses the title match for both filtering and highlighting', () => {
-  assert.match(code, /var titleSearch = new TaskTitleSearch\(search\);/);
-  assert.match(code, /if \(titleSearch\.Match\(occurrence\.Title\) is \{ \} highlights\)\s+checklist\.Children\.Add\(OccurrenceRow\(occurrence, Metadata\(occurrence\), checklist: true, highlights: highlights\)\);/);
-  assert.match(code, /var button = Row\(occurrence\.Title, metadata, highlights\);/);
-  assert.match(code, /titleText\.TextHighlighters\.Add\(highlighter\);/);
+  assert.match(code, /titleSearch\.Match\(occurrence\.Title\)/);
   assert.match(code, /highlighter\.Ranges\.Add\(new TextRange \{ StartIndex = span\.Start, Length = span\.Length \}\)/);
 });
 
-test('recent server-confirmed completion and guarded Undo are accessible above the list', () => {
-  assert.match(xaml, /x:Name="LatestCompletion"/);
-  assert.match(xaml, /x:Name="QuickUndo"/);
-  assert.ok(xaml.indexOf('x:Name="QuickUndo"') < xaml.indexOf('x:Name="PageScroll"'));
-  assert.match(code, /Just completed:/);
-  assert.match(code, /QuickUndo"\)\.Click/);
+test('completed history is inline and uses the same independent native checkbox as pending rows', () => {
+  assert.ok(/x:Name="QueueList"[\s\S]*?x:Name="CompletedToggle"[\s\S]*?x:Name="CompletedList" Visibility="Collapsed"/.test(xaml));
+  assert.match(code, /OrderByDescending\(CompletionTime\)/);
+  assert.match(code, /check\.Checked \+=/);
+  assert.match(code, /check\.Unchecked \+=/);
+  assert.match(code, /client\.CompleteAsync\(occurrence, date, ct\)/);
   assert.match(code, /client\.UndoAsync\(occurrence, date, ct\)/);
+  assert.ok(!/ContextFlyout|Set Current|Make current|Content = "Focus"/.test(code));
 });

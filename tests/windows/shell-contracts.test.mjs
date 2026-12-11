@@ -11,7 +11,7 @@ const read = name => {
 
 test('Familiar native shell starts without task data while restoring authentication', () => {
   const xaml = read('Tasks.App/Shell.xaml');
-  for (const name of ['SignInPanel', 'ServerUrl', 'Username', 'Password', 'Workspace', 'CurrentTitle', 'QueueList', 'DailyProgress', 'ConnectionPanel']) {
+  for (const name of ['SignInPanel', 'ServerUrl', 'Username', 'Password', 'Workspace', 'TodayPanel', 'QueueList', 'CompletedList', 'ConnectionPanel']) {
     assert.ok(xaml.includes(`x:Name="${name}"`), `Missing native control ${name}`);
   }
   assert.match(xaml, /x:Name="Workspace"[^>]*Visibility="Collapsed"/);
@@ -20,13 +20,8 @@ test('Familiar native shell starts without task data while restoring authenticat
   assert.doesNotMatch(xaml, /Read for 20 minutes|Water the plants|Desktop design study|data-variant|WebView/);
 });
 
-test('Familiar preserves daily progress and an optional compact Current task bar', () => {
-  const xaml = read('Tasks.App/Shell.xaml');
-  assert.match(xaml, /x:Name="CurrentCard"[^>]*Visibility="Collapsed"/);
-  assert.match(xaml, /<Button x:Name="NotNow"[^>]*Content="Not now"/);
-  assert.match(xaml, /x:Name="MarkDone"[^>]*AutomationProperties.Name="Mark current task done"/);
-  assert.doesNotMatch(xaml, /Text="Waiting for you"/);
-  assert.match(xaml, /<ProgressBar[^>]*x:Name="DailyProgress"/);
+test('Familiar does not include current focus surfaces or a second completion banner', () => {
+  assert.doesNotMatch(read('Tasks.App/Shell.xaml'), /CurrentCard|CurrentTitle|NotNow|QuickUndo|LatestCompletion|DailyProgress/);
 });
 
 test('runtime XAML has unique names and does not require generated code', () => {
@@ -65,7 +60,7 @@ test('Windows session adapter encrypts a single envelope without persisting task
 
 test('native actions use the authenticated client and clear password inputs', () => {
   const code = read('Tasks.App/MainWindow.cs');
-  for (const method of ['SignInAsync', 'RestoreAsync', 'RefreshAsync', 'CompleteAsync', 'UndoAsync', 'SignOutAsync', 'NotNow']) {
+  for (const method of ['SignInAsync', 'RestoreAsync', 'RefreshAsync', 'CompleteAsync', 'UndoAsync', 'SignOutAsync']) {
     assert.ok(code.includes(`client.${method}(`), `Missing wired client action ${method}`);
   }
   assert.match(code, /workspace.SaveAsync\(client, payload, date/);

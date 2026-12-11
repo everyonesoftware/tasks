@@ -45,29 +45,59 @@ export function nextWeeklyDates(startDate, fromDate, interval, days) {
   return dates;
 }
 
+export function scheduleAround({startDate, repeat, interval, weekdays}, on) {
+  const start=midnight(startDate), day=midnight(on), max=midnight('9999-12-31');
+  const iso=value=>Number.isFinite(value) && value<=max ? new Date(value).toISOString().slice(0,10) : null;
+  const empty={current:null,next:null};
+  if (!Number.isFinite(start) || !Number.isFinite(day) || !Number.isInteger(interval) || interval<1 || interval>365) return empty;
+  if (repeat==='weekly') {
+    const days=weekdays ?? [weekdayOf(startDate)];
+    if (!validWeekdays(days)) return empty;
+    const monday=start-(weekdayOf(startDate)-1)*dayMillis, step=interval*7*dayMillis;
+    let current=-Infinity,next=Infinity;
+    for (const weekday of days) {
+      let first=monday+(weekday-1)*dayMillis;
+      if (first<start) first+=step;
+      if (day<first) { next=Math.min(next,first); continue; }
+      const previous=first+Math.floor((day-first)/step)*step;
+      current=Math.max(current,previous); next=Math.min(next,previous+step);
+    }
+    return {current:iso(current),next:iso(next)};
+  }
+  if (day<start) return {current:null,next:startDate};
+  if (repeat==='once') return {current:startDate,next:null};
+  if (repeat==='daily') {
+    const step=interval*dayMillis, current=start+Math.floor((day-start)/step)*step;
+    return {current:iso(current),next:iso(current+step)};
+  }
+  if (repeat!=='monthly' && repeat!=='yearly') return empty;
+  const anchor=new Date(start), date=new Date(day), step=interval*(repeat==='yearly'?12:1);
+  const base=anchor.getUTCFullYear()*12+anchor.getUTCMonth();
+  const occurrence=index=>{
+    const month=base+index*step, y=Math.floor(month/12), m=month%12;
+    const result=new Date(0);
+    result.setUTCFullYear(y,m+1,0);
+    result.setUTCFullYear(y,m,Math.min(result.getUTCDate(),anchor.getUTCDate()));
+    return +result;
+  };
+  let index=Math.floor((date.getUTCFullYear()*12+date.getUTCMonth()-base)/step);
+  if (occurrence(index)>day) index--;
+  return {current:iso(occurrence(index)),next:iso(occurrence(index+1))};
+}
+
 export function readCachedState(raw, date) {
   try {
     const cache = JSON.parse(raw);
     const s = cache?.state;
     const fieldsValid = row => row && ['title','notes','category','repeat'].every(key => typeof row[key] === 'string') && ['once','daily','weekly','monthly','yearly'].includes(row.repeat) && Number.isInteger(row.interval) && row.interval >= 1 && row.interval <= 365 && Number.isInteger(row.priority) && row.priority >= 0 && row.priority <= 2;
-    const isoDate = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value);
+    const isoDate = value => Number.isFinite(midnight(value));
     const taskValid = row => fieldsValid(row) && typeof row.id === 'string' && isoDate(row.startDate) &&
       (row.completionWindow === undefined || (row.completionWindow === true && ['daily','weekly','monthly','yearly'].includes(row.repeat))) &&
       (row.weekdays === undefined || (row.repeat === 'weekly' && validWeekdays(row.weekdays)));
     const occurrenceValid = row => fieldsValid(row) && typeof row.occurrenceId === 'string' && typeof row.taskId === 'string' && isoDate(row.dueDate) && typeof row.completed === 'boolean' && typeof row.overdue === 'boolean' &&
       (row.deadline === undefined || (isoDate(row.deadline) && row.deadline > row.dueDate));
     const p = s?.progress;
-    const valid = s?.date === date && isoDate(date) && ['tasks','today','upcoming'].every(key => Array.isArray(s[key])) && s.tasks.every(taskValid) && s.today.every(occurrenceValid) && s.upcoming.every(occurrenceValid) && p && Number.isInteger(p.completed) && Number.isInteger(p.total) && p.completed >= 0 && p.total >= p.completed && typeof cache.savedAt === 'string';
+    const valid = s?.date === date && isoDate(date) && ['tasks','today','upcoming'].every(key => Array.isArray(s[key])) && s.tasks.every(taskValid) && s.today.every(occurrenceValid) && s.upcoming.every(occurrenceValid) && (s.calendar === undefined || Array.isArray(s.calendar) && s.calendar.every(occurrenceValid)) && p && Number.isInteger(p.completed) && Number.isInteger(p.total) && p.completed >= 0 && p.total >= p.completed && typeof cache.savedAt === 'string';
     return valid ? cache : null;
   } catch { return null; }
-}
-
-export function deferOccurrence(rows, order, currentId) {
-  const ids = orderWaiting(rows, order).map(row => row.occurrenceId);
-  return ids.includes(currentId) ? [...ids.filter(id => id !== currentId), currentId] : ids;
-}
-
-export function orderWaiting(rows, order = []) {
-  const waiting = rows.filter(row => !row.completed);
-  return [...order.map(id => waiting.find(row => row.occurrenceId === id)).filter(Boolean), ...waiting.filter(row => !order.includes(row.occurrenceId))].filter((row, i, all) => all.findIndex(x => x.occurrenceId === row.occurrenceId) === i);
 }

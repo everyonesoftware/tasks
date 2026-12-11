@@ -49,7 +49,7 @@ test('window uses an app-colored draggable title area instead of the classic fra
 test('all navigation destinations have native icons, visible labels and stable accessible names', () => {
   const xaml = read('Tasks.App/Shell.xaml');
   const code = read('Tasks.App/MainWindow.cs');
-  for (const [label, glyph] of [['Today', 'E706'], ['Upcoming', 'E787'], ['Routines', 'E8EE'], ['Settings', 'E713']]) {
+  for (const [label, glyph] of [['Today', 'E706'], ['Upcoming', 'E787'], ['Routines', 'E8EE']]) {
     const button = xaml.match(new RegExp(`<Button x:Name="${label}Nav"[^>]*>[\\s\\S]*?</Button>`))?.[0];
     assert.ok(button, `Missing ${label} navigation content`);
     assert.ok(button.includes(`Glyph="&#x${glyph};"`), `Missing ${label} icon`);
@@ -57,6 +57,8 @@ test('all navigation destinations have native icons, visible labels and stable a
     assert.ok(button.includes(`Text="${label}"`), `Keep ${label} visible`);
     assert.ok(button.includes(`AutomationProperties.Name="${label}"`), `Name ${label} accessibly`);
   }
+  assert.match(xaml, /<StackPanel x:Name="TasksBrand"[\s\S]*?<Path[^>]*Fill="\{StaticResource Mint\}"[\s\S]*?<TextBlock Text="Tasks"/);
+  assert.match(xaml, /x:Name="AddTask"[\s\S]*?x:Name="SearchToggle"[\s\S]*?x:Name="SettingsNav"[^>]*AutomationProperties.Name="Settings"[^>]*><FontIcon[^>]*Glyph="&#xE713;"/);
   assert.ok(!code.includes('(string)nav.Content'), 'Composite icon content must not be cast to a string');
   assert.ok(code.includes('AutomationProperties.SetName(nav, label +'), 'Selection announcements use the destination label');
 });

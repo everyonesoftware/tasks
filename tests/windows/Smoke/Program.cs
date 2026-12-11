@@ -45,10 +45,12 @@ try
     workspace.CancelEdit();
     Check(workspace.ResolveTask(client.State)!.Title == edit.Title && workspace.Mode == "details", "cancel leaves authoritative details unchanged");
     Check(workspace.BeginEdit(client.State), "reopen dedicated edit");
-    workspace.Draft!.Title = "Simplified workspace edit";
+    const string canonicalTitle = "Simplified workspace edit";
+    workspace.Draft!.Title = canonicalTitle + "\u001C";
     workspace.Draft.Repeat = "yearly";
     workspace.Draft.Interval = 2;
     var simplified = workspace.Draft.ToPayload();
+    Check(simplified.Title == canonicalTitle + "\u001C", "Windows sends the trailing separator for server title normalization");
     Check(simplified.Notes == edit.Notes && simplified.Category == edit.Category && simplified.Priority == edit.Priority, "hidden fields preserved by simplified editor");
     var concurrentEdit = edit with { Notes = "Other-client updated notes", Category = "Health", Priority = 0 };
     using (var concurrent = new TasksClient(vault))
@@ -58,12 +60,14 @@ try
     }
     await client.RefreshAsync(date);
     workspace.Update(client.Session, date, client.State);
-    Check(await workspace.SaveAsync(client, simplified, date, () => date) && workspace.Mode == "details" && workspace.ResolveTask(client.State)!.Title == simplified.Title, "confirmed save returns refreshed dedicated details");
+    var saved = await workspace.SaveAsync(client, simplified, date, () => date);
+    Check(workspace.ResolveTask(client.State)!.Title == canonicalTitle, "real server canonicalizes the submitted title in state");
+    Check(saved && workspace.Mode == "details", "canonical title readback confirms save and returns to dedicated details");
     using (var readback = new TasksClient(vault))
     {
         Check(await readback.RestoreAsync(date), "simplified edit independent restore");
         var task = readback.State!.Tasks.Single();
-        Check(task.Title == simplified.Title && task.Notes == concurrentEdit.Notes && task.Category == concurrentEdit.Category && task.Priority == concurrentEdit.Priority && task.Repeat == "yearly" && task.Interval == 2 && task.StartDate == edit.StartDate, "simplified edit preserves other-client hidden updates and schedule server readback");
+        Check(task.Title == canonicalTitle && task.Notes == concurrentEdit.Notes && task.Category == concurrentEdit.Category && task.Priority == concurrentEdit.Priority && task.Repeat == "yearly" && task.Interval == 2 && task.StartDate == edit.StartDate, "simplified edit preserves other-client hidden updates and schedule server readback");
     }
     Check(workspace.Back() == "routines", "back retains real originating list");
     await client.CompleteAsync(client.Waiting.Single(), date);

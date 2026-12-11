@@ -13,13 +13,14 @@ const password = 'acceptance-only-password'; // Public test credential, never a 
 let apiProcess, chrome, socket;
 const checks = [];
 const build = spawnSync('go', ['build', '-o', binary, './cmd/tasks'], {cwd:resolve('.'), encoding:'utf8'});
+assert.ifError(build.error);
 assert.equal(build.status, 0, build.stderr);
 for (const username of ['acceptance', 'second']) {
   const result = spawnSync(binary, ['create-user', '--db', db, '--username', username, '--password-stdin'], {input:password+'\n', encoding:'utf8'});
   assert.equal(result.status, 0, result.stderr);
 }
 try {
-  apiProcess = spawn(binary, ['serve', '--port', '0', '--db', db], {stdio:['ignore','pipe','pipe']});
+  apiProcess = spawn(binary, ['serve', '--port', '0', '--db', db, '--web-root', resolve('apps/web')], {stdio:['ignore','pipe','pipe']});
   let startup = '', apiErrors = '';
   apiProcess.stdout.on('data', chunk => startup += chunk);
   apiProcess.stderr.on('data', chunk => apiErrors += chunk);
@@ -51,12 +52,17 @@ try {
   await new Promise((resolve,reject)=>{socket.addEventListener('open',resolve,{once:true});socket.addEventListener('error',reject,{once:true});});
   let sequence=0;
   const pending=new Map(), runtimeErrors=[];
-  let pausedHealth, omitWeekdayCapability=false, omitWindowCapability=false, weeklyWrites;
+  let pausedHealth, pausedUndo, heldAccountRead, holdAccountRead=false, omitWeekdayCapability=false, omitWindowCapability=false, omitYearlyCapability=false, omitCalendar=false, alteredScheduleTask, weeklyWrites;
   socket.addEventListener('message',event=>{
     const reply=JSON.parse(event.data);
     if(reply.method==='Fetch.requestPaused') {
       const {requestId,request}=reply.params;
       if (request.url.endsWith('/health')) pausedHealth=requestId;
+      else if (request.url.endsWith('/api/occurrences/undo')) pausedUndo=requestId;
+      else if (holdAccountRead && request.url.includes('/api/state?')) {
+        holdAccountRead=false;
+        heldAccountRead=requestId;
+      }
       else handleScheduleCapabilities(reply.params).catch(error=>runtimeErrors.push(error.message));
     }
     if(reply.method==='Network.requestWillBeSent' && weeklyWrites) {
@@ -69,57 +75,38 @@ try {
     clearTimeout(entry.timer);pending.delete(reply.id);
     reply.error?entry.reject(new Error(JSON.stringify(reply.error))):entry.resolve(reply.result);
   });
-  function cdp(method,params={}) {
+  function cdp(method,params={},sessionId) {
     const id=++sequence;
     return new Promise((resolve,reject)=>{
       const timer=setTimeout(()=>{pending.delete(id);reject(new Error('CDP timeout: '+method+' after '+checks.at(-1)));},20000);
-      pending.set(id,{resolve,reject,timer});socket.send(JSON.stringify({id,method,params}));
+      pending.set(id,{resolve,reject,timer});socket.send(JSON.stringify({id,method,params,...(sessionId?{sessionId}:{})}));
     });
   }
-  async function js(expression) {
-    const result=await cdp('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});
+  async function js(expression,sessionId) {
+    const result=await cdp('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true},sessionId);
     assert.ok(!result.exceptionDetails,JSON.stringify(result.exceptionDetails));
     return result.result?.value;
   }
   async function handleScheduleCapabilities({requestId,responseStatusCode}) {
-    if ((omitWeekdayCapability || omitWindowCapability) && responseStatusCode===200) {
+    if ((omitWeekdayCapability || omitWindowCapability || omitYearlyCapability || omitCalendar || alteredScheduleTask) && responseStatusCode===200) {
       const {body,base64Encoded}=await cdp('Fetch.getResponseBody',{requestId});
       const data=JSON.parse(base64Encoded ? Buffer.from(body,'base64').toString() : body);
       if (omitWeekdayCapability) delete data.supportsWeekdays;
       if (omitWindowCapability) delete data.supportsCompletionWindows;
+      if (omitYearlyCapability) delete data.supportsYearlyCompletionWindows;
+      if (omitCalendar) delete data.calendar;
+      const altered=data.tasks.find(task=>task.id===alteredScheduleTask);
+      if (altered) altered.interval++;
       await cdp('Fetch.fulfillRequest',{requestId,responseCode:200,responseHeaders:[{name:'Content-Type',value:'application/json'}],body:Buffer.from(JSON.stringify(data)).toString('base64')});
     } else await cdp('Fetch.continueRequest',{requestId});
   }
   const wait=(expression)=>waitFor(()=>js(expression),expression);
   async function navigate() {
     await cdp('Page.navigate',{url:origin});
-    await wait("document.readyState==='complete' && !!document.querySelector('#auth-form,.focus-card')");
+    await wait("document.readyState==='complete' && !!document.querySelector('#auth-form,#checklist')");
   }
-  async function login(username,passphrase=password) {
-    await js(`document.querySelector('#username').value=${JSON.stringify(username)};document.querySelector('#password').value=${JSON.stringify(passphrase)};document.querySelector('#auth-form').requestSubmit()`);
-  }
-  async function currentTitlePopup(label) {
-    assert.equal(await js("!!document.querySelector('.focus-card h2 button:not(:disabled)')"),true,`${label}: current title is an accessible button`);
-    const title=await js("document.querySelector('.focus-card h2').textContent");
-    for (const key of [null,'Enter',' ']) {
-      await js("document.querySelector('.focus-card h2 button').focus()");
-      if (key === null) {
-        const point=await js("(()=>{const button=document.querySelector('.focus-card h2 button');button.scrollIntoView({block:'center'});const r=button.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()");
-        await cdp('Input.dispatchMouseEvent',{type:'mousePressed',...point,button:'left',clickCount:1});
-        await cdp('Input.dispatchMouseEvent',{type:'mouseReleased',...point,button:'left',clickCount:1});
-      } else {
-        const code=key==='Enter'?'Enter':'Space', windowsVirtualKeyCode=key==='Enter'?13:32;
-        await cdp('Input.dispatchKeyEvent',{type:'keyDown',key,code,windowsVirtualKeyCode,text:key==='Enter'?'\r':' ',unmodifiedText:key==='Enter'?'\r':' '});
-        await cdp('Input.dispatchKeyEvent',{type:'keyUp',key,code,windowsVirtualKeyCode});
-      }
-      assert.equal(await js("document.querySelector('#occurrence-dialog').open"),true,`${label}: ${key === null ? 'pointer' : key === ' ' ? 'Space' : key} opens popup`);
-      assert.equal(await js("document.querySelector('#occurrence-title').textContent"),title);
-      assert.equal(await js("document.querySelector('.focus-card h2').textContent"),title,'activation does not change current');
-      assert.equal(await js("document.querySelector('[data-make-current]').hidden || document.querySelector('#occurrence-complete').hidden"),false,'current popup exposes Make current and Mark done');
-      await js("document.querySelector('[data-close=occurrence-dialog]').click()");
-      await wait("document.activeElement.matches('.focus-card h2 button')");
-    }
-    checks.push(`${label}: current title opens existing popup by pointer, Enter and Space; focus restored`);
+  async function login(username,passphrase=password,sessionId) {
+    await js(`document.querySelector('#username').value=${JSON.stringify(username)};document.querySelector('#password').value=${JSON.stringify(passphrase)};document.querySelector('#auth-form').requestSubmit()`,sessionId);
   }
   await cdp('Page.bringToFront');
   await cdp('Network.enable');await cdp('Runtime.enable');
@@ -143,7 +130,8 @@ try {
   checks.push('Tasks title, accessible brand and sign-in copy');
   assert.ok(await js("document.querySelector('#password').value==='' && document.querySelector('#server-origin').readOnly"));
   checks.push('first-login and current origin');
-  await login('acceptance');await wait("!!document.querySelector('[data-complete]')");
+  await login('acceptance');await wait("document.querySelector('#view').textContent.includes('API acceptance task')");
+  assert.ok(await js("!!document.querySelector('#checklist [role=checkbox]') && !document.querySelector('.focus-card')"),'authenticated Today renders a checklist instead of Focus');
   await waitFor(()=>!!pausedHealth,'paused health request');
   await js("document.querySelector('[data-view=settings]').click()");
   assert.equal(await js("document.querySelector('#current-version-heading').textContent"),'Current Version: Checking…','unresolved metadata never invents an installed version');
@@ -158,90 +146,188 @@ try {
   assert.ok(!(await js('document.cookie')).includes('daymark_session'));
   assert.ok(await js('localStorage.length===0 && sessionStorage.length===0'));
   checks.push('HttpOnly cookie, XSS escaping and no browser task/credential storage');
-  await currentTitlePopup('Multiple tasks');
-  const initialCurrent=await js("document.querySelector('.focus-card h2').textContent");
-  const pickedTitle=await js("document.querySelector('[data-pick] strong').textContent");
-  await js("document.querySelector('[data-pick]').click()");
-  assert.equal(await js("!!document.querySelector('#occurrence-dialog[open]')"),true,'queue click opens task popup');
-  assert.equal(await js("document.querySelector('.focus-card h2').textContent"),initialCurrent,'opening popup does not change current');
-  await js("document.querySelector('[data-make-current]').click()");
-  assert.equal(await js("document.querySelector('.focus-card h2').textContent"),pickedTitle);
-  await js("document.querySelector('[data-pick]').click();document.querySelector('#occurrence-complete').click()");await wait("document.querySelector('progress').value===1");
-  checks.push('queue popup opens without selecting; explicit Make current and Mark done');
-  assert.equal((await api('/api/state',undefined,token)).progress.completed,1);
-  await js("document.querySelector('#completed').open=true");
-  await delay(100);
-  await js("document.querySelector('[data-view=routines]').click();document.querySelector('[data-view=today]').click()");
-  assert.equal(await js("document.querySelector('#completed').open"),true,'explicit completed expansion survives navigation');
-  await js("window.dispatchEvent(new Event('focus'))");await wait("document.querySelector('#view').getAttribute('aria-busy')==='false'");
-  assert.equal(await js("document.querySelector('#completed').open"),true,'expansion survives refresh');
-  await js("document.querySelector('#completed [data-pick]').click()");
-  assert.equal(await js("document.querySelector('[data-make-current]').hidden"),true);
-  assert.equal(await js("document.querySelector('#occurrence-complete').textContent"),'Undo');
-  await js("document.querySelector('#occurrence-complete').click()");await wait("document.querySelector('progress').value===0");
-  checks.push('completed popup Undo without Make current; expansion survives refresh/navigation');
-  assert.equal((await api('/api/state',undefined,token)).progress.completed,0);
-  assert.equal(await js("(()=>{const item=document.querySelector('.queue-item');const row=item.querySelector('.queue-row').getBoundingClientRect(), menu=item.querySelector('.menu-trigger').getBoundingClientRect();return menu.top>=row.top && menu.bottom<=row.bottom})()"),true,'queue menu sits alongside row, not below');
-  await js("document.querySelector('[data-pick]').closest('.queue-item').querySelector('[data-menu-trigger]').click()");
-  assert.equal(await js("document.activeElement.textContent"),'Edit task');
-  await js("document.activeElement.click();document.querySelector('#title').value='Edited from queue';document.querySelector('#notes').value='Persisted queue notes';document.querySelector('#task-form').requestSubmit()");
-  await wait("document.querySelector('#notice').textContent==='Task updated.'");
-  assert.ok((await api('/api/state',undefined,token)).tasks.some(t=>t.title==='Edited from queue' && t.notes==='Persisted queue notes'));
-  assert.equal(await js("!!document.querySelector('button button')"),false);
-  checks.push('accessible queue menu reuses editor and persists title/notes without nested buttons');
-  // Revalidate an already-open popup after another client completes its occurrence.
-  const stale=await js("document.querySelector('#view [data-pick]').dataset.pick");
-  await js("document.querySelector('#view [data-pick]').click()");
-  const staleRow=(await api('/api/state',undefined,token)).today.find(row=>row.occurrenceId===stale);
-  await api('/api/occurrences/complete',{taskId:staleRow.taskId,dueDate:staleRow.dueDate,date:today},token);
-  await js("window.dispatchEvent(new Event('focus'))");
-  await wait("document.querySelector('#occurrence-complete').textContent==='Undo'");
-  assert.equal(await js("document.querySelector('[data-make-current]').hidden"),true);
-  await js("document.querySelector('#occurrence-complete').click()");await wait("document.querySelector('progress').value===0");
-  const tomorrowDate=new Date(now);tomorrowDate.setDate(tomorrowDate.getDate()+1);
-  const tomorrow=`${tomorrowDate.getFullYear()}-${String(tomorrowDate.getMonth()+1).padStart(2,'0')}-${String(tomorrowDate.getDate()).padStart(2,'0')}`;
-  await api('/api/tasks',{title:'Future only',notes:'Not early',category:'Testing',repeat:'once',interval:1,startDate:tomorrow,priority:0},token);
-  await delay(200);
-  await js("window.dispatchEvent(new Event('focus'))");await wait("document.querySelector('#view').getAttribute('aria-busy')==='false'");
-  await js("document.querySelector('[data-view=upcoming]').click()");
-  assert.equal(await js("new Set([...document.querySelectorAll('.menu-dropdown')].map(el=>el.id)).size===document.querySelectorAll('.menu-dropdown').length"),true,'each occurrence menu has a unique controlled target');
-  await wait("[...document.querySelectorAll('[data-pick]')].some(b=>b.textContent.includes('Future only'))");
-  await js("[...document.querySelectorAll('[data-pick]')].find(b=>b.textContent.includes('Future only')).click()");
-  assert.ok(await js("document.querySelector('[data-make-current]').hidden && document.querySelector('#occurrence-complete').hidden"));
-  await js("document.querySelector('[data-close=occurrence-dialog]').click();document.querySelector('[data-view=today]').click();document.querySelector('#view [data-complete]').click()");
-  await wait("document.querySelector('progress').value===1");
-  await js("document.querySelector('#completed').open=false;document.querySelector('[data-view=routines]').click();document.querySelector('[data-view=today]').click()");
+  const todayState=()=>api(`/api/state?date=${today}`,undefined,token);
+  const click=selector=>js(`document.querySelector(${JSON.stringify(selector)}).click()`);
+  const exists=selector=>js(`!!document.querySelector(${JSON.stringify(selector)})`);
+  const waitForSelector=selector=>wait(`!!document.querySelector(${JSON.stringify(selector)})`);
+  const select=(attr,id)=>`[data-${attr}="${id}"]`;
+  const pick=id=>select('pick',id), check=id=>select('complete',id), restore=id=>select('undo',id);
+  const refreshBrowser=async()=>{
+    await js("window.dispatchEvent(new Event('focus'))");
+    await wait("document.querySelector('#view').getAttribute('aria-busy')==='false'");
+  };
+  const dateAt=offset=>new Date(Date.parse(`${today}T00:00:00Z`)+offset*86400000).toISOString().slice(0,10);
+  const create=(title,data)=>api('/api/tasks',{title,startDate:today,...data},token);
+  const complete=(task,dueDate=today,date=today)=>api('/api/occurrences/complete',{taskId:task.id,dueDate,date},token);
+  const open=title=>js(`[...document.querySelectorAll('[data-pick],[data-task-open]')].find(el=>el.querySelector('strong').textContent===${JSON.stringify(title)}).click()`);
+  const screenshotOf=async name=>{
+    const path=join(root,name+'.png');
+    await writeFile(path,Buffer.from((await cdp('Page.captureScreenshot',{format:'png'})).data,'base64'));
+    return path;
+  };
+  async function pointer(selector) {
+    const point=await js(`(async()=>{const el=document.querySelector(${JSON.stringify(selector)});el.scrollIntoView({block:'center'});await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));const r=el.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`);
+    await cdp('Input.dispatchMouseEvent',{type:'mousePressed',...point,button:'left',clickCount:1});
+    await cdp('Input.dispatchMouseEvent',{type:'mouseReleased',...point,button:'left',clickCount:1});
+  }
+  async function key(key) {
+    const [code,windowsVirtualKeyCode,text]=({Enter:['Enter',13,'\r'],' ':['Space',32,' '],Escape:['Escape',27,'']})[key];
+    await cdp('Input.dispatchKeyEvent',{type:'keyDown',key,code,windowsVirtualKeyCode,...(text?{text}:{})});
+    await cdp('Input.dispatchKeyEvent',{type:'keyUp',key,code,windowsVirtualKeyCode});
+  }
+  const enterOn=async(selector,character)=>{ await js(`document.querySelector(${JSON.stringify(selector)}).focus()`); await key(character); };
+  const overdue=await create('🦊 Return spare key',{repeat:'once',startDate:dateAt(-35)});
+  const early=await create('Prior day completion',{repeat:'daily',interval:7,startDate:dateAt(-1),completionWindow:true});
+  await complete(early,dateAt(-1),dateAt(-1));
+  const windows=[];
+  for (const interval of [2,8,9,31,32]) windows.push(await create(`Window ${interval-1}`,{repeat:'daily',interval,completionWindow:true,priority:2}));
+  const future=await create('Future only',{repeat:'once',startDate:dateAt(1)});
+  const futureWindow=await create('Future window',{repeat:'daily',interval:2,startDate:dateAt(1),completionWindow:true});
+  const superseded=await create('Historical occurrence',{repeat:'daily',startDate:dateAt(-1)});
+  await complete(superseded,dateAt(-1));
+  const [near,seven,eight,thirty,far]=windows;
+  await refreshBrowser();
+  assert.deepEqual(await js("[...document.querySelectorAll('[data-group]')].map(g=>g.dataset.group)"),['overdue','today','soon','later','windows']);
+  for (const [task,offset,group] of [[near,1,'soon'],[seven,7,'soon'],[eight,8,'later'],[thirty,30,'later'],[far,31,'windows']]) {
+    assert.ok(await exists(`[data-group=${group}] ${pick(`${task.id}@${today}`)} time[datetime="${dateAt(offset)}"]`));
+  }
+  assert.equal(await exists(pick(`${future.id}@${dateAt(1)}`)),false);
+  assert.equal(await exists(pick(`${futureWindow.id}@${dateAt(1)}`)),false);
+  assert.equal(await exists('[data-menu-trigger]'),false);
   assert.equal(await js("document.querySelector('#completed').open"),false);
-  await js("document.querySelector('[data-undo]').click()");await wait("document.querySelector('progress').value===0");
-  checks.push('stale popup revalidates completion; future popup has no early actions; explicit collapse retained');
-  const archivedOccurrence=await js("document.querySelector('#view [data-pick]').dataset.pick");
-  const archiveStaleRow=(await api('/api/state',undefined,token)).today.find(row=>row.occurrenceId===archivedOccurrence);
-  await js("document.querySelector('#view [data-pick]').click()");
-  await api('/api/tasks/'+encodeURIComponent(archiveStaleRow.taskId),undefined,token,'DELETE');
-  await js("document.querySelector('#occurrence-complete').click()");
-  await wait("document.querySelector('#view').getAttribute('aria-busy')==='false'");
-  assert.equal(await js("!!document.querySelector('#occurrence-dialog[open] [role=alert]:not([hidden])')"),true,'failed popup write is explained inside modal');
-  await js("window.dispatchEvent(new Event('focus'))");await wait("!document.querySelector('#occurrence-dialog').open");
-  checks.push('archived stale popup write reports failure inside modal; refresh removes unavailable occurrence');
-  await js("document.querySelector('[data-view=routines]').click()");
-  assert.equal(await js("document.querySelectorAll('.task-row [data-task-open]').length===document.querySelectorAll('.task-row').length"),true,'every routine row opens task details');
-  await js("document.querySelector('[data-task-open]').click()");
-  assert.equal(await js("document.querySelector('#occurrence-dialog').open"),true);
-  await js("document.querySelector('[data-close=occurrence-dialog]').click();document.querySelector('[data-menu-trigger]').click();document.activeElement.click();document.querySelector('#title').value='Unsaved refresh draft'");
-  await cdp('Network.setBlockedURLs',{urls:['*/api/auth/session']});
-  await js("window.dispatchEvent(new Event('focus'))");
-  await wait("!!document.querySelector('#retry')");
-  assert.ok(await js("document.querySelector('#task-dialog').open && document.querySelector('#title').value==='Unsaved refresh draft' && document.querySelector('#save-task').disabled"),'connection loss preserves editor draft while locking save');
+  assert.equal(await exists(pick(`${early.id}@${dateAt(-1)}`)),false,'prior-day window counts but stays outside Completed today');
+  const rails=()=>js("[...document.querySelectorAll('progress')].map(p=>[p.closest('[data-group]').dataset.group,p.value,p.max])");
+  assert.deepEqual(await rails(),[['today',0,4],['soon',1,3],['later',0,2]]);
+  checks.push('real calendar cohort, overdue first, due-date boundaries 7/8 and 30/31, prior-day completion denominator, no future expansion');
+
+  const captureDetails=[];
+  for (const [width,height] of [[320,540],[1440,850]]) {
+    await cdp('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:width<620});
+    const overdueId=`${overdue.id}@${dateAt(-35)}`;
+    const listSize=await js("document.querySelector('.checklist-row .check-box').getBoundingClientRect().width");
+    await enterOn(pick(overdueId),'Enter');
+    const measured=await js(`(()=>{const box=document.querySelector('.detail-title .check-box').getBoundingClientRect(), title=document.querySelector('.detail-title h1').getBoundingClientRect();
+      const edit=document.querySelector('.detail-actions [data-edit]').getBoundingClientRect(), more=document.querySelector('.detail-actions [data-menu-trigger]').getBoundingClientRect();
+      return {size:box.width,offset:Math.abs((box.top+box.bottom-title.top-title.bottom)/2),ordered:box.right<title.left && edit.right<=more.left};})()`);
+    assert.deepEqual(measured,{size:28,offset:0,ordered:true});
+    assert.equal(listSize,19);
+    assert.equal(await exists('#task-details footer'),false);
+    const useKeyboard=width===320;
+    await (useKeyboard?enterOn(check(overdueId),' '):pointer(check(overdueId)));
+    await waitForSelector(`#task-details ${restore(overdueId)}`);
+    assert.equal(await js("document.activeElement.getAttribute('aria-checked')"),'true');
+    assert.ok((await todayState()).calendar.find(r=>r.occurrenceId===overdueId).completed);
+    captureDetails.push(await screenshotOf(`web-details-${width}`));
+    if (useKeyboard) {
+      await cdp('Fetch.enable',{patterns:[{urlPattern:'*/api/occurrences/undo',requestStage:'Request'}]});
+      try {
+        await enterOn(restore(overdueId),' ');
+        await waitFor(()=>pausedUndo,'held Undo request');
+        assert.ok(await exists(`#task-details ${restore(overdueId)}[aria-checked=true]:disabled`),'keep the checkbox checked and locked while awaiting confirmation');
+        await cdp('Fetch.fulfillRequest',{requestId:pausedUndo,responseCode:409,body:Buffer.from('{}').toString('base64')});
+        pausedUndo=null;
+        await waitForSelector(`#task-details ${restore(overdueId)}:not(:disabled)`);
+        assert.match(await js("document.querySelector('#notice').textContent"),/409/);
+        assert.ok((await todayState()).calendar.find(r=>r.occurrenceId===overdueId).completed);
+      } finally {
+        if (pausedUndo) await cdp('Fetch.failRequest',{requestId:pausedUndo,errorReason:'Aborted'});
+        await cdp('Fetch.disable');
+      }
+    }
+    await (useKeyboard?enterOn(restore(overdueId),' '):pointer(restore(overdueId)));
+    await waitForSelector(`#task-details ${check(overdueId)}`);
+    assert.equal(await js("document.activeElement.getAttribute('aria-checked')"),'false');
+    assert.equal((await todayState()).calendar.find(r=>r.occurrenceId===overdueId).completed,false);
+    await pointer('[data-task-back]');
+    assert.equal(await js('document.activeElement.dataset.pick'),overdueId);
+  }
+  checks.push('19px row and centered 28px details checkbox at 320/1440px; pointer and Space toggle exact occurrences with focus and API readback');
+  const firstRail=await rails();
+  for (const task of [near,seven,eight,thirty]) {
+    await pointer(check(`${task.id}@${today}`));
+    await waitForSelector(restore(`${task.id}@${today}`));
+  }
+  assert.deepEqual(await rails(),[firstRail[0],['soon',3,3],['later',2,2]]);
+  assert.deepEqual(await js("[...document.querySelectorAll('[data-pace=soon],[data-pace=later]')].map(e=>e.textContent)"),['All done','All done']);
+  assert.equal(await exists('#completed [data-menu-trigger]'),false);
+  await click('#completed summary');
+  assert.equal(await js("document.querySelector('#completed [data-row]').dataset.row"),`${thirty.id}@${today}`);
+  assert.equal(await exists(`#completed ${restore(`${superseded.id}@${dateAt(-1)}`)}`),false);
+  assert.ok(await exists(`#completed .done-row:has(${pick(`${superseded.id}@${dateAt(-1)}`)}) .readonly`));
+  for (const [task,group] of [[near,'soon'],[thirty,'later']]) {
+    const id=`${task.id}@${today}`;
+    await enterOn(restore(id),' ');
+    await waitForSelector(`[data-group=${group}] ${check(id)}`);
+    assert.equal(await js('document.activeElement.dataset.complete'),id);
+    assert.equal((await todayState()).calendar.find(r=>r.occurrenceId===id).completed,false);
+  }
+  await click('[data-view=routines]'); await click('[data-view=today]'); await refreshBrowser();
+  assert.ok(await js("document.querySelector('#completed').open"));
+  checks.push('stable per-group mint rails, All done, newest-first history, read-only superseded completion, exact grouped Undo and disclosure retained');
+
+  await cdp('Emulation.setDeviceMetricsOverride',{width:390,height:480,deviceScaleFactor:1,mobile:true});
+  await click('#completed summary');
+  await click('[data-group-toggle=overdue]');
+  await pointer('#toggle-search');
+  const beforeSearch=await rails();
+  const top=await js("document.querySelector('#scroll').scrollTop=125;document.querySelector('#scroll').scrollTop");
+  assert.ok(top>0);
+  assert.ok(await js("document.querySelector('#query').getBoundingClientRect().top>=0"));
+  await cdp('Input.insertText',{text:'sPaRe REturn'});
+  await wait("document.querySelector('#checklist mark')?.textContent.toLowerCase()==='return'");
+  assert.deepEqual(await rails(),beforeSearch);
+  assert.equal(await js("document.querySelector('[data-group-toggle=overdue]').getAttribute('aria-expanded')"),'true');
+  assert.deepEqual(await js("[...document.querySelectorAll('#group-overdue mark')].map(e=>e.textContent)"),['Return','spare']);
+  await pointer('#clear-search');
+  assert.equal(await js("document.querySelector('#scroll').scrollTop"),top);
+  assert.equal(await js("document.querySelector('[data-group-toggle=overdue]').getAttribute('aria-expanded')"),'false');
+  assert.equal(await js("document.querySelector('#completed').open"),false);
+  await pointer('#toggle-search');
+  assert.ok(await js("document.querySelector('#search-bar').hidden"));
+  await click('[data-group-toggle=overdue]');
+  const phoneChecklist=await screenshotOf('web-checklist-390');
+  checks.push('sticky toggleable search, mixed-case multi-term exact highlighting, stable rail denominators, group and archive disclosure and scroll restored');
+  await click('[data-view=upcoming]');
+  const futureTiming=pick(`${futureWindow.id}@${dateAt(1)}`);
+  assert.ok(await exists(`${futureTiming} small time[datetime="${dateAt(2)}"]`),'Upcoming shows the window deadline rather than calling its opening date due');
+  await open('Future only');
+  assert.equal(await exists('#task-details [role=checkbox]'),false);
+  await click('[data-task-back]');
+  assert.equal(await js('document.activeElement.dataset.pick'),`${future.id}@${dateAt(1)}`);
+  const edited=(await todayState()).tasks.find(t=>t.title==='API acceptance task');
+  const id=`${edited.id}@${today}`;
+  await click('[data-view=today]'); await click(pick(id)); await pointer('#task-details [data-edit]');
+  assert.equal(await js('document.activeElement.id'),'title');
+  await js("document.querySelector('#title').value='Unsaved refresh draft'");
+  await cdp('Network.setBlockedURLs',{urls:['*/api/state*']});
+  await refreshBrowser();
+  assert.ok(await js("!document.querySelector('#task-editor').hidden && document.querySelector('#title').value==='Unsaved refresh draft' && document.querySelector('#save-task').disabled"));
   await cdp('Network.setBlockedURLs',{urls:[]});
-  await js("document.querySelector('#retry').click()");await wait("!document.querySelector('#save-task').disabled");
+  await click('#retry'); await wait("!document.querySelector('#save-task').disabled");
+  await key('Escape'); await waitForSelector('#discard-dialog[open]');
+  await click('[data-close=discard-dialog]');
   assert.equal(await js("document.querySelector('#title').value"),'Unsaved refresh draft');
-  await js("document.querySelector('[data-close=task-dialog]').click()");await delay(100);
-  assert.equal(await js("document.activeElement.matches('[data-menu-trigger]')"),true,'editor cancellation restores originating menu trigger after refresh');
-  await js("document.activeElement.click();document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))");
-  assert.equal(await js("document.activeElement.matches('[data-menu-trigger]') && document.activeElement.getAttribute('aria-expanded')==='false'"),true,'Escape closes row menu and restores trigger');
-  await js("document.querySelector('[data-view=today]').click()");
-  checks.push('routine row popup; disconnected editor draft retained, save locked, reconnect preserves draft');
-  checks.push('completion and undo independently read back');
+  await click('#task-editor .task-back'); await click('#confirm-discard');
+  assert.equal(await js("document.activeElement.getAttribute('aria-label')"),'Edit task');
+  assert.equal((await todayState()).tasks.find(t=>t.id===edited.id).title,edited.title);
+  await pointer('#task-details [data-edit]');
+  assert.equal(await exists('#task-form :is([name=notes],[name=category],[name=priority])'),false);
+  await js("document.querySelector('#title').value='Edited inline';document.querySelector('#task-form').requestSubmit()");
+  await wait("document.querySelector('#task-details h1')?.textContent==='Edited inline'");
+  const readEdited=(await todayState()).tasks.find(t=>t.id===edited.id);
+  assert.deepEqual([readEdited.title,readEdited.notes,readEdited.category,readEdited.priority],['Edited inline',edited.notes,edited.category,edited.priority]);
+  await pointer(`#task-details ${check(id)}`); await waitForSelector(`#task-details ${restore(id)}`);
+  await pointer('#task-details [data-menu-trigger]');
+  assert.deepEqual(await js("[...document.querySelectorAll('#task-details .menu-dropdown button')].map(x=>x.textContent)"),['Delete task']);
+  const detailMenu=await screenshotOf('web-details-menu-390');
+  await pointer('#task-details [data-archive]'); await click('[data-close=archive-dialog]');
+  assert.ok((await todayState()).tasks.some(t=>t.id===edited.id));
+  await pointer('#task-details [data-menu-trigger]'); await pointer('#task-details [data-archive]');
+  await pointer('#confirm-archive'); await waitForSelector('#checklist');
+  assert.equal((await todayState()).tasks.some(t=>t.id===edited.id),false);
+  assert.ok((await api('/api/export',undefined,token)).completions.some(row=>row.taskId===edited.id && row.dueDate===today));
+  await cdp('Emulation.clearDeviceMetricsOverride');
+  checks.push('future details read-only, inline edit/discard/reconnect, hidden fields preserved, delete-only menu with cancel and archive preserving API history');
   await js("document.querySelector('[data-view=settings]').click()");
   const buildVersion=(await api('/health')).version;
   assert.equal(await js("document.querySelector('#current-version-heading')?.textContent"),'Current Version: '+buildVersion,'Settings heading uses the actual /health version');
@@ -265,55 +351,84 @@ try {
     assert.equal(layout.padding,'22px');
     assert.ok(layout.height<=150,'version card stays compact even on a narrow phone');
     assert.ok(layout.below && layout.inside && !layout.overflow && layout.connection,`Settings layout and connection controls at ${width}px`);
-    await js('window.scrollTo(0,document.documentElement.scrollHeight)');
-    assert.ok(await js("(()=>{const card=document.querySelector('.version-card').getBoundingClientRect();const nav=document.querySelector('#navigation').getBoundingClientRect();return card.top>=0 && card.bottom<=innerHeight && (innerWidth>=760 || card.bottom<=nav.top)})()"),'version card scrolls completely above fixed phone navigation');
+    await js("document.querySelector('.version-card').scrollIntoView({block:'end'})");
+    assert.ok(await js("(()=>{const card=document.querySelector('.version-card').getBoundingClientRect();const nav=document.querySelector('#navigation').getBoundingClientRect();return card.top>=0 && card.bottom<=innerHeight && (innerWidth>620 || card.bottom<=nav.top)})()"),'version card scrolls completely above fixed phone navigation');
     const path=join(root,`web-settings-${width}.png`);
     await writeFile(path,Buffer.from((await cdp('Page.captureScreenshot',{format:'png'})).data,'base64'));
     settingsScreenshots.push(path);
-    await js('window.scrollTo(0,0)');
+    await js("document.querySelector('#scroll').scrollTop=0");
   }
   await cdp('Emulation.clearDeviceMetricsOverride');
   checks.push('filled compact slate version card below heading, intact connection controls, no overflow at 320/390/1440px');
-  await js("document.querySelector('[data-view=today]').click();document.querySelector('#view [data-complete]').click()");await wait("document.querySelector('progress').value===1");
-  await js("document.querySelector('#completed').open=true;document.querySelector('[data-undo]').click()");await wait("document.querySelector('progress').value===0");
   await js("document.querySelector('[data-view=settings]').click();document.querySelector('#edit-connection').click();window.confirm=()=>true");
   await login('second','intentionally-wrong');await wait("document.querySelector('#auth-error')?.textContent.includes('Invalid')");
   assert.equal(await js("fetch('/api/auth/session').then(r=>r.json()).then(x=>x.username)"),'acceptance');
   await js("document.querySelector('#cancel-connection').click();document.querySelector('#edit-connection').click();window.confirmedSwitches=0;window.confirm=()=>{window.confirmedSwitches++;return true}");
-  await login('second');await wait("!!document.querySelector('.focus-card')");
+  await login('second');await wait("!!document.querySelector('#checklist')");
   assert.equal(await js('window.confirmedSwitches'),1);
   assert.equal(await js("fetch('/api/state').then(r=>r.json()).then(x=>x.tasks.length)"),0);
   checks.push('failed credentials preserve session and confirmed account switch isolates data');
+  await click('[data-view=settings]');
+  await click('#edit-connection');
+  await login('acceptance'); await waitForSelector('#checklist');
+  assert.equal(await js("document.querySelector('#completed').open"),false,'history disclosure resets on account switch');
   const secondToken=(await api('/api/auth/login',{username:'second',password})).token;
-  await api('/api/tasks',{title:'Single current task',notes:'Only task in this isolated account',category:'Testing',repeat:'once',interval:1,startDate:today,priority:0},secondToken);
-  await js("window.dispatchEvent(new Event('focus'))");await wait("!!document.querySelector('.focus-card h2 button')");
-  assert.equal((await api('/api/state',undefined,secondToken)).today.length,1);
-  assert.equal(await js("document.querySelectorAll('.queue-row').length"),0);
-  await currentTitlePopup('Single task');
-  await js("document.querySelector('.focus-card h2 button').click()");
-  const currentPopupScreenshot=join(root,'web-current-task-popup.png');
-  await writeFile(currentPopupScreenshot,Buffer.from((await cdp('Page.captureScreenshot',{format:'png'})).data,'base64'));
-  await js("document.querySelector('[data-make-current]').click()");
-  assert.equal(await js("document.querySelector('.focus-card h2').textContent"),'Single current task');
-  await js("document.querySelector('.focus-card h2 button').click();document.querySelector('#occurrence-complete').click()");
-  await wait("document.querySelector('progress').value===1");
-  assert.equal((await api('/api/state',undefined,secondToken)).progress.completed,1,'single current popup completion independently read back');
-  checks.push('single current popup Make current and Mark done with independent API readback');
-  await js("document.querySelector('[data-view=settings]').click();document.querySelector('#edit-connection').click()");
-  await login('acceptance');await wait("!!document.querySelector('[data-complete]')");
-  await js("document.querySelector('#view [data-complete]').click()");await wait("document.querySelector('progress').value===1");
-  assert.equal(await js("document.querySelector('#completed').open"),false,'completed disclosure resets on account replacement');
-  await js("document.querySelector('[data-undo]').click()");await wait("document.querySelector('progress').value===0");
-  checks.push('completed disclosure resets after account switch');
-  await js("document.querySelector('#add-task').click();document.querySelector('#title').value='Created in browser';document.querySelector('#task-form').requestSubmit()");
-  await wait("document.querySelector('#notice').textContent.includes('Task added')");
-  assert.ok((await api('/api/state',undefined,token)).tasks.some(t=>t.title==='Created in browser'));
-  checks.push('browser task creation independently read back');
-  await js("document.querySelector('[data-view=routines]').click();const row=[...document.querySelectorAll('.task-row')].find(row=>row.textContent.includes('Created in browser'));row.querySelector('[data-menu-trigger]').click();row.querySelector('[data-archive]').click()");
-  assert.equal(await js("document.querySelector('#archive-dialog').open"),true);
-  await js("document.querySelector('#confirm-archive').click()");await wait("document.querySelector('#notice').textContent.includes('Task archived')");
-  assert.ok(!(await api('/api/state',undefined,token)).tasks.some(t=>t.title==='Created in browser'));
-  checks.push('per-task archive menu uses existing confirmation and independent deletion readback');
+  const secondTask=await api('/api/tasks',{title:'Second account only',startDate:today},secondToken);
+  const {targetId:switchTarget}=await cdp('Target.createTarget',{url:origin});
+  try {
+    const {sessionId}=await cdp('Target.attachToTarget',{targetId:switchTarget,flatten:true});
+    const waitInTab=(expression,label)=>waitFor(()=>js(expression,sessionId),label);
+    const prepareSwitch=async()=>{
+      await js("document.querySelector('#settings').click();window.confirm=()=>true",sessionId);
+      await waitInTab("!!document.querySelector('#edit-connection:not(:disabled)')",'connection settings ready in second tab');
+      await js("document.querySelector('#edit-connection').click()",sessionId);
+      await waitInTab("!!document.querySelector('#auth-form')",'second-tab sign-in form');
+    };
+    const holdRefresh=async draft=>{
+      await click('#add-task');
+      heldAccountRead=null; holdAccountRead=true;
+      await js(`document.querySelector('#title').value=${JSON.stringify(draft)};window.dispatchEvent(new Event('focus'))`);
+      await waitFor(()=>heldAccountRead,'held state response in original tab');
+    };
+    const queueSwitch=async(username,current)=>{
+      await login(username,password,sessionId);
+      await waitInTab("navigator.locks.query().then(({pending})=>pending.some(lock=>lock.name==='tasks-cookie-write'))",'second-tab sign-in queued behind refresh');
+      assert.equal(await js("fetch('/api/auth/session').then(r=>r.json()).then(x=>x.username)",sessionId),current,'the cookie must not change while refresh is held');
+    };
+    const waitForSwitch=async title=>{
+      await waitInTab(`document.querySelector('#view')?.textContent.includes(${JSON.stringify(title)})`,'second tab switched account');
+    };
+    await waitInTab("document.querySelector('#view')?.textContent.includes('Weekly acceptance')",'second tab loaded original account');
+    await prepareSwitch();
+    await cdp('Fetch.enable',{patterns:[{urlPattern:'*/api/state?*',requestStage:'Response'}]});
+    await holdRefresh('Private unsaved draft');
+    await queueSwitch('second','acceptance');
+    await cdp('Fetch.continueRequest',{requestId:heldAccountRead});
+    await waitForSwitch('Second account only');
+    await wait("document.querySelector('#view').getAttribute('aria-busy')==='false'");
+    await js("window.dispatchEvent(new Event('focus'))");
+    await wait("document.querySelector('#view').textContent.includes('Second account only')");
+    assert.ok(await js("document.querySelector('#task-editor').hidden && document.querySelector('#title').value===''"),'the replaced account must not retain the private draft');
+
+    await prepareSwitch();
+    await holdRefresh('Wrong account draft');
+    await queueSwitch('acceptance','second');
+    weeklyWrites=[];
+    await js("document.querySelector('#task-form').requestSubmit()");
+    await waitFor(()=>js("navigator.locks.query().then(({pending})=>pending.filter(lock=>lock.name==='tasks-cookie-write').length===2)"),'stale create queued behind the account switch');
+    await cdp('Fetch.continueRequest',{requestId:heldAccountRead});
+    await waitForSwitch('Weekly acceptance');
+    await wait("document.querySelector('#title').value==='' && document.querySelector('#task-editor').hidden");
+    await wait("document.querySelector('#view').textContent.includes('Weekly acceptance') && document.querySelector('#view').getAttribute('aria-busy')==='false'");
+    assert.deepEqual(weeklyWrites,[],'a stale draft is not sent to either account');
+    weeklyWrites=null;
+    assert.deepEqual((await api('/api/state',undefined,secondToken)).tasks.map(t=>t.id),[secondTask.id]);
+    assert.ok(!(await todayState()).tasks.some(t=>t.title==='Wrong account draft'));
+  } finally {
+    await cdp('Fetch.disable');
+    await cdp('Target.closeTarget',{targetId:switchTarget});
+  }
+  checks.push('held refresh serializes real second-tab cookie changes; account replacement clears drafts and rejects a queued stale create');
   const dayNames=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
   const weekdaySelector='#weekdays input[type=checkbox]';
   const selectedDays=()=>js(`Array.from(document.querySelectorAll('${weekdaySelector}:checked'), box=>box.getAttribute('aria-label'))`);
@@ -324,11 +439,6 @@ try {
     field.dispatchEvent(new Event('change',{bubbles:true}));
   }`);
   const dayBox=name=>`${weekdaySelector}[aria-label=${name}]`;
-  async function pointer(selector) {
-    const point=await js(`(()=>{const el=document.querySelector(${JSON.stringify(selector)});el.scrollIntoView({block:'center'});const r=el.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`);
-    await cdp('Input.dispatchMouseEvent',{type:'mousePressed',...point,button:'left',clickCount:1});
-    await cdp('Input.dispatchMouseEvent',{type:'mouseReleased',...point,button:'left',clickCount:1});
-  }
   const todayUTC=new Date(`${today}T00:00:00Z`);
   const daysToThursday=(4-todayUTC.getUTCDay()+7)%7+7;
   function fixtureDate(days) {
@@ -337,14 +447,11 @@ try {
     return date.toISOString().slice(0,10);
   }
   const previewDates=()=>js("Array.from(document.querySelectorAll('#weekly-preview time'),date=>date.dateTime)");
-  const weeklyTitle='Week strip browser acceptance';
+  const weeklyTitle='Week strip browser acceptance — café 🗓';
   await cdp('Emulation.setDeviceMetricsOverride',{width:320,height:740,deviceScaleFactor:1,mobile:true});
   await js("document.querySelector('#add-task').click()");
   assert.equal(await js("!!document.querySelector('#weekdays:not([hidden])')"),false,'nonweekly create has no visible Week strip');
-  await setField('title',weeklyTitle);
-  await setField('notes','Week strip notes');
-  await setField('category','Week strip category');
-  await setField('priority','2');
+  await setField('title',`\u0085${weeklyTitle}\u001c`);
   await setField('startDate',fixtureDate(0));
   await setField('repeat','weekly');
   assert.equal(await js("document.querySelector('#weekdays:not([hidden]) legend')?.textContent"),'Repeat on','Weekly shows the inline Week strip');
@@ -374,7 +481,7 @@ try {
   assert.deepEqual(await selectedDays(),['Monday','Wednesday','Friday'],'mode switches do not discard the weekly draft');
   assert.ok(await js(`(()=>{
     const days=[...document.querySelectorAll('${weekdaySelector}')];
-    const dialog=document.querySelector('#task-dialog');
+    const dialog=document.querySelector('#task-editor');
     const bounds=dialog.getBoundingClientRect();
     const segments=days.map(box=>box.parentElement.getBoundingClientRect());
     return segments.every((rect,i)=>rect.top===segments[0].top && rect.left>=bounds.left && rect.right<=bounds.right &&
@@ -398,14 +505,18 @@ try {
   omitWeekdayCapability=false;
   await cdp('Fetch.disable');
   await js("document.querySelector('#task-form').requestSubmit()");
-  await wait("!document.querySelector('#task-dialog').open && document.querySelector('#notice').textContent==='Task added.'");
+  await wait("document.querySelector('#view').getAttribute('aria-busy')==='false'");
   assert.deepEqual(weeklyWrites.map(body=>body.weekdays),[[1,3,5]],'weekly request uses sorted ISO weekdays');
   async function readTask(title) {
     return (await api('/api/state',undefined,token)).tasks.find(task=>task.title===title);
   }
   const savedWeekly=await readTask(weeklyTitle);
+  assert.ok(savedWeekly,'Go must persist the canonical UTF-8 title');
+  assert.equal(await js("document.querySelector('#task-details h1')?.textContent"),weeklyTitle,'canonical UTF-8 title must leave the editor after confirmed readback');
+  assert.equal(await js("document.querySelector('#notice').textContent"),'Task added.');
   assert.deepEqual(savedWeekly.weekdays,[1,3,5]);
-  assert.deepEqual([savedWeekly.notes,savedWeekly.category,savedWeekly.priority],['Week strip notes','Week strip category',2]);
+  assert.deepEqual([savedWeekly.repeat,savedWeekly.interval,savedWeekly.startDate],['weekly',2,fixtureDate(0)]);
+  assert.deepEqual([savedWeekly.notes,savedWeekly.category,savedWeekly.priority],['','Personal',0]);
   const startState=await api(`/api/state?date=${fixtureDate(0)}`,undefined,token);
   assert.equal(startState.supportsWeekdays,true);
   assert.equal(startState.upcoming.find(row=>row.taskId===savedWeekly.id)?.dueDate,fixtureDate(1));
@@ -420,16 +531,27 @@ try {
   assert.deepEqual(await previewDates(),[1,11,13].map(fixtureDate));
   await pointer(`${dayBox('Wednesday')} + .weekday-abbr`);
   await pointer(`${dayBox('Sunday')} + .weekday-abbr`);
-  await js("document.querySelector('#task-form').requestSubmit()");
-  await wait("!document.querySelector('#task-dialog').open && document.querySelector('#notice').textContent==='Task updated.'");
-  assert.deepEqual((await readTask(weeklyTitle)).weekdays,[1,5,7]);
+  await setField('title',`\u0085${weeklyTitle}`);
+  alteredScheduleTask=savedWeekly.id;
+  await cdp('Fetch.enable',{patterns:[{urlPattern:'*/api/state*',requestStage:'Response'}]});
+  try {
+    await js("document.querySelector('#task-form').requestSubmit()");
+    await wait("document.querySelector('#form-error:not([hidden])')?.textContent.includes('did not confirm')");
+    assert.ok(await js("!document.querySelector('#task-editor').hidden && document.querySelector('#save-task').disabled"),'matching canonical title must not mask a mismatched schedule');
+    assert.deepEqual((await readTask(weeklyTitle)).weekdays,[1,5,7]);
+  } finally {
+    alteredScheduleTask=undefined;
+    await cdp('Fetch.disable');
+  }
+  await refreshBrowser();
+  await wait("document.querySelector('#task-editor').hidden && document.querySelector('#notice').textContent==='Task updated.'");
   await openRoutine(savedWeekly.id);
   assert.deepEqual(await selectedDays(),['Monday','Friday','Sunday']);
   await setField('repeat','daily');
   omitWeekdayCapability=true;
   await cdp('Fetch.enable',{patterns:[{urlPattern:'*/api/state*',requestStage:'Response'}]});
   await js("document.querySelector('#task-form').requestSubmit()");
-  await wait("!document.querySelector('#task-dialog').open && document.querySelector('#notice').textContent==='Task updated.'");
+  await wait("document.querySelector('#task-editor').hidden && document.querySelector('#notice').textContent==='Task updated.'");
   assert.equal(Object.hasOwn(weeklyWrites.at(-1),'weekdays'),false,'nonweekly request omits weekdays, even on the old server path');
   assert.equal((await readTask(weeklyTitle)).weekdays,undefined);
   omitWeekdayCapability=false;
@@ -438,22 +560,23 @@ try {
 
   const legacy=await api('/api/tasks',{title:'Legacy weekly fixture',repeat:'weekly',interval:1,startDate:today},token);
   await api('/api/occurrences/complete',{taskId:legacy.id,dueDate:today,date:today},token);
-  await js("window.dispatchEvent(new Event('focus'))");
-  await wait(`!!document.querySelector('[data-edit="${legacy.id}"]')`);
+  await refreshBrowser();
   await openRoutine(legacy.id);
   const legacyDay=(todayUTC.getUTCDay()+6)%7;
   assert.deepEqual(await selectedDays(),[dayNames[legacyDay]],'legacy weekly task opens with its original start weekday');
   await pointer(`${dayBox(dayNames[(legacyDay+2)%7])} + .weekday-abbr`);
   await js("document.querySelector('#task-form').requestSubmit()");
-  await wait("!document.querySelector('#task-dialog').open && document.querySelector('#notice').textContent==='Task updated.'");
+  await wait("document.querySelector('#task-editor').hidden && document.querySelector('#notice').textContent==='Task updated.'");
   assert.ok((await api('/api/export',undefined,token)).completions.some(row=>row.taskId===legacy.id && row.dueDate===today),'editing a legacy schedule retains existing completion');
-  checks.push('320px inline weekly editor, default and explicit days, empty validation, capability guard, create/edit/reopen, recurrence readback, legacy history and nonweekly payload');
+  checks.push('320px inline weekly editor, default and explicit days, capability guard, canonical UTF-8 create/edit, mismatched schedule rejected until real readback, legacy history and nonweekly payload');
   const windowTitle='Weekly completion window';
+  await click('[data-view=today]');
   await js("document.querySelector('#add-task').click()");
   await setField('title',windowTitle);
   await setField('repeat','weekly');
   assert.ok(await js("!!document.querySelector('#completion-window:not([hidden]) #completionWindow')"),'weekly editor offers completion windows');
-  await pointer('label[for=completionWindow]');
+  await setField('completionWindow','window');
+  assert.match(await js("document.querySelector('#timeline').textContent"),/Opens.*Finish by.*Next occurrence.*If missed.*On Today/);
   assert.match(await js("document.querySelector('#weekly-rule').textContent"),/^Resets /);
   weeklyWrites=[];
   omitWindowCapability=true;
@@ -461,47 +584,47 @@ try {
   await js("document.querySelector('#task-form').requestSubmit()");
   await wait("document.querySelector('#form-error:not([hidden])')?.textContent.includes('before saving a completion window')");
   assert.deepEqual(weeklyWrites,[],'a server without window support receives no mutation');
-  assert.equal(await js("document.querySelector('#completionWindow').checked"),true,'rejected save preserves the draft');
+  assert.equal(await js("document.querySelector('#completionWindow').value==='window'"),true,'rejected save preserves the draft');
   omitWindowCapability=false;
   await cdp('Fetch.disable');
   await js("document.querySelector('#task-form').requestSubmit()");
-  await wait("!document.querySelector('#task-dialog').open");
+  await wait("document.querySelector('#task-editor').hidden");
   assert.deepEqual(weeklyWrites.map(body=>body.completionWindow),[true]);
   weeklyWrites=null;
   const storedWindow=await readTask(windowTitle);
   assert.equal(storedWindow?.completionWindow,true);
   await openRoutine(storedWindow.id);
-  assert.equal(await js("document.querySelector('#completionWindow').checked"),true);
-  await js("document.querySelector('[data-close=task-dialog]').click()");
-  const laterWindow=await api('/api/tasks',{title:'Later monthly window',repeat:'monthly',startDate:today,priority:2,completionWindow:true},token);
-  await navigate();
-  const cutoff=new Date(todayUTC);
-  cutoff.setUTCDate(cutoff.getUTCDate()+7);
-  const deadline=cutoff.toISOString().slice(0,10);
-  const rowSelector=id=>`.queue-item:has([data-pick="${id}@${today}"])`;
-  await wait(`!!document.querySelector(${JSON.stringify(rowSelector(laterWindow.id))})`);
-  const windowSelector=rowSelector(storedWindow.id);
-  assert.match(await js(`document.querySelector(${JSON.stringify(windowSelector)}).textContent`),new RegExp(`Resets ${deadline}`));
-  assert.ok(await js(`!!(document.querySelector(${JSON.stringify(windowSelector)}).compareDocumentPosition(document.querySelector(${JSON.stringify(rowSelector(laterWindow.id))})) & Node.DOCUMENT_POSITION_FOLLOWING)`),'sooner reset precedes higher priority but later reset');
-  await pointer(`${windowSelector} [data-pick]`);
-  await pointer('#occurrence-complete');
-  await wait("!document.querySelector('#occurrence-dialog').open");
-  assert.ok((await api(`/api/state?date=${today}`,undefined,token)).today.some(row=>row.taskId===storedWindow.id && row.completed));
-  assert.ok((await api(`/api/state?date=${deadline}`,undefined,token)).today.some(row=>row.taskId===storedWindow.id && !row.completed && row.dueDate===deadline));
-  const yesterday=new Date(todayUTC);
-  yesterday.setUTCDate(yesterday.getUTCDate()-1);
-  const opening=yesterday.toISOString().slice(0,10);
-  const historyDraft={title:'Earlier completion stays visible',repeat:'daily',startDate:opening};
-  const historyTask=await api('/api/tasks',historyDraft,token);
-  await api('/api/occurrences/complete',{taskId:historyTask.id,dueDate:opening,date:today},token);
-  await api(`/api/tasks/${historyTask.id}`,{...historyDraft,completionWindow:true},token,'PUT');
-  await navigate();
-  const historySelector=`[data-pick="${historyTask.id}@${opening}"]`;
-  await wait(`!!document.querySelector(${JSON.stringify(historySelector)})`);
-  await js("document.querySelector('#completed').open=true");
-  assert.equal(await js(`!!document.querySelector(${JSON.stringify(historySelector)}).closest('.done-row').querySelector('[data-undo]')`),false,'expired completed row has no inline Undo');
-  assert.ok(await js(`!!document.querySelector('.done-row [data-undo="${storedWindow.id}@${today}"]')`),'open completed row retains inline Undo');
-  checks.push('completion window editor, reopened choice, deadline labels and queue order, completion and reset readback');
+  assert.equal(await js("document.querySelector('#completionWindow').value==='window'"),true);
+  await click('#task-editor .task-back');
+  assert.ok(await exists('#task-details') && !await exists('#discard-dialog[open]'),'unchanged deadline mode returns without discard');
+  const reset=dateAt(7);
+  await complete(storedWindow);
+  assert.ok((await api(`/api/state?date=${reset}`,undefined,token)).calendar.some(row=>row.taskId===storedWindow.id && !row.completed && row.dueDate===reset));
+  checks.push('explicit completion-window mode, timeline, old-server guard, exact persisted reset, confirmation-free unchanged edit');
+  await click('[data-view=today]'); await click('#add-task');
+  await setField('title','Yearly completion window'); await setField('repeat','yearly');
+  await setField('completionWindow','window');
+  weeklyWrites=[]; omitYearlyCapability=true;
+  await cdp('Fetch.enable',{patterns:[{urlPattern:'*/api/state*',requestStage:'Response'}]});
+  await js("document.querySelector('#task-form').requestSubmit()");
+  await wait("document.querySelector('#form-error:not([hidden])')?.textContent.includes('before saving a yearly completion window')");
+  assert.deepEqual(weeklyWrites,[]);
+  omitYearlyCapability=false; await cdp('Fetch.disable');
+  await js("document.querySelector('#task-form').requestSubmit()");
+  await wait("document.querySelector('#task-editor').hidden");
+  assert.deepEqual(weeklyWrites.map(body=>[body.repeat,body.completionWindow]),[['yearly',true]]);
+  assert.equal((await readTask('Yearly completion window')).completionWindow,true);
+  weeklyWrites=null;
+  checks.push('yearly completion windows require a separate capability and save only with positive server support');
+
+  omitCalendar=true;
+  await cdp('Fetch.enable',{patterns:[{urlPattern:'*/api/state*',requestStage:'Response'}]});
+  await click('[data-view=today]'); await refreshBrowser();
+  assert.deepEqual(await js("[...document.querySelectorAll('[data-group]')].map(g=>g.dataset.group)"),['overdue','today','windows']);
+  assert.ok(await exists(`[data-group=windows] ${pick(`${near.id}@${today}`)}`));
+  assert.equal(await exists(`#completed ${restore(`${superseded.id}@${dateAt(-1)}`)}`),false);
+  omitCalendar=false; await cdp('Fetch.disable'); await refreshBrowser();
+  checks.push('legacy state response without calendar still shows started windows and keeps superseded history read-only');
   await js("document.querySelector('[data-view=today]').click()");
   for(const [width,height] of [[320,740],[390,844],[1440,1000]]) {
     await cdp('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:width<760});
@@ -511,31 +634,31 @@ try {
   const screenshot=join(root,'web-acceptance.png');
   await writeFile(screenshot,Buffer.from((await cdp('Page.captureScreenshot',{format:'png'})).data,'base64'));
   await cdp('Network.setBlockedURLs',{urls:['*/health']});
-  await navigate();await wait("!!document.querySelector('.focus-card')");
+  await navigate();await wait("!!document.querySelector('#checklist')");
   await js("document.querySelector('[data-view=settings]').click()");
   await wait("document.querySelector('#current-version-heading').textContent==='Current Version: Unavailable'");
   assert.equal(await js("document.querySelector('.version-card p').textContent"),'This version is served by your Tasks server.');
   const unavailableScreenshot=join(root,'web-settings-unavailable.png');
   await writeFile(unavailableScreenshot,Buffer.from((await cdp('Page.captureScreenshot',{format:'png'})).data,'base64'));
   await cdp('Network.setBlockedURLs',{urls:[]});
-  await navigate();await wait("!!document.querySelector('.focus-card')");
+  await navigate();await wait("!!document.querySelector('#checklist')");
   await js("document.querySelector('[data-view=settings]').click()");
   await wait(`document.querySelector('#current-version-heading').textContent===${JSON.stringify('Current Version: '+actualVersion)}`);
   checks.push('unavailable /health is honest without blocking tasks; reload recovers the live version');
   await cdp('Network.emulateNetworkConditions',{offline:true,latency:0,downloadThroughput:-1,uploadThroughput:-1});
   await js("document.querySelector('#sign-out').click()");await wait("document.querySelector('#notice').textContent.includes('revocation could not be confirmed')");
-  assert.equal(await js("document.querySelector('#occurrence-title').textContent+document.querySelector('#occurrence-content').textContent"),'','offline sign-out clears hidden popup task data');
+  assert.equal(await exists('#task-details,#checklist'),false,'offline sign-out clears task pages');
   await cdp('Network.emulateNetworkConditions',{offline:false,latency:0,downloadThroughput:-1,uploadThroughput:-1});
   await navigate();
-  assert.ok(await js("!!document.querySelector('#auth-form') && !document.querySelector('.focus-card') && localStorage.getItem('daymark-signed-out-v1')==='1'"));
+  assert.ok(await js("!!document.querySelector('#auth-form') && !document.querySelector('#checklist') && localStorage.getItem('daymark-signed-out-v1')==='1'"));
   await login('acceptance');await wait("!!document.querySelector('[data-complete]')");
   assert.ok(await js('localStorage.length===0'));
   await js("document.querySelector('[data-view=settings]').click();document.querySelector('#sign-out').click()");await wait("document.querySelector('#notice').textContent==='Signed out.'");
   assert.equal(await js("fetch('/api/auth/session').then(r=>r.status)"),401);
-  assert.equal(await js("document.querySelector('#occurrence-title').textContent+document.querySelector('#occurrence-content').textContent"),'','sign-out clears hidden popup task data');
+  assert.equal(await exists('#task-details,#checklist'),false,'sign-out clears task pages');
   checks.push('offline logout survives reload, explicit re-login and server logout revokes cookie');
   assert.deepEqual(runtimeErrors,[],'no uncaught browser exceptions');
-  const result={passed:true,scope:'Actual Go HTTP API and real Chromium; isolated accounts/database only',checks,screenshot,currentPopupScreenshot,settingsScreenshots,unavailableScreenshot,weeklyScreenshot};
+  const result={passed:true,scope:'Actual Go HTTP API and real Chromium; isolated accounts/database only',checks,screenshot,captureDetails,phoneChecklist,detailMenu,settingsScreenshots,unavailableScreenshot,weeklyScreenshot};
   await writeFile(join(root,'web-result.json'),JSON.stringify(result,null,2)+'\n');
   console.log(JSON.stringify(result,null,2));
 } finally {

@@ -16,7 +16,7 @@ test('web shell, sign-in, Settings Current Version and favicon consistently iden
   assert.match(html, /Checking this server…/);
   assert.match(html, /Tasks needs JavaScript enabled/);
   assert.match(app, /Welcome to Tasks\./);
-  assert.match(app, /Connecting to your Tasks server\./);
+  assert.match(app, /Loading your tasks/);
   assert.match(app, /Tasks never saves your password\./);
   assert.ok(app.includes('<h2 id="current-version-heading">Current Version: ${esc(buildVersion)}</h2>'));
   assert.ok(app.includes('<h3>Web app</h3><p>This version is served by your Tasks server.</p>'));

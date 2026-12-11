@@ -1,0 +1,10 @@
+<Project>
+  <!-- Opt-in only: keep the shipping project and XAML; replace its entry point and inject a memory vault. -->
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'Tasks.App'">
+    <StartupObject>Tasks.App.NativeParitySmoke</StartupObject>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'Tasks.App'">
+    <Compile Include="$(MSBuildThisFileDirectory)NativeParitySmoke.cs" />
+  </ItemGroup>
+</Project>

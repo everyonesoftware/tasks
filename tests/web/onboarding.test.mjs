@@ -1,5 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {createConnection} from '../../apps/web/auth.mjs';
+
+const locks=new Map();
+Object.defineProperty(globalThis,'navigator',{configurable:true,value:{locks:{request(name,operation){
+  const result=(locks.get(name) ?? Promise.resolve()).then(operation);
+  locks.set(name,result.catch(()=>{}));
+  return result;
+}}}});
 
 const settle=()=>new Promise(resolve=>setImmediate(resolve));
 const response=(body,status=200)=>({ok:status<400,status,json:async()=>body});
@@ -23,6 +31,7 @@ async function browser(fetcher) {
     get innerHTML(){return this._html;}
     replaceChildren(){this.innerHTML='';}
     setAttribute(name,value){this[name]=value;}
+    toggleAttribute(name,yes){if(yes)this[name]='';else delete this[name];}
     querySelectorAll(){return [...dynamic].map(id=>nodes.get(id)).filter(node=>['input','button'].includes(node.tag));}
     querySelector(){return nodes.get('submit');}
     addEventListener(){}
@@ -30,15 +39,17 @@ async function browser(fetcher) {
     focus(){}
     closest(){return this;}
   }
-  for(const id of ['view','navigation','add-task','connection','notice','task-form','archive-copy','repeat','startDate','interval','completionWindow','weekdays','weekday-error','weekly-rule','weekly-dates','content','shell','sidebar','app-top']) nodes.set(id,new Element(id));
+  for(const id of ['view','navigation','add-task','connection','notice','task-form','archive-copy','repeat','startDate','interval','completionWindow','weekdays','weekday-error','weekly-rule','weekly-dates','content','shell','sidebar','app-top','scroll','query','search-bar','clear-search','toggle-search','settings','task-editor','task-editor .task-back','save-task','announcement','timeline','form-error']) nodes.set(id,new Element(id));
   globalThis.document={querySelector:s=>nodes.get(s.replace(/^[#.]/,''))||null,querySelectorAll:()=>[],addEventListener:(name,fn)=>events.set(name,fn),activeElement:null,hidden:false,body:new Element('body')};
   globalThis.window={addEventListener:(name,fn)=>windowEvents.set(name,fn),confirm:()=>true};
   globalThis.location={origin:'http://localhost'};
   globalThis.localStorage={length:0,getItem:()=>null,removeItem(){},setItem(){throw new Error('No persistence expected');}};
   const calls=[];
   globalThis.fetch=async(path,options)=>{if(path==='/health')return response({version:'test'});calls.push(path);return fetcher(path,options);};
-  const interval=globalThis.setInterval;globalThis.setInterval=()=>0;
-  try { await import(`../../apps/web/app.mjs?test=${sequence++}`);await settle(); } finally {globalThis.setInterval=interval;}
+  const interval=globalThis.setInterval, timeout=globalThis.setTimeout;
+  globalThis.setInterval=()=>0;
+  globalThis.setTimeout=(...args)=>timeout(...args).unref();
+  try { await import(`../../apps/web/app.mjs?test=${sequence++}`);await settle(); } finally {globalThis.setInterval=interval;globalThis.setTimeout=timeout;}
   return {nodes,calls,windowEvents,submit:()=>events.get('submit')({target:nodes.get('setup-form'),preventDefault(){}}),click:id=>events.get('click')({target:nodes.get(id)}),settle};
 }
 
@@ -52,7 +63,7 @@ test('initial setup detection precedes session/tasks and setup typing survives f
   assert.equal(b.nodes.get('setup-form'),form);assert.equal(b.nodes.get('username').value,'typed-name');
   assert.equal(b.nodes.get('setup-key').value,'typed-key');assert.deepEqual(b.calls,['/api/auth/setup']);
 });
-test('setup submission blocks duplicate writes and opens the real empty Focus state after session acceptance',async()=>{
+test('setup submission blocks duplicate writes and opens the empty checklist after session acceptance',async()=>{
   let finish,submitted;
   const b=await browser(async(path,options)=>{
     if(path==='/api/auth/setup' && options?.method==='POST') {submitted=JSON.parse(options.body);return new Promise(resolve=>{finish=resolve});}
@@ -70,9 +81,8 @@ test('setup submission blocks duplicate writes and opens the real empty Focus st
   finish(response({username:'dan',expiresAt:'later',token:'do-not-retain'},201));await pending;
   assert.equal(key.value,'');assert.equal(password.value,'');
   assert.equal(b.nodes.has('setup-form'),false);assert.equal(b.nodes.has('password'),false);
-  assert.match(b.nodes.get('view').innerHTML,/focus-card/);assert.match(b.nodes.get('view').innerHTML,/data-add/);
-  assert.match(b.nodes.get('view').innerHTML,/Your first task goes here/);
-  assert.match(b.nodes.get('view').innerHTML,/Waiting tasks/);
+  assert.match(b.nodes.get('view').innerHTML,/id="checklist"/);assert.match(b.nodes.get('view').innerHTML,/data-add/);
+  assert.doesNotMatch(b.nodes.get('view').innerHTML,/focus-card|Waiting tasks/);
   assert.match(b.nodes.get('view').innerHTML,/No tasks yet/);
   assert.ok(b.calls.some(path=>path.startsWith('/api/state')));
 });
@@ -103,4 +113,50 @@ test('failed or malformed detection closes access and one visible Retry recovers
     fail=false;b.click('retry');await settle();
     assert.ok(b.nodes.has('setup-form'));assert.deepEqual(b.calls,['/api/auth/setup','/api/auth/setup']);
   }
+});
+
+test('refresh cannot render the middle account during a cross-tab A → B → A cookie change',async()=>{
+  let cookie='first', race=false, swaps;
+  const visited=[];
+  const otherTab=createConnection({fetcher:async(_path,{body})=>{
+    cookie=JSON.parse(body).username;
+    visited.push(cookie);
+    return response({username:cookie});
+  }});
+  const b=await browser(async path=>{
+    if (path==='/api/auth/setup') return response({setupRequired:false});
+    if (path==='/api/auth/session') return response({username:cookie});
+    assert.match(path,/^\/api\/state\?/);
+    let owner=cookie;
+    if (race) {
+      race=false;
+      let restore;
+      const captured=new Promise(resolve=>{restore=resolve;});
+      swaps=otherTab.login('second','fixture').then(()=>captured).then(()=>otherTab.login('first','fixture'));
+      await settle();
+      owner=cookie;
+      restore();
+      // If the switch got through, complete ABA before the refresh's second session check.
+      if (owner==='second') await swaps;
+    }
+    const date=new URL(path,'http://localhost').searchParams.get('date');
+    const tasks=owner==='second' ? [{id:'private',title:'Second account only',startDate:date,notes:'',category:'',repeat:'once',interval:1,priority:0}] : [];
+    return response({date,tasks,today:[],upcoming:[],progress:{completed:0,total:0}});
+  });
+  assert.match(b.nodes.get('view').innerHTML,/No tasks yet/);
+  race=true;
+  await b.windowEvents.get('focus')();
+  await swaps;
+  assert.deepEqual(visited,['second','first'],'both real login calls completed');
+  assert.match(b.nodes.get('view').innerHTML,/No tasks yet/,'only the first account’s snapshot may render');
+});
+
+test('refresh without a cross-tab lock leaves cookie-backed tasks unread',async()=>{
+  const previous=navigator.locks;
+  navigator.locks=undefined;
+  try {
+    const b=await browser(async path=>path==='/api/auth/setup' ? response({setupRequired:false}) : response({username:'first'}));
+    assert.deepEqual(b.calls,['/api/auth/setup']);
+    assert.match(b.nodes.get('auth-error').textContent,/HTTPS or localhost.*Web Locks/i);
+  } finally { navigator.locks=previous; }
 });

@@ -1,52 +1,106 @@
-import {orderWaiting, deferOccurrence, readCachedState, canMutate, isCurrentRefresh, weekdayOf, nextWeeklyDates, escapeHTML as esc} from './state.mjs';
-
-import {occurrenceActions, createCompletedDisclosure} from './interactions.mjs';
-const $ = selector => document.querySelector(selector);
-import {createConnection} from './auth.mjs';
+import {readCachedState, canMutate, isCurrentRefresh, weekdayOf, nextWeeklyDates, escapeHTML as esc} from './state.mjs';
+import {actionableOccurrence, createCompletedDisclosure, deadlinePace, checklistGroups} from './interactions.mjs';
+import {checklistMarkup, pacePresentation, detailSchedule, taskCheck, scheduleTimeline, icon, schedule, time, upcomingTiming} from './checklist.mjs';
+import {createConnection, withCookieWrite} from './auth.mjs';
 import {fetchBuildVersion} from './version.mjs';
 import {welcomeMarkup} from './welcome.mjs';
-let buildVersion = 'Checking…';
-fetchBuildVersion().then(version => {
-  buildVersion = version;
-  if (view === 'settings' && connection.session && !editingConnection && !checking) render();
-});
-let browserStorage;
-try { browserStorage = localStorage; } catch { /* Storage is never required. */ }
-const localDate = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; };
-const dateLabel = date => new Date(`${date}T12:00:00`).toLocaleDateString(undefined, {weekday:'long',month:'long',day:'numeric',year:'numeric'});
-const weeklyDateLabel = new Intl.DateTimeFormat(undefined, {timeZone:'UTC',weekday:'short',month:'short',day:'numeric'});
+
+const $ = selector=>document.querySelector(selector);
+const scroll = $('#scroll');
 const weekdayBoxes = [...document.querySelectorAll('#weekdays input[type=checkbox]')];
-let automaticWeekday = true;
-let originalWindow = false;
 const selectedWeekdays = () => weekdayBoxes.filter(box=>box.checked).map(box=>Number(box.value));
-const canUseWindow = repeat => ['daily','weekly','monthly'].includes(repeat);
-const schedule = task => task.repeat === 'once' ? 'One time' : `Every ${task.interval > 1 ? `${task.interval} ` : ''}${({daily:'day',weekly:'week',monthly:'month',yearly:'year'})[task.repeat]}${task.interval > 1 ? 's' : ''}`;
-let state = null, connected = false, pending = false, refreshing = false;
-let view = 'today', editingId = null, archiveId = null, returnFocus = null;
-let mutationVersion = 0;
-let occurrenceIdOpen = null;
-const completedDisclosure = createCompletedDisclosure();
-let orderDate = '', order = [];
-let checking = true, authBusy = false, editingConnection = false, signedOut = false;
-let setupRequired = null;
-let connectionMessage = '', authError = '';
-const connection = createConnection({storage:browserStorage,onClear:()=> {
-  state = null; connected = false; order = []; orderDate = ''; mutationVersion += 1;
-  const keepDraft = connection.session && $('#task-dialog')?.open;
-  if (!keepDraft) editingId = null;
-  archiveId = null; if (!keepDraft) returnFocus = null; occurrenceIdOpen = null;
-  if (!connection.session) completedDisclosure.reset();
-  for (const dialog of document.querySelectorAll('dialog')) if (!(keepDraft && dialog.id === 'task-dialog')) dialog.close();
-  if (!keepDraft) {
-    $('#task-form').reset();
-    setError('#weekday-error','');
-    $('#weekly-rule').textContent = '';
-    $('#weekly-dates').replaceChildren();
-  }
-  $('#archive-copy').textContent = '';
-  for (const id of ['#occurrence-title','#occurrence-content','#occurrence-error']) if ($(id)) $(id).textContent = '';
+const localDate = (d=new Date()) => `${String(d.getFullYear()).padStart(4,'0')}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+const dateLabel = date => new Date(`${date}T12:00:00`).toLocaleDateString(undefined, {weekday:'long',month:'long',day:'numeric',year:'numeric'});
+
+const completedDisclosure=createCompletedDisclosure();
+const groupClosed=new Set(), searchClosed=new Set();
+let searchOn=false, searchPosition=0, searchArchive=true, disclosureDate='', paceTimer;
+let automaticWeekday=true, previousRepeat='once';
+let state=null, connected=false, pending=false, refreshing=false, mutationVersion=0;
+let view='today', detail=null, editor=null, origin=null, archiveId=null, returnFocus=null, discardAction=null;
+let checking=true, authBusy=false, editingConnection=false, signedOut=false, setupRequired=null;
+let connectionMessage='', authError='', buildVersion='Checking…';
+let browserStorage;
+try { browserStorage=localStorage; } catch { /* Storage is never required. */ }
+const connection=createConnection({storage:browserStorage,onClear:()=>{
+  state=null; connected=false; mutationVersion++;
+  resetSearch();
+  if (!connection.session) {
+    completedDisclosure.reset(); groupClosed.clear(); disclosureDate='';
+    clearEditor(); detail=null; origin=null;
+    view='today'; scroll.scrollTop=0; notify('');
+  } else if (!editor) { detail=null; origin=null; }
+  archiveId=null; returnFocus=null; discardAction=null;
+  for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
+  $('#archive-copy').textContent='';
+  $('#announcement').textContent='';
   if (!$('#setup-form') && !$('#auth-form')) $('#view').replaceChildren();
 }});
+fetchBuildVersion().then(version=>{
+  buildVersion=version;
+  if (view==='settings' && connection.session && !editingConnection && !checking) render();
+});
+function resetSearch() {
+  searchOn=false; searchPosition=0; searchArchive=true; searchClosed.clear();
+  $('#query').value=''; lastQuery='';
+}
+function readDisclosure() {
+  const archive=$('#completed');
+  if (!archive || !state) return;
+  if ($('#query').value.trim()) searchArchive=archive.open;
+  else completedDisclosure.read(state.date,archive.open);
+}
+function focusKey(key, scrollTo=false) {
+  const node=[...document.querySelectorAll('[data-focus-key]')].find(el=>el.dataset.focusKey===key && !el.closest('[hidden]'));
+  if (!node || node.disabled) return null;
+  node.focus({preventScroll:true});
+  if (scrollTo) node.scrollIntoView({block:'nearest'});
+  return node;
+}
+const writable=()=>canMutate(state,connected,pending,localDate());
+const disabled=()=>writable() ? '' : 'disabled';
+function render() {
+  const focused=document.activeElement;
+  const key=focused?.closest('.task-menu')?.querySelector('.menu-trigger')?.dataset.focusKey ?? focused?.dataset?.focusKey;
+  clearTimeout(paceTimer);
+  const welcomeScreen=checking || setupRequired!==false || !connection.session;
+  const list=!welcomeScreen && !detail && !editor && !editingConnection;
+  document.body.classList.toggle('welcome-screen',welcomeScreen);
+  $('.app-top').hidden=welcomeScreen;
+  $('#navigation').innerHTML=welcomeScreen ? '' : ['today','upcoming','routines'].map(name=>`<button type="button" data-view="${name}" data-focus-key="nav-${name}" ${view===name?'aria-current="page"':''}>${icon(name)}${name[0].toUpperCase()+name.slice(1)}</button>`).join('');
+  $('#settings').toggleAttribute('aria-current',view==='settings' && !welcomeScreen);
+  if (view==='settings') $('#settings').setAttribute('aria-current','page');
+  $('#add-task').hidden=!list || view==='settings';
+  $('#add-task').disabled=!writable() || authBusy;
+  const searchAvailable=list && view==='today' && !!state;
+  $('#toggle-search').hidden=!searchAvailable;
+  $('#toggle-search').setAttribute('aria-expanded',String(searchOn));
+  $('#toggle-search').setAttribute('aria-label',searchOn?'Close search':'Find a task');
+  $('#toggle-search').title=searchOn?'Close search':'Find a task';
+  $('#search-bar').hidden=!searchAvailable || !searchOn;
+  $('#clear-search').hidden=!$('#query').value;
+  $('#connection').hidden=welcomeScreen || connected || checking;
+  $('#connection').innerHTML=welcomeScreen || connected ? '' : `${esc(connectionMessage || 'Connection required. Tasks are only available while connected.')} <button id="retry" ${refreshing || authBusy || pending?'disabled':''}>${refreshing?'Connecting…':'Retry connection'}</button>`;
+  $('#task-editor').hidden=welcomeScreen || !editor;
+  $('#view').hidden=!$('#task-editor').hidden;
+  $('#view').setAttribute('aria-busy',String(pending || refreshing || authBusy));
+  $('#save-task').disabled=!writable() || Boolean(editor?.acknowledged);
+  for (const button of document.querySelectorAll('#task-form button:not(#save-task), #task-editor .task-back')) button.disabled=pending;
+  if (checking) replaceView(welcomeMarkup('checking'));
+  else if (setupRequired===null) replaceView(welcomeMarkup('error',connectionMessage));
+  else if (setupRequired) renderSetup();
+  else if (!connection.session || editingConnection) renderSignIn();
+  else if (editor) { $('#view').replaceChildren(); updateScheduleDraft(); }
+  else if (view==='settings') renderSettings();
+  else if (!state) $('#view').innerHTML=`<p class="checklist-empty">${refreshing?'Loading your tasks…':'Your tasks are out of reach.'}</p>`;
+  else if (detail) renderDetail();
+  else if (view==='today') renderToday();
+  else renderTaskList();
+  if (key && !document.querySelector('dialog[open]') && focused!==document.activeElement) focusKey(key);
+  for (const dialog of document.querySelectorAll('dialog')) {
+    for (const button of dialog.querySelectorAll('button')) button.disabled=pending || (button.id==='confirm-archive' && !writable());
+  }
+}
 function clearAuthSecrets() {
   for (const id of ['#setup-key','#password']) if ($(id)) $(id).value='';
 }
@@ -63,10 +117,6 @@ async function initialize() {
   if (setupRequired === false) await refresh();
   else { checking=false; render(); }
 }
-function loadOrder(date) {
-  if (date !== orderDate) { orderDate = date; order = []; }
-}
-function saveOrder() { /* Focus order intentionally lives only in memory. */ }
 function notify(message) { $('#notice').textContent = message; $('#notice').hidden = !message; }
 function setError(id, message) { const el = $(id); el.textContent = message; el.hidden = !message; }
 function acceptState(next) {
@@ -76,6 +126,8 @@ function acceptState(next) {
     throw new Error('Connection required. The server returned an invalid state.');
   }
   if (!connection.session || !connection.connected) return;
+  readDisclosure();
+  if (disclosureDate!==next.date) { disclosureDate=next.date; groupClosed.clear(); resetSearch(); }
   state = next; connected = true;
 }
 const request = (path, options) => connection.request(path, options);
@@ -83,60 +135,35 @@ async function refresh() {
   if (setupRequired !== false || ($('#auth-form') && !connection.session)) return;
   if (refreshing || pending || authBusy || editingConnection || signedOut) return;
   refreshing = true;
-  const startVersion = mutationVersion;
   if (!state) render();
+  else $('#view').setAttribute('aria-busy','true');
   try {
-    await connection.check();
-    const next = await request(`/api/state?date=${localDate()}`);
-    if (isCurrentRefresh(startVersion, mutationVersion, pending)) acceptState(next);
-    connectionMessage = '';
+    // A → B → A between the two checks would otherwise accept B's snapshot as A's.
+    await withCookieWrite(async()=>{
+      if (pending || authBusy || signedOut) return;
+      await connection.check();
+      for (let attempt=0; attempt<2; attempt++) {
+        if (pending) return;
+        const startVersion=mutationVersion, owner=connection.session.username.toLowerCase();
+        const next=await request(`/api/state?date=${localDate()}`);
+        if (!isCurrentRefresh(startVersion,mutationVersion,pending)) return;
+        // Still verify the account in case the cookie changed outside this app's lock.
+        const session=await connection.check();
+        if (session.username.toLowerCase()!==owner) { render(); continue; }
+        if (!isCurrentRefresh(startVersion,mutationVersion,pending)) return;
+        acceptState(next);
+        if (confirmEditorSave()) { render(); scroll.scrollTop=0; focusKey('heading'); }
+        connectionMessage='';
+        return;
+      }
+      connection.clear();
+      connectionMessage='The account changed while loading your tasks. Retry connection.';
+    });
   } catch (error) {
-    connected = false; state = null;
-    connectionMessage = error.message;
-  } finally { checking = false; refreshing = false; render(); }
-}
-function disabled() { return canMutate(state, connected, pending, localDate()) ? '' : 'disabled'; }
-function metadata(row, due = false) {
-  const timing = row.deadline ? ` · Resets ${esc(row.deadline)}` : due ? ` · Due ${esc(row.dueDate)}` : '';
-  return `${esc(schedule(row))} · ${esc(row.category)}${row.priority ? ` · ${row.priority === 2 ? 'High' : 'Medium'} priority` : ''}${timing}${row.overdue ? ` · Overdue since ${esc(row.dueDate)}` : ''}`;
-}
-function render() {
-  const focused = document.activeElement;
-  const focusKey = focused?.closest('.menu-dropdown')?.parentElement.querySelector('.menu-trigger')?.dataset.focusKey || focused?.dataset?.focusKey;
-  const completedOpen = completedDisclosure.read(state?.date, $('#completed')?.open);
-  const n = state?.today.filter(row => !row.completed).length ?? 0;
-  const welcomeScreen=checking || setupRequired !== false || !connection.session;
-  document.body.classList.toggle('welcome-screen',welcomeScreen);
-  $('.app-top').hidden=welcomeScreen;
-  $('#navigation').innerHTML = connection.session && !signedOut ? ['today','upcoming','routines','settings'].map(name => `<button data-view="${name}" data-focus-key="nav-${name}" ${view === name ? 'aria-current="page"' : ''}><span aria-hidden="true">${({today:'◉',upcoming:'▦',routines:'↻',settings:'⚙'})[name]}</span>${name[0].toUpperCase()+name.slice(1)}${name === 'today' && state ? `<small>${n}</small>` : ''}</button>`).join('') : '';
-  $('#add-task').hidden = !connection.session || view === 'settings' || editingConnection;
-  $('#add-task').disabled = !connected || pending || authBusy;
-  $('#connection').hidden = welcomeScreen || connected && !pending || checking;
-  $('#connection').innerHTML = welcomeScreen ? '' : pending ? 'Saving changes…' : connected ? '' : `${esc(connectionMessage || 'Connection required. Tasks are only available while connected.')} <button id="retry" ${refreshing || authBusy ? 'disabled' : ''}>${refreshing ? 'Connecting…' : 'Retry connection'}</button>`;
-  $('#view').setAttribute('aria-busy', String(pending || refreshing || authBusy));
-  if (checking) {
-    replaceView(welcomeMarkup('checking'));
-  } else if (setupRequired === null) {
-    replaceView(welcomeMarkup('error',connectionMessage));
-  } else if (setupRequired) {
-    renderSetup();
-  } else if (!connection.session || editingConnection) {
-    renderSignIn();
-  } else if (view === 'settings') {
-    renderSettings();
-  } else if (!state) {
-    $('#view').innerHTML = `<h1>One thing at a time.</h1><div class="empty"><h2>${refreshing ? 'Loading your tasks…' : 'Your tasks are out of reach.'}</h2><p class="muted">${refreshing ? 'Connecting to your Tasks server.' : 'Check your connection and retry. No tasks have been changed.'}</p></div>`;
-  } else {
-    loadOrder(state.date);
-    if (view === 'today') renderToday();
-    if (view === 'upcoming') renderUpcoming();
-    if (view === 'routines') renderRoutines();
-  }
-  if ($('#completed')) $('#completed').open = completedOpen;
-  if ($('#occurrence-dialog')?.open) renderOccurrence();
-  if (focusKey && !document.querySelector('dialog[open]')) [...document.querySelectorAll('[data-focus-key]')].find(el => el.dataset.focusKey === focusKey)?.focus({preventScroll:true});
-  for (const dialog of document.querySelectorAll('dialog')) {
-    for (const button of dialog.querySelectorAll('button')) button.disabled = pending || (!connected && (button.type === 'submit' || button.id === 'confirm-archive'));
+    if (connection.connected) connection.clear();
+    connectionMessage=error.message;
+  } finally {
+    checking=false; refreshing=false; render();
   }
 }
 function renderSetup() {
@@ -166,66 +193,109 @@ function renderSignIn() {
 function renderSettings() {
   $('#view').innerHTML = `<h1>Settings.</h1><p class="page-sub">Your connection and app.</p><section class="settings-panel" aria-labelledby="connection-heading"><h2 id="connection-heading">Connection</h2><dl><dt>Server</dt><dd>${esc(location.origin)}</dd><dt>Account</dt><dd>${esc(connection.session.username)}</dd><dt>Session</dt><dd>${connected ? 'Connected' : 'Connection required'}${connection.session.expiresAt ? ` · Expires ${esc(connection.session.expiresAt)}` : ''}</dd></dl><p class="muted">Tasks and history stay on your server. Nothing is available offline.</p><div class="settings-actions"><button id="edit-connection" ${authBusy || pending || refreshing ? 'disabled' : ''}>Edit connection</button><button id="test-session" ${authBusy || pending || refreshing ? 'disabled' : ''}>Test session</button><button id="sign-out" ${authBusy || pending ? 'disabled' : ''}>Sign out</button></div></section><section class="version-panel" aria-labelledby="current-version-heading" aria-live="polite"><h2 id="current-version-heading">Current Version: ${esc(buildVersion)}</h2><div class="version-card"><h3>Web app</h3><p>This version is served by your Tasks server.</p></div></section>`;
 }
-function taskMenu(taskId, title) {
-  const key = `options-${taskId}`;
-  return `<div class="task-menu"><button class="menu-trigger" data-menu-trigger aria-label="Options for ${esc(title)}" aria-expanded="false" aria-controls="${esc(key)}" data-focus-key="${esc(key)}" ${disabled()}>⋮</button><div id="${esc(key)}" class="menu-dropdown" hidden><button data-edit="${esc(taskId)}" ${disabled()}>Edit task</button><button data-archive="${esc(taskId)}" ${disabled()}>Archive task</button></div></div>`;
+function taskMenu(taskId,title,details=false) {
+  const key=`options-${taskId}`;
+  return `<div class="task-menu"><button type="button" class="menu-trigger" data-menu-trigger aria-label="${details?'Task actions':`Options for ${esc(title)}`}" aria-expanded="false" aria-controls="${esc(key)}" data-focus-key="${esc(key)}" ${disabled()}>${icon('more')}</button><div id="${esc(key)}" class="menu-dropdown" hidden>${details?'':`<button data-edit="${esc(taskId)}">Edit task</button>`}<button class="danger-item" data-archive="${esc(taskId)}">${details?'Delete task':'Archive task'}</button></div></div>`;
 }
 function renderToday() {
-  const waiting = orderWaiting(state.today, order), current = waiting[0];
-  const done = state.today.filter(row => row.completed);
-  const {completed,total} = state.progress;
-  const progress = `<div class="progress-wrap"><div class="progress-label"><b>Today’s progress</b><span>${completed} of ${total} complete</span></div><progress max="${Math.max(1,total)}" value="${completed}" aria-label="Today’s task completion: ${completed} of ${total}"></progress></div>`;
-  let focus;
-  if (current) {
-    focus = `<section class="focus-card" aria-label="Current task"><div class="focus-header"><span class="focus-eyebrow"><i></i>Current task</span><div class="task-menu"><button id="task-menu-trigger" aria-label="Current task options" aria-expanded="false" aria-controls="task-menu" class="menu-trigger" data-focus-key="task-options">⋮</button><div id="task-menu" class="menu-dropdown" hidden><button data-defer ${pending || waiting.length < 2 ? 'disabled' : ''}>Not now</button><button data-edit="${esc(current.taskId)}" ${disabled()}>Edit task</button><button data-archive="${esc(current.taskId)}" ${disabled()}>Archive task</button></div></div></div><h2><button type="button" class="current-title" data-task-open="${esc(current.taskId)}" data-focus-key="current-title" aria-haspopup="dialog" aria-controls="occurrence-dialog" ${disabled()}>${esc(current.title)}</button></h2><p class="metadata">${metadata(current)}</p>${current.notes ? `<p class="task-notes">${esc(current.notes)}</p>` : ''}<div class="focus-actions"><button class="primary" data-complete="${esc(current.occurrenceId)}" data-focus-key="complete" ${disabled()}><span aria-hidden="true">✓</span> Mark done</button></div></section>`;
-  } else if (!state.tasks.length) {
-    focus = '<section class="focus-card empty"><span class="focus-eyebrow">A fresh start</span><h2>Your first task goes here</h2><p>Add a one-off task or a routine you want to repeat.</p><div class="focus-actions"><button class="primary" data-add '+disabled()+'>Add your first task</button></div></section>';
-  } else {
-    focus = `<section class="focus-card empty"><span class="focus-eyebrow">${total ? 'Today, complete' : 'Nothing due today'}</span><h2>${total ? 'You’ve made room for the rest of your day.' : 'A little breathing room.'}</h2><p>Your upcoming tasks will be here when they’re due.</p></section>`;
+  const now=new Date(), query=$('#query').value, searching=Boolean(query.trim());
+  const {html,paces}=checklistMarkup(state,{query,writable:writable(),now,
+    archiveOpen:searching?searchArchive:completedDisclosure.read(state.date),
+    groupOpen:key=>!(searching?searchClosed:groupClosed).has(key)});
+  $('#view').innerHTML=html;
+  $('#completed')?.addEventListener('toggle',event=>{ if (event.target.isConnected) readDisclosure(); });
+  if (paces.length) tickPace(paces,state.date);
+}
+function tickPace(paces,day) {
+  const now=new Date();
+  if (localDate(now)!==day) { for (const el of document.querySelectorAll('[data-pace]')) el.hidden=true; return; }
+  let wait=deadlinePace(now,[],true).wait;
+  for (const {key,dates,hourly} of paces) {
+    const node=$(`[data-pace="${key}"]`), info=pacePresentation(now,dates,hourly);
+    if (node) { node.textContent=info.text; node.className=`pace ${info.tone}`; }
+    wait=Math.min(wait,info.wait);
   }
-  const emptyQueue = !state.tasks.length ? '<h2 class="queue-title">Waiting tasks</h2><p class="muted">No tasks yet. Your queue will build as you add them.</p>' : '';
-  const completedRows = done.map(row => {
-    const canUndo = occurrenceActions(state, row.occurrenceId, connected, false, state.date).undo;
-    const undo = canUndo ? `<button data-undo="${esc(row.occurrenceId)}" data-focus-key="undo-${esc(row.occurrenceId)}" aria-label="Undo completion of ${esc(row.title)}" ${disabled()}>Undo</button>` : '';
-    return `<div class="done-row"><span aria-hidden="true">✓</span><button class="completed-task" data-pick="${esc(row.occurrenceId)}" data-focus-key="pick-${esc(row.occurrenceId)}">${esc(row.title)}</button>${undo}${taskMenu(row.taskId,row.title)}</div>`;
+  paceTimer=setTimeout(()=>{
+    if (localDate()!==day) { for (const el of document.querySelectorAll('[data-pace]')) el.hidden=true; refresh(); }
+    else tickPace(paces,day);
+  },Math.max(1,wait));
+}
+function renderTaskList() {
+  const upcoming=view==='upcoming';
+  let date='';
+  const list=(upcoming?state.upcoming:state.tasks).map(row=>{
+    let heading='';
+    if (upcoming && date!==row.dueDate) { date=row.dueDate; heading=`<h2 class="list-heading">${esc(dateLabel(date))}</h2>`; }
+    const id=upcoming?row.taskId:row.id, attr=upcoming?'pick':'task-open', key=upcoming?`pick-${row.occurrenceId}`:`task-${id}`;
+    const summary=upcoming?upcomingTiming(row,Boolean(row.deadline || taskFor(id)?.completionWindow)):esc(schedule(row));
+    return `${heading}<article class="task-row"><button type="button" class="row-copy row-open" data-${attr}="${esc(upcoming?row.occurrenceId:id)}" data-focus-key="${esc(key)}"><strong>${esc(row.title)}</strong><small>${summary}</small></button>${taskMenu(id,row.title)}</article>`;
   }).join('');
-  $('#view').innerHTML = `<h1>One thing at a time.</h1><p class="page-sub">${esc(dateLabel(state.date))} · ${waiting.length} ${waiting.length === 1 ? 'task' : 'tasks'} remaining</p>${progress}<div class="work-layout">${focus}<section class="queue" aria-label="The rest of today">${waiting.length > 1 ? `<h2 class="queue-title">Still to come <span>${waiting.length-1} tasks</span></h2>${waiting.slice(1).map((row,i)=>`<div class="queue-item"><button class="queue-row" data-pick="${esc(row.occurrenceId)}" data-focus-key="pick-${esc(row.occurrenceId)}" ${pending ? 'disabled' : ''}><span class="queue-number">${String(i+2).padStart(2,'0')}</span><span class="row-copy"><strong>${esc(row.title)}</strong><small>${metadata(row)}</small></span><span aria-hidden="true">›</span></button>${taskMenu(row.taskId,row.title)}</div>`).join('')}` : emptyQueue}</section></div>${done.length ? `<details id="completed" class="completed"><summary>Completed today (${done.length})</summary>${completedRows}</details>` : ''}`;
+  $('#view').innerHTML=`<section class="task-page"><h1 tabindex="-1" data-focus-key="heading">${upcoming?'Upcoming':'Routines'}</h1>${list || `<p class="checklist-empty">${upcoming?'Nothing scheduled ahead.':'No routines yet.'}</p>`}</section>`;
 }
-function renderUpcoming() {
-  let previous = '';
-  $('#view').innerHTML = `<h1>Not for today.</h1><p class="page-sub">Your next scheduled tasks.</p>${state.upcoming.length ? state.upcoming.map(row => { const heading = previous !== row.dueDate ? `<h2 class="list-heading">${esc(dateLabel(row.dueDate))}</h2>` : ''; previous = row.dueDate; return `${heading}<article class="task-row"><button class="row-copy row-open" data-pick="${esc(row.occurrenceId)}" data-focus-key="pick-${esc(row.occurrenceId)}"><strong>${esc(row.title)}</strong><small>${metadata(row)}</small></button>${taskMenu(row.taskId,row.title)}</article>`; }).join('') : '<div class="empty"><h2>Nothing scheduled ahead.</h2><p class="muted">New tasks with a future start date will appear here.</p></div>'}`;
+const taskFor=id=>state?.tasks.find(t=>t.id===id);
+const currentRows=()=>state?.calendar ?? state?.today ?? [];
+function selectedRow(selection) {
+  if (!state || !selection) return null;
+  if (selection.exact) return [...currentRows(),...state.today,...state.upcoming].find(row=>row.occurrenceId===selection.exact) ?? null;
+  return (selection.preferUpcoming?state.upcoming.find(row=>row.taskId===selection.id):null) ?? currentRows().find(row=>row.taskId===selection.id && row.dueDate<=state.date && (!row.deadline || row.deadline>state.date)) ?? state.upcoming.find(row=>row.taskId===selection.id) ?? null;
 }
-function renderRoutines() {
-  $('#view').innerHTML = `<h1>Your routines.</h1><p class="page-sub">All your tasks and the schedules behind them.</p>${state.tasks.length ? state.tasks.map(task=>`<article class="task-row"><button class="row-copy row-open" data-task-open="${esc(task.id)}" data-focus-key="task-${esc(task.id)}"><strong>${esc(task.title)}</strong><small>${metadata(task)} · Starts ${esc(task.startDate)}</small></button>${taskMenu(task.id,task.title)}</article>`).join('') : '<div class="empty"><h2>No routines yet.</h2><p class="muted">Add a one-time task or a repeating routine.</p></div>'}`;
+function renderDetail() {
+  const row=selectedRow(detail), task=taskFor(detail.id), title=task?.title ?? row?.title;
+  const actions=task ? `<div class="detail-actions"><button type="button" class="icon-button" aria-label="Edit task" title="Edit task" data-edit="${esc(task.id)}" data-focus-key="edit" ${disabled()}>${icon('edit')}</button>${taskMenu(task.id,task.title,true)}</div>` : '';
+  $('#view').innerHTML=`<section id="task-details" class="task-page"><div class="page-top"><button type="button" class="task-back" data-task-back>${icon('back')} Back</button>${actions}</div>${title ? `<div class="detail-title${row?.completed?' done-row':''}">${row?taskCheck(row,state,writable()):''}<h1 tabindex="-1" data-focus-key="heading">${esc(title)}</h1></div><section class="schedule-card"><h2>Schedule</h2>${detailSchedule(task,row)}</section>` : '<h1 tabindex="-1" data-focus-key="heading">Task no longer available</h1>'}</section>`;
 }
-function renderOccurrence() {
-  const row = [...(state?.today || []),...(state?.upcoming || [])].find(row => row.occurrenceId === occurrenceIdOpen) || state?.tasks.find(task=>`task:${task.id}` === occurrenceIdOpen);
-  if (!row || !connected) { $('#occurrence-dialog').close(); return; }
-  $('#occurrence-title').textContent = row.title;
-  $('#occurrence-content').innerHTML = `<p class="metadata">${metadata(row)}</p>${row.notes ? `<p class="task-notes">${esc(row.notes)}</p>` : ''}`;
-  const actions = occurrenceActions(state, occurrenceIdOpen, connected, pending, localDate());
-  $('[data-make-current]').hidden = !actions.makeCurrent;
-  const action = $('#occurrence-complete');
-  action.hidden = !actions.complete && !actions.undo;
-  action.textContent = actions.undo ? 'Undo' : 'Mark done';
+function captureOrigin(button,key=button?.dataset.focusKey) {
+  readDisclosure();
+  origin={top:scroll.scrollTop,key};
 }
-function openDialog(id, trigger) { returnFocus = trigger?.closest('.task-menu')?.querySelector('.menu-trigger') || trigger; $(id).showModal(); }
-function openTask(id, trigger) {
-  if (!connected || pending) return;
-  editingId = id;
-  const task = id ? state.tasks.find(t=>t.id === id) : {title:'',notes:'',category:'Personal',repeat:'once',interval:1,startDate:localDate(),priority:0};
-  if (!task) return;
-  $('#task-form').reset();
-  for (const key of ['title','notes','category','repeat','interval','startDate','priority']) $('#task-form').elements[key].value = task[key];
-  originalWindow = $('#completionWindow').checked = task.completionWindow === true;
-  // A saved weekly schedule stays anchored to its original selection, even if its start changes.
-  automaticWeekday = task.repeat !== 'weekly';
-  const savedDays = task.weekdays ?? [weekdayOf(task.startDate)];
-  for (const box of weekdayBoxes) box.checked = !automaticWeekday && savedDays.includes(Number(box.value));
-  $('#task-dialog-title').textContent = id ? 'Edit task' : 'Add task';
-  $('#save-task').textContent = id ? 'Save changes' : 'Add task';
-  setError('#form-error',''); setWeekdayError(false);
-  updateScheduleDraft(); openDialog('#task-dialog',trigger); $('#title').focus();
+function openDetails(button,taskId,exact=null) {
+  if (!writable()) return;
+  const row=exact && [...currentRows(),...state.today,...state.upcoming].find(r=>r.occurrenceId===exact);
+  if (!row && !taskFor(taskId)) return;
+  captureOrigin(button);
+  detail={id:taskId ?? row.taskId,exact,preferUpcoming:view==='upcoming'};
+  render(); scroll.scrollTop=0; focusKey('heading');
+}
+function backToList() {
+  const target=origin;
+  detail=null; origin=null;
+  render(); scroll.scrollTop=target?.top ?? 0;
+  if (!focusKey(target?.key)) focusKey(view==='settings'?'settings':`nav-${view}`);
+}
+function changeView(name) {
+  leaveEditor(()=>{
+    readDisclosure(); detail=null; origin=null;
+    view=name; notify(''); render(); scroll.scrollTop=0;
+    focusKey(name==='settings'?'settings':`nav-${name}`);
+  });
+}
+function repaintToday() {
+  clearTimeout(paceTimer);
+  renderToday();
+}
+function updateSearch(wasFiltering) {
+  if (!state || view!=='today' || editor || detail) return;
+  const filtering=Boolean($('#query').value.trim());
+  if (!wasFiltering && filtering) {
+    searchPosition=scroll.scrollTop; searchArchive=true; searchClosed.clear();
+    completedDisclosure.read(state.date,$('#completed')?.open);
+  }
+  $('#clear-search').hidden=!$('#query').value;
+  repaintToday();
+  if (!wasFiltering && filtering) scroll.scrollTop=0;
+  if (wasFiltering && !filtering) scroll.scrollTop=searchPosition;
+}
+let lastQuery='';
+function searchInput() {
+  const wasFiltering=Boolean(lastQuery.trim()); lastQuery=$('#query').value;
+  updateSearch(wasFiltering);
+}
+function toggleSearch() {
+  if (searchOn) {
+    const restore=$('#query').value.trim()?searchPosition:scroll.scrollTop;
+    searchOn=false; $('#query').value=''; searchInput(); render();
+    scroll.scrollTop=restore; $('#toggle-search').focus({preventScroll:true});
+  } else { searchOn=true; render(); $('#query').focus({preventScroll:true}); }
 }
 function setWeekdayError(invalid) {
   setError('#weekday-error',invalid ? 'Select at least one weekday.' : '');
@@ -239,80 +309,167 @@ function setWeekdayError(invalid) {
     }
   }
 }
-function updateScheduleDraft() {
-  const repeat = $('#repeat').value;
-  const intervalField = $('#interval');
-  intervalField.disabled = repeat === 'once';
-  $('#interval-label').textContent = ({once:'Every interval',daily:'Every days',weekly:'Interval (weeks)',monthly:'Every months',yearly:'Every years'})[repeat];
-  const weekly = repeat === 'weekly';
-  const window = canUseWindow(repeat) && $('#completionWindow').checked;
-  $('#completion-window').hidden = !canUseWindow(repeat) || (state?.supportsCompletionWindows !== true && !window && !originalWindow);
-  $('#weekdays').hidden = $('#weekly-preview').hidden = !weekly;
-  $('#weekdays legend').textContent = window ? 'Reset on' : 'Repeat on';
-  $('#start-date-label').textContent = weekly || window ? 'Start date' : 'First due date';
-  if (!weekly) { setWeekdayError(false); return; }
-  const start = $('#startDate').value;
-  if (automaticWeekday) {
-    const startDay = weekdayOf(start);
-    for (const box of weekdayBoxes) box.checked = Number(box.value) === startDay;
-  }
-  const weekdays = selectedWeekdays();
-  if (weekdays.length) setWeekdayError(false);
-  const interval = Number(intervalField.value);
-  const names = weekdayBoxes.filter(box=>box.checked).map(box=>box.nextElementSibling.textContent);
-  $('#weekly-rule').textContent = !weekdays.length ? 'No weekdays selected' : !intervalField.validity.valid ?
-    'Enter an interval from 1 to 365' : `${window ? 'Resets ' : ''}${interval === 1 ? (window ? 'every week' : 'Every week') : `${window ? 'every' : 'Every'} ${interval} weeks`} on ${names.join(', ')}`;
-  const dates = nextWeeklyDates(start, editingId ? localDate() : start, interval, weekdays);
-  const dateList = $('#weekly-dates');
-  dateList.replaceChildren();
-  if (dates.length) {
-    dateList.append(`${editingId ? 'Next' : 'First'} ${dates.length}${window ? ' window starts' : ''}: `);
-    dates.forEach((date,index)=> {
-      const time = document.createElement('time');
-      time.dateTime = date;
-      time.textContent = weeklyDateLabel.format(new Date(`${date}T00:00:00Z`));
-      if (index) dateList.append(' · ');
-      dateList.append(time);
-    });
-  }
+function editorValues() {
+  const fields=$('#task-form').elements, repeat=fields.repeat.value;
+  const draft={title:fields.title.value,repeat,startDate:fields.startDate.value,interval:repeat==='once'?1:Number(fields.interval.value)};
+  if (repeat==='weekly') draft.weekdays=selectedWeekdays();
+  if (repeat!=='once') draft.completionWindow=fields.completionWindow.value==='window';
+  return draft;
 }
-async function mutate(path, method, body, afterSuccess, errorTarget) {
+function clearEditor() {
+  editor=null;
+  $('#task-form').reset();
+  $('#timeline').replaceChildren();
+  $('#weekly-dates').replaceChildren();
+  $('#weekly-rule').textContent='';
+  setError('#form-error',''); setWeekdayError(false);
+}
+function canEnableWindow(repeat) {
+  return state?.supportsCompletionWindows===true && (repeat!=='yearly' || state.supportsYearlyCompletionWindows===true);
+}
+function startEditor(task,button) {
+  if (!writable() || editor) return;
+  if (task && !detail) openDetails(button,task.id);
+  else if (!detail) captureOrigin(button);
+  editor={id:task?.id ?? null};
+  const defaults=task ?? {title:'',repeat:'once',interval:1,startDate:localDate()};
+  const fields=$('#task-form').elements;
+  $('#task-form').reset();
+  for (const name of ['title','repeat','interval','startDate']) fields[name].value=defaults[name];
+  fields.completionWindow.value=defaults.completionWindow?'window':'fixed';
+  previousRepeat=defaults.repeat; automaticWeekday=defaults.repeat!=='weekly';
+  const savedDays=defaults.weekdays ?? [weekdayOf(defaults.startDate)];
+  for (const box of weekdayBoxes) box.checked=!automaticWeekday && savedDays.includes(Number(box.value));
+  $('#editor-heading').textContent=task?'Edit task':'Add task';
+  $('#save-task').textContent=task?'Save':'Add task';
+  setError('#form-error',''); setWeekdayError(false);
+  updateScheduleDraft(); editor.baseline=JSON.stringify(editorValues());
+  render(); scroll.scrollTop=0; $('#title').focus({preventScroll:true});
+}
+function leaveEditor(action) {
+  if (pending || authBusy) return;
+  if (!editor) { action(); return; }
+  const leave=()=>{ clearEditor(); action(); };
+  if (JSON.stringify(editorValues())===editor.baseline) { leave(); return; }
+  discardAction=leave;
+  openDialog('#discard-dialog',document.activeElement);
+}
+function cancelEditor() {
+  leaveEditor(()=>{
+    if (detail && state) { render(); scroll.scrollTop=0; focusKey('edit'); }
+    else backToList();
+  });
+}
+function updateScheduleDraft() {
+  const repeat=$('#repeat').value, weekly=repeat==='weekly';
+  const intervalField=$('#interval'), mode=$('#completionWindow');
+  if (previousRepeat!==repeat && (repeat==='yearly' || repeat==='once')) mode.value='fixed';
+  previousRepeat=repeat;
+  const window=repeat!=='once' && mode.value==='window';
+  mode.options[1].disabled=!canEnableWindow(repeat);
+  $('#completion-window').hidden=repeat==='once' || (!canEnableWindow(repeat) && !window);
+  $('#interval-field').hidden=intervalField.disabled=repeat==='once';
+  $('#interval-label').textContent=({once:'Repeat interval',daily:'Interval (days)',weekly:'Interval (weeks)',monthly:'Interval (months)',yearly:'Interval (years)'})[repeat];
+  $('#weekdays').hidden=$('#weekly-preview').hidden=!weekly;
+  $('#weekdays legend').textContent=window?'Reset on':'Repeat on';
+  $('#start-date-label').textContent=weekly || window?'Start date':'First due date';
+  const start=$('#startDate').value;
+  if (weekly && automaticWeekday) {
+    const day=weekdayOf(start);
+    for (const box of weekdayBoxes) box.checked=Number(box.value)===day;
+  }
+  const draft=editorValues();
+  const timeline=scheduleTimeline(draft,localDate(),state?.calendar===undefined);
+  if ($('#timeline').innerHTML!==timeline) $('#timeline').innerHTML=timeline;
+  if (!weekly || draft.weekdays.length) setWeekdayError(false);
+  if (!weekly) return;
+  const names=weekdayBoxes.filter(box=>box.checked).map(box=>box.nextElementSibling.textContent);
+  $('#weekly-rule').textContent=!draft.weekdays.length?'No weekdays selected':!intervalField.validity.valid?'Enter an interval from 1 to 365':`${window?'Resets ':''}${draft.interval===1?(window?'every week':'Every week'):`${window?'every':'Every'} ${draft.interval} weeks`} on ${names.join(', ')}`;
+  const dates=nextWeeklyDates(start,editor?.id?localDate():start,draft.interval,draft.weekdays);
+  $('#weekly-dates').innerHTML=dates.length?`${editor?.id?'Next':'First'} ${dates.length}${window?' window starts':''}: ${dates.map(time).join(' · ')}`:'';
+}
+function confirmEditorSave() {
+  const ack=editor?.acknowledged;
+  if (!ack || (editor.id && editor.id!==ack.id)) return false;
+  const saved=taskFor(ack.id);
+  if (!saved || !Object.entries(ack.body).every(([name,value])=>name==='completionWindow' ? (saved[name]===true)===value : JSON.stringify(saved[name])===JSON.stringify(value))) return false;
+  const updated=Boolean(editor.id);
+  if (!updated && origin && view==='routines') origin.key=`task-${saved.id}`;
+  clearEditor(); detail={id:saved.id,exact:null,preferUpcoming:view==='upcoming'};
+  notify(updated?'Task updated.':'Task added.');
+  return true;
+}
+async function mutate(path,method,body,afterSuccess,errorTarget,acknowledge) {
   if (!connected || pending) return;
-  if (!canMutate(state, connected, pending, localDate())) { refresh(); return; }
-  mutationVersion += 1;
-  pending = true; notify(''); render();
+  if (!writable()) { refresh(); return; }
+  readDisclosure(); mutationVersion++; pending=true; notify(''); render();
+  const owner=connection.session.username.toLowerCase(), started=mutationVersion;
+  const verifyAccount=async()=>{
+    const session=await connection.check();
+    if (session.username.toLowerCase()!==owner || started!==mutationVersion) throw new Error('Connection changed. Verify your tasks before making more changes.');
+  };
+  let succeeded=false;
   try {
-    if (body?.weekdays || typeof body?.completionWindow === 'boolean') {
-      // Recheck capabilities before sending an explicitly selected scheduling option.
-      acceptState(await request(`/api/state?date=${localDate()}`));
-      if (body.weekdays && state?.supportsWeekdays !== true) throw new Error('This server does not support weekday schedules. Update your Tasks server before saving a weekly schedule.');
-      if (typeof body.completionWindow === 'boolean' && state?.supportsCompletionWindows !== true) throw new Error('Update your Tasks server before saving a completion window.');
-    }
-    const result = await request(path, {method, ...(body ? {body:JSON.stringify(body)} : {})});
-    if (result?.today) acceptState(result);
-    else {
-      // The write succeeded, but only a successful read can verify the active lists.
-      try { acceptState(await request(`/api/state?date=${localDate()}`)); }
-      catch { connected = false; throw new Error('Change saved, but refreshing failed. Reconnect to verify your tasks before making more changes.'); }
-    }
-    if (body?.weekdays) {
-      const saved = state?.tasks.find(task=>task.id === result?.id);
-      if (!saved || saved.repeat !== body.repeat || saved.startDate !== body.startDate || saved.interval !== body.interval ||
-          saved.weekdays?.join(',') !== body.weekdays.join(',')) {
-        throw new Error('The server did not confirm this weekly schedule. Check the saved task before retrying.');
+    await withCookieWrite(async()=>{
+      if (started!==mutationVersion) throw new Error('Connection changed. Verify your tasks before making more changes.');
+      await verifyAccount();
+      if (body?.weekdays || typeof body?.completionWindow==='boolean') {
+        const next=await request(`/api/state?date=${localDate()}`);
+        await verifyAccount();
+        acceptState(next);
+        if (body.weekdays && state?.supportsWeekdays!==true) throw new Error('This server does not support weekday schedules. Update your Tasks server before saving a weekly schedule.');
+        if (typeof body.completionWindow==='boolean' && state?.supportsCompletionWindows!==true) throw new Error('Update your Tasks server before saving a completion window.');
+        if (body.completionWindow===true && body.repeat==='yearly' && state?.supportsYearlyCompletionWindows!==true) throw new Error('Update your Tasks server before saving a yearly completion window.');
       }
-    }
-    if (typeof body?.completionWindow === 'boolean') {
-      const saved = state?.tasks.find(task=>task.id === result?.id);
-      if (!saved || (saved.completionWindow === true) !== body.completionWindow) {
-        throw new Error('The server did not confirm the completion window. Check the saved task before retrying.');
+      const result=await request(path,{method,...(body?{body:JSON.stringify(body)}:{})});
+      acknowledge?.(result);
+      let next=result;
+      if (!result?.today) {
+        try { next=await request(`/api/state?date=${localDate()}`); }
+        catch {
+          if (connection.connected && connection.session.username.toLowerCase()===owner) connection.clear();
+          throw new Error('Change saved, but refreshing failed. Reconnect to verify your tasks before making more changes.');
+        }
       }
-    }
-    afterSuccess();
+      await verifyAccount();
+      acceptState(next);
+      afterSuccess(); succeeded=true;
+    });
   } catch (error) {
-    if (errorTarget) setError(errorTarget,error.message);
-    else notify(error.message);
-  } finally { pending = false; render(); }
+    if (connection.session?.username.toLowerCase()===owner) {
+      if (errorTarget && $(errorTarget)) setError(errorTarget,error.message);
+      else notify(error.message);
+    }
+  } finally { pending=false; render(); }
+  if (connection.session && connection.session.username.toLowerCase()!==owner) void refresh();
+  return succeeded;
+}
+function openDialog(id,trigger) {
+  returnFocus=trigger?.closest('.task-menu')?.querySelector('.menu-trigger') ?? trigger;
+  $(id).showModal();
+}
+async function toggleCompletion(button,id,undo) {
+  if (!writable()) return;
+  const row=actionableOccurrence(state,id,localDate());
+  if (!row || row.completed!==undo) return;
+  const onDetail=Boolean(detail), group=button.closest('[data-group]')?.dataset.group;
+  const date=state.date;
+  const succeeded=await mutate(`/api/occurrences/${undo?'undo':'complete'}`,'POST',{taskId:row.taskId,dueDate:row.dueDate,date},()=>{
+    const confirmed=(state.calendar ?? state.today).find(item=>item.occurrenceId===id);
+    if (!confirmed || confirmed.completed===undo) throw new Error('The server did not confirm the completion change. Refresh before retrying.');
+    $('#announcement').textContent=undo?'Task restored to its checklist group.':'Task completed.';
+    if (undo && !onDetail) {
+      const target=checklistGroups(state).find(g=>g.rows.some(item=>item.row.occurrenceId===id));
+      if (target) ($('#query').value.trim()?searchClosed:groupClosed).delete(target.key);
+    }
+  });
+  if (onDetail || undo || !succeeded) {
+    if (!focusKey(`check-${id}`,!onDetail && Boolean(succeeded && undo)) && onDetail) focusKey('heading');
+  } else {
+    const next=$(`#group-${group} .task-check:not(:disabled)`);
+    if (next && !next.closest('[hidden]')) next.focus({preventScroll:true});
+    else (focusKey(`group-${group}`) || focusKey('completed') || focusKey('nav-today'))?.scrollIntoView({block:'nearest'});
+  }
 }
 function closeMenu(restore = false) {
   for (const menu of document.querySelectorAll('.menu-dropdown:not([hidden])')) {
@@ -322,8 +479,8 @@ function closeMenu(restore = false) {
     if (restore) trigger.focus();
   }
 }
-document.addEventListener('click', event => {
-  const button = event.target.closest('button');
+document.addEventListener('click',async event=>{
+  const button=event.target.closest('button');
   if (!button || button.disabled) { if (!event.target.closest('.task-menu')) closeMenu(); return; }
   if (button.id === 'retry') { if (setupRequired === null) initialize(); else { signedOut = false; refresh(); } return; }
   if (button.id === 'edit-connection') { editingConnection = true; authError = ''; render(); $('#username').focus(); return; }
@@ -335,51 +492,57 @@ document.addEventListener('click', event => {
     result.then(message=> { connectionMessage = message; authBusy = false; view = 'today'; notify(message); render(); }); return;
   }
   if (button.dataset.close) { document.getElementById(button.dataset.close).close(); return; }
-  if (button.dataset.view) { view = button.dataset.view; notify(''); render(); return; }
-  if (button.id === 'add-task' || button.hasAttribute('data-add')) { openTask(null,button); return; }
-  if (button.id === 'task-menu-trigger' || button.hasAttribute('data-menu-trigger')) {
-    const menu = document.getElementById(button.getAttribute('aria-controls')); const opening = menu.hidden; closeMenu(); menu.hidden = !opening; button.setAttribute('aria-expanded',String(!menu.hidden)); if (!menu.hidden) menu.querySelector('button:not(:disabled)')?.focus(); return;
+  if (pending) return;
+  if (button.dataset.view) { changeView(button.dataset.view); return; }
+  if (button.id==='add-task' || button.hasAttribute('data-add')) { startEditor(null,button); return; }
+  if (button.id==='toggle-search') { toggleSearch(); return; }
+  if (button.id==='clear-search') { $('#query').value=''; searchInput(); $('#query').focus({preventScroll:true}); return; }
+  if (button.dataset.groupToggle) {
+    const closed=$('#query').value.trim()?searchClosed:groupClosed;
+    const key=button.dataset.groupToggle, open=closed.has(key);
+    if (open) closed.delete(key); else closed.add(key);
+    button.setAttribute('aria-expanded',String(open)); document.getElementById(`group-${key}`).hidden=!open; return;
   }
-  if (button.hasAttribute('data-defer')) {
-    order = deferOccurrence(state.today,order,orderWaiting(state.today,order)[0]?.occurrenceId); saveOrder(); render(); $('#task-menu-trigger')?.focus(); return;
+  if (button.hasAttribute('data-menu-trigger')) {
+    const menu=button.nextElementSibling, open=menu.hidden;
+    closeMenu(); menu.hidden=!open; button.setAttribute('aria-expanded',String(open));
+    if (open) menu.querySelector('button').focus({preventScroll:true});
+    return;
   }
-  if (button.dataset.taskOpen) {
-    if (!canMutate(state, connected, pending, localDate())) return;
-    const row = state.today.find(row=>row.taskId === button.dataset.taskOpen);
-    occurrenceIdOpen = row?.occurrenceId || `task:${button.dataset.taskOpen}`;
-    setError('#occurrence-error',''); renderOccurrence(); openDialog('#occurrence-dialog',button); return;
+  if (button.dataset.taskOpen) { openDetails(button,button.dataset.taskOpen); return; }
+  if (button.dataset.pick) { openDetails(button,null,button.dataset.pick); return; }
+  if (button.hasAttribute('data-task-back')) { backToList(); return; }
+  if (button.hasAttribute('data-cancel-editor')) { cancelEditor(); return; }
+  if (button.id==='confirm-discard') {
+    const action=discardAction; discardAction=null; returnFocus=null; $('#discard-dialog').close(); action?.(); return;
   }
-  if (button.dataset.pick) {
-    if (!canMutate(state, connected, pending, localDate())) return;
-    occurrenceIdOpen = button.dataset.pick; setError('#occurrence-error',''); renderOccurrence(); openDialog('#occurrence-dialog',button); return;
+  if (button.dataset.edit) {
+    const trigger=button.closest('.task-menu')?.querySelector('.menu-trigger') ?? button;
+    closeMenu(); const task=taskFor(button.dataset.edit); if (task) startEditor(task,trigger); return;
   }
-  if (button.hasAttribute('data-make-current')) {
-    if (!canMutate(state, connected, pending, localDate())) return;
-    if (!occurrenceActions(state, occurrenceIdOpen, connected, pending, localDate()).makeCurrent) return;
-    const row = state.today.find(row=>row.occurrenceId === occurrenceIdOpen);
-    if (!row) return;
-    order = [row.occurrenceId,...orderWaiting(state.today,order).map(row=>row.occurrenceId).filter(id=>id !== row.occurrenceId)];
-    $('#occurrence-dialog').close(); saveOrder(); render(); $('[data-complete]')?.focus(); return;
-  }
-  if (button.dataset.edit) { closeMenu(); openTask(button.dataset.edit,button); return; }
   if (button.dataset.archive) {
-    if (!connected || pending) return;
-    archiveId = button.dataset.archive;
-    const task = state.tasks.find(t=>t.id === archiveId); if (!task) return;
-    $('#archive-copy').textContent = `Archive “${task.title}”?`;
+    const task=writable() && taskFor(button.dataset.archive);
+    if (!task) return;
+    archiveId=task.id;
+    const deleting=Boolean(detail);
+    $('#archive-dialog-title').textContent=deleting?'Delete task?':'Archive task?';
+    $('#confirm-archive').textContent=deleting?'Delete task':'Archive task';
+    $('#archive-copy').textContent=`“${task.title}”`;
     setError('#archive-error',''); closeMenu(); openDialog('#archive-dialog',button); return;
   }
-  const popupAction = button.id === 'occurrence-complete';
-  const occurrenceId = popupAction ? occurrenceIdOpen : button.dataset.complete || button.dataset.undo;
-  if (occurrenceId) {
-    const row = state.today.find(row=>row.occurrenceId === occurrenceId); if (!row) return;
-    const undo = popupAction ? row.completed : Boolean(button.dataset.undo);
-    const actions = occurrenceActions(state, occurrenceId, connected, pending, localDate());
-    if (!(undo ? actions.undo : actions.complete)) return;
-    mutate(`/api/occurrences/${undo ? 'undo' : 'complete'}`, 'POST', {taskId:row.taskId,dueDate:row.dueDate,date:localDate()}, ()=> { $('#occurrence-dialog').close(); notify(undo ? 'Task restored to today.' : 'Task completed. You can undo it under Completed today.'); $('[data-complete]')?.focus(); }, popupAction ? '#occurrence-error' : null); return;
+  if (button.dataset.complete || button.dataset.undo) {
+    await toggleCompletion(button,button.dataset.complete ?? button.dataset.undo,Boolean(button.dataset.undo)); return;
   }
-  if (button.id === 'confirm-archive') {
-    mutate(`/api/tasks/${encodeURIComponent(archiveId)}`, 'DELETE', null, ()=> { $('#archive-dialog').close(); notify('Task archived. Completion history retained.'); }, '#archive-error'); return;
+  if (button.id==='confirm-archive') {
+    const id=archiveId, deleting=Boolean(detail);
+    const succeeded=await mutate(`/api/tasks/${encodeURIComponent(id)}`,'DELETE',null,()=>{
+      if (taskFor(id)) throw new Error('The server did not confirm removal. Refresh before retrying.');
+      archiveId=null; returnFocus=null;
+      $('#archive-dialog').close(); $('#archive-copy').textContent='';
+      notify(deleting?'Task deleted. Completion history retained.':'Task archived. Completion history retained.');
+    },'#archive-error');
+    if (succeeded) { if (deleting) backToList(); else focusKey(`nav-${view}`); }
+    return;
   }
   if (!event.target.closest('.task-menu')) closeMenu();
 });
@@ -417,36 +580,59 @@ document.addEventListener('submit', async event => {
   finally { authBusy = false; render(); }
   if (!authError) await refresh();
 });
-$('#task-form').addEventListener('submit', event => {
+$('#task-form').addEventListener('submit',async event=>{
   event.preventDefault();
-  if (!$('#task-dialog').open || !connected || pending) return;
-  const fields = $('#task-form').elements;
-  const body = Object.fromEntries(['title','notes','category','repeat','startDate'].map(key=>[key,fields[key].value]));
-  body.title = body.title.trim(); body.category = body.category.trim() || 'Personal';
-  body.interval = body.repeat === 'once' ? 1 : Number(fields.interval.value); body.priority = Number(fields.priority.value);
-  if (canUseWindow(body.repeat) && (originalWindow || $('#completionWindow').checked)) body.completionWindow = $('#completionWindow').checked;
-  if (!body.title) { setError('#form-error','Enter a task title.'); $('#title').focus(); return; }
-  if (body.repeat === 'weekly') {
-    body.weekdays = selectedWeekdays();
+  if (!editor || !writable() || editor.acknowledged) return;
+  const body=editorValues(), saved=editor.id && taskFor(editor.id);
+  if (editor.id && !saved) { setError('#form-error','This task no longer exists.'); return; }
+  const window=body.completionWindow===true;
+  delete body.completionWindow;
+  if (body.repeat!=='once' && (window!==Boolean(saved?.completionWindow) || window && body.repeat==='yearly' && saved?.repeat!=='yearly')) body.completionWindow=window;
+  body.title=body.title.trim();
+  if (!body.title) { setError('#form-error','Enter a task name.'); $('#title').focus(); return; }
+  if (body.repeat==='weekly') {
     if (!body.weekdays.length) { setWeekdayError(true); weekdayBoxes[0].focus(); return; }
+    if (saved?.repeat==='weekly' && body.weekdays.join()===(saved.weekdays ?? [weekdayOf(saved.startDate)]).join() && (saved.weekdays || weekdayOf(body.startDate)===weekdayOf(saved.startDate))) delete body.weekdays;
   }
+  if (saved) for (const key of ['notes','category','priority']) body[key]=saved[key];
+  const active=editor;
   setError('#form-error','');
-  mutate(editingId ? `/api/tasks/${encodeURIComponent(editingId)}` : '/api/tasks', editingId ? 'PUT' : 'POST', body, ()=> { $('#task-dialog').close(); notify(editingId ? 'Task updated.' : 'Task added.'); }, '#form-error');
+  const ok=await mutate(active.id?`/api/tasks/${encodeURIComponent(active.id)}`:'/api/tasks',active.id?'PUT':'POST',body,()=>{
+    if (!confirmEditorSave()) throw new Error('Change received, but the server did not confirm the saved task. Refresh to verify it.');
+  },'#form-error',result=>{
+    // Use the server's canonical title, but still require the requested schedule on readback.
+    if (editor===active && result?.id) editor.acknowledged={id:result.id,body:{...body,title:result.title}};
+  });
+  if (ok) { scroll.scrollTop=0; focusKey('heading'); }
+  else if (!$('#form-error').hidden && editor) $('#form-error').scrollIntoView({block:'nearest'});
 });
-$('#repeat').addEventListener('change', updateScheduleDraft);
-$('#completionWindow').addEventListener('change', updateScheduleDraft);
-for (const id of ['#startDate','#interval']) $(id).addEventListener('input', updateScheduleDraft);
-$('#weekdays').addEventListener('change', ()=> { automaticWeekday = false; updateScheduleDraft(); });
+$('#query').addEventListener('input',searchInput);
+$('#repeat').addEventListener('change',updateScheduleDraft);
+$('#completionWindow').addEventListener('change',updateScheduleDraft);
+for (const id of ['#startDate','#interval']) $(id).addEventListener('input',updateScheduleDraft);
+$('#weekdays').addEventListener('change',()=>{ automaticWeekday=false; updateScheduleDraft(); });
 for (const dialog of document.querySelectorAll('dialog')) {
-  dialog.addEventListener('cancel', event => { if (pending) event.preventDefault(); });
-  dialog.addEventListener('close', ()=> {
-    if (document.querySelector('dialog[open]')) return;
-    const key = returnFocus?.dataset.focusKey;
-    const target = returnFocus?.isConnected ? returnFocus : [...document.querySelectorAll('[data-focus-key]')].find(el=>el.dataset.focusKey === key);
-    (target || $('[data-complete]') || $('#add-task')).focus();
+  dialog.addEventListener('cancel',event=>{ if (pending) event.preventDefault(); });
+  dialog.addEventListener('close',()=>{
+    if (dialog.open) return;
+    if (dialog.id==='discard-dialog') discardAction=null;
+    else { archiveId=null; $('#archive-copy').textContent=''; }
+    const target=returnFocus; returnFocus=null;
+    if (target?.isConnected) target.focus({preventScroll:true});
+    else if (target?.dataset.focusKey) focusKey(target.dataset.focusKey);
   });
 }
-document.addEventListener('keydown', event => {
+$('#add-task').innerHTML=`${icon('plus')}<span>Add task</span>`;
+$('#toggle-search').innerHTML=icon('search');
+$('#clear-search').innerHTML=icon('close');
+$('#settings').innerHTML=icon('settings');
+$('#task-editor .task-back').innerHTML=`${icon('back')} Back`;
+document.addEventListener('keydown',event=>{
+  if (event.key==='Escape' && !document.querySelector('dialog[open]') && !event.target.closest('.task-menu')) {
+    if (editor) { event.preventDefault(); cancelEditor(); return; }
+    if (detail && !pending) { event.preventDefault(); backToList(); return; }
+    if (searchOn && event.target===$('#query')) { event.preventDefault(); toggleSearch(); return; }
+  }
   const menu = event.target.closest('.task-menu')?.querySelector('.menu-dropdown');
   if (event.key === 'Escape' && menu && !menu.hidden) { event.preventDefault(); closeMenu(true); }
   if (event.target.matches('.menu-trigger') && ['ArrowDown','ArrowUp'].includes(event.key)) { event.preventDefault(); if (menu.hidden) event.target.click(); }

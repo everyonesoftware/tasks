@@ -8,7 +8,7 @@ import {join, resolve} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 
 const root = await mkdtemp(join(tmpdir(), 'tasks-first-run-'));
-const binary = join(root, 'tasks');
+const binary = join(root, process.platform === 'win32' ? 'tasks.exe' : 'tasks');
 const db = join(root, 'fixture.sqlite3');
 const username = 'first-owner';
 const password = 'first-run-fixture-password';
@@ -38,7 +38,7 @@ try {
   const setupKey = stderr.match(/^Setup key: ([A-Za-z0-9_-]{43})$/m)[1];
   checks.push('startup logs supply the one-time setup key without an administrator command');
   const profile = join(root, 'chromium');
-  chrome = spawn('chromium', ['--headless','--no-sandbox','--disable-dev-shm-usage','--no-first-run','--no-default-browser-check','--remote-allow-origins=*','--remote-debugging-port=0','--user-data-dir='+profile,'about:blank'], {stdio:'ignore'});
+  chrome = spawn(process.env.CHROMIUM || 'chromium', ['--headless','--no-sandbox','--disable-dev-shm-usage','--no-first-run','--no-default-browser-check','--remote-allow-origins=*','--remote-debugging-port=0','--user-data-dir='+profile,'about:blank'], {stdio:'ignore'});
   let port;
   await waitFor(async()=>{try {port=(await readFile(join(profile,'DevToolsActivePort'),'utf8')).split('\n')[0];return !!port;}catch{return false;}}, 'Chromium startup');
   const pages = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
@@ -120,7 +120,7 @@ try {
   assert.equal(await js("document.querySelector('#username').value"),username);
   assert.equal(await js("document.querySelector('#setup-key').value"),setupKey);
   await js("document.querySelector('#setup-form').requestSubmit()");
-  await wait("!!document.querySelector('.focus-card')");
+  await wait("!!document.querySelector('#checklist')");
   assert.equal(await js("!!document.querySelector('dialog[open]')"),false);
   assert.equal(await js("!!document.querySelector('#setup-key') || !!document.querySelector('#password')"),false);
   assert.deepEqual(await api('/api/auth/setup'),{setupRequired:false});
@@ -135,7 +135,7 @@ try {
   checks.push('account setup establishes HttpOnly SameSite=Strict session and real empty workspace, without persistent credentials/tasks');
   await js(`document.querySelector('#setup-key').value=${JSON.stringify(setupKey)};document.querySelector('#username').value='competing-owner';document.querySelector('#password').value=${JSON.stringify(password)};document.querySelector('#setup-form').requestSubmit()`,competing.sessionId);
   await waitFor(()=>js("!!document.querySelector('#auth-form') && document.querySelector('#auth-error').textContent.includes('already set up')",competing.sessionId),'competing setup conflict');
-  assert.equal(await js("!!document.querySelector('#setup-key') || !!document.querySelector('.focus-card') || document.querySelector('#password').value!==''",competing.sessionId),false);
+  assert.equal(await js("!!document.querySelector('#setup-key') || !!document.querySelector('#checklist') || document.querySelector('#password').value!==''",competing.sessionId),false);
   assert.equal(await js("fetch('/api/auth/session').then(r=>r.json()).then(x=>x.username)"),username);
   await cdp('Target.closeTarget',{targetId:competingTarget.targetId});
   checks.push('competing real browser tab receives setup conflict, clears secrets and offers sign-in without silently opening tasks');
@@ -143,8 +143,8 @@ try {
   await js("document.querySelector('[data-add]').click();document.querySelector('#title').value='First task from welcome';document.querySelector('#task-form').requestSubmit()");
   await wait("document.querySelector('#notice').textContent.includes('Task added')");
   assert.ok((await api('/api/state',undefined,token)).tasks.some(task=>task.title==='First task from welcome'));
-  await navigate('.focus-card');
-  assert.ok(await js("document.querySelector('.focus-card').textContent.includes('First task from welcome')"));
+  await navigate('#checklist');
+  assert.ok(await js("document.querySelector('#checklist').textContent.includes('First task from welcome')"));
   checks.push('first task created from empty CTA, independently read back, restored from server on reload');
   const alreadySetup=await fetch(origin+'/api/auth/setup',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({setupKey,username:'another-owner',password})});
   assert.equal(alreadySetup.status,409);
@@ -157,7 +157,7 @@ try {
   assert.equal(await js("!!document.querySelector('#setup-form')"),false);
   await navigate('#auth-form');
   await js(`document.querySelector('#username').value=${JSON.stringify(username)};document.querySelector('#password').value=${JSON.stringify(password)};document.querySelector('#auth-form').requestSubmit()`);
-  await wait("!!document.querySelector('.focus-card')");
+  await wait("!!document.querySelector('#checklist')");
   checks.push('subsequent sign-out/reload shows sign-in and original account can log back in');
   // Status failure must not be treated as a fresh installation or sign-in state.
   await cdp('Network.setBlockedURLs',{urls:[origin+'/api/auth/setup']});
@@ -166,7 +166,7 @@ try {
   assert.equal(await js("!!document.querySelector('#setup-form') || !!document.querySelector('#auth-form')"),false);
   await cdp('Network.setBlockedURLs',{urls:[]});
   await js("document.querySelector('#retry').click()");
-  await wait("!!document.querySelector('.focus-card')");
+  await wait("!!document.querySelector('#checklist')");
   checks.push('unavailable setup status fails closed and Retry recovers the authenticated session');
   assert.deepEqual(exceptions,[],'uncaught browser exceptions');
   const result={passed:true,scope:'Actual operator CLI, Go API and Chromium; fresh disposable database only',checks,desktopScreenshot,phoneScreenshot:join(root,'welcome-phone.png')};

@@ -7,6 +7,50 @@ namespace Tasks.Core.Tests;
 public sealed class TaskWorkspaceEditTests
 {
     [Theory]
+    [InlineData("deadline")]
+    [InlineData("repeat")]
+    [InlineData("interval")]
+    [InlineData("start date")]
+    [InlineData("weekdays")]
+    [InlineData("title")]
+    public async Task Native_edit_remains_open_when_authoritative_schedule_differs(string changed)
+    {
+        var task = TaskCreationTests.Record("a") with { Repeat = "weekly", Interval = 2, StartDate = "2026-11-16", Weekdays = [1, 5] };
+        var readback = task;
+        var wire = new ClientTests.Wire { Respond = (r, _) =>
+        {
+            if (r.RequestUri!.AbsolutePath == "/api/auth/login") return Task.FromResult(ClientTests.Reply(ClientTests.LoginJson));
+            if (r.Method == HttpMethod.Put)
+            {
+                var updated = task with { Title = "Edit" };
+                readback = changed switch
+                {
+                    "deadline" => updated with { CompletionWindow = true },
+                    "repeat" => updated with { Repeat = "daily" },
+                    "interval" => updated with { Interval = 3 },
+                    "start date" => updated with { StartDate = "2026-11-17" },
+                    "weekdays" => updated with { Weekdays = [1, 4] },
+                    _ => task
+                };
+                return Task.FromResult(ClientTests.Reply(JsonSerializer.Serialize(updated)));
+            }
+            return Task.FromResult(ClientTests.Reply(JsonSerializer.Serialize(new DayState("2026-11-15", [readback], [], [], new(0, 0), SupportsWeekdays: true, SupportsCompletionWindows: true))));
+        } };
+        using var client = new TasksClient(new ClientTests.Vault(), wire);
+        await client.SignInAsync("https://example.test", "tester", "password", ClientTests.Date);
+        var workspace = new TaskWorkspace();
+        workspace.Update(client.Session, ClientTests.Date, client.State);
+        workspace.OpenTask("a", "routines", null);
+        Assert.True(workspace.BeginEdit(client.State));
+        var draft = workspace.Draft!;
+        draft.Title = "Edit";
+
+        Assert.False(await workspace.SaveAsync(client, draft.ToPayload(), ClientTests.Date, () => ClientTests.Date));
+        Assert.Equal("edit", workspace.Mode);
+        Assert.Same(draft, workspace.Draft);
+    }
+
+    [Theory]
     [InlineData("removed")]
     [InlineData("date")]
     [InlineData("snapshot-date")]
@@ -68,10 +112,12 @@ public sealed class TaskWorkspaceEditTests
             if (r.Method == HttpMethod.Put)
             {
                 sent = JsonSerializer.Deserialize<TaskDraft>(await r.Content!.ReadAsStringAsync(ct), new JsonSerializerOptions(JsonSerializerDefaults.Web));
+                task = task with { Title = sent!.Title, Repeat = sent.Repeat, Interval = sent.Interval,
+                    StartDate = sent.StartDate!, Weekdays = sent.Weekdays, CompletionWindow = sent.CompletionWindow ?? task.CompletionWindow };
                 return ClientTests.Reply(JsonSerializer.Serialize(task));
             }
             if (block) { block = false; entered.SetResult(); await release.Task; }
-            return ClientTests.Reply(JsonSerializer.Serialize(new DayState("2026-11-15", [task], [], [], new(0, 0))));
+            return ClientTests.Reply(JsonSerializer.Serialize(new DayState("2026-11-15", [task], [], [], new(0, 0), SupportsCompletionWindows: true)));
         } };
         using var client = new TasksClient(new ClientTests.Vault(), wire);
         await client.SignInAsync("https://example.test", "tester", "password", ClientTests.Date);
@@ -84,7 +130,7 @@ public sealed class TaskWorkspaceEditTests
         workspace.Draft.Interval = 3;
         workspace.Draft.StartDate = "2026-11-16";
         var payload = workspace.Draft.ToPayload();
-        task = task with { Notes = "other-client notes", Category = "Work", Priority = 2 };
+        var latest = task = task with { Repeat = "monthly", Notes = "other-client notes", Category = "Work", Priority = 2, CompletionWindow = true };
         block = queued;
         var refresh = client.RefreshAsync(ClientTests.Date);
         if (queued) await entered.Task; else await refresh;
@@ -93,9 +139,10 @@ public sealed class TaskWorkspaceEditTests
         await refresh;
         Assert.True(await save);
         Assert.NotNull(sent);
-        Assert.Equal(task.Notes, sent.Notes);
-        Assert.Equal(task.Category, sent.Category);
-        Assert.Equal(task.Priority, sent.Priority);
+        Assert.Equal(latest.Notes, sent.Notes);
+        Assert.Equal(latest.Category, sent.Category);
+        Assert.Equal(latest.Priority, sent.Priority);
+        Assert.False(sent.CompletionWindow);
         Assert.Equal(payload.Title, sent.Title);
         Assert.Equal(payload.Repeat, sent.Repeat);
         Assert.Equal(payload.Interval, sent.Interval);

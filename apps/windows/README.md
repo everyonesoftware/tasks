@@ -1,24 +1,21 @@
 # Tasks for Windows — Familiar
 
-Native C#/WinUI 3 client, not a WebView. The selected **Familiar** shell in `mockups/tasks-windows-v1.html` now uses the **Dedicated page** task interaction from `mockups/tasks-detail-explorations-v1.html`.
+Native C#/WinUI 3 client, not a WebView. The Familiar workspace uses the approved desktop checklist and dedicated task details.
 
 ## Included
 
-- Slate/mint Windows workspace with daily progress and a Today checklist. Each eligible unfinished row has a checkbox and a separate **Focus** action. **Find a task** stays visible while scrolling, tolerates common typos, highlights matching parts of titles (including overdue tasks), and restores the unfiltered scroll position when cleared. Focus pins an optional compact Current bar without reordering the checklist.
-- App-colored draggable title area with native caption controls, embedded/runtime Tasks icon, and labeled navigation icons. Ctrl+N opens Add task without a whole-window shortcut tooltip. These shell changes still require native Windows rendering/hover/taskbar acceptance.
+- Dark slate/mint shell: Tasks brand and Add, Find a task, and Settings above the Today/Upcoming/Routines rail. The native title area remains draggable with native caption controls; Ctrl+N opens Add task without a whole-window shortcut tooltip.
+- Today groups only already-started current occurrences: Overdue, dated Today, Soon (days 1–7), Later (days 8–30), then Open windows. Completion windows finish the day before their reset and never carry into Overdue. Dated groups report completed/total separately from deadline pace. Older servers fall back to their eligible Today/Overdue/Open windows data.
+- Find a task toggles a search field above the scroller, highlights matched title fragments (including common typos), and restores the unfiltered scroll position on clear. A row title opens details; the independent checkbox completes or restores the exact occurrence. Today has no overflow menus. Upcoming and Routines retain trailing action menus; no task has a right-click action menu.
+- Completed today is an inline, initially collapsed disclosure, newest first. Only eligible checked rows can be unchecked; expired or superseded history stays read-only. Expansion resets on account/date change, and temporary search disclosure does not replace the normal state.
+- Dedicated details has a larger native checkbox beside the title, Edit, and a delete-only overflow. Delete requires explicit confirmation and retains server completion history. Back returns to the originating list. Edit is in-place: Back and Cancel confirm discarding a changed saved-task draft, and a confirmed save returns to details.
+- Add and Edit show only name and schedule, with a live **What’ll happen** timeline below the controls. Compatible servers support the Monday–Sunday strip and fixed-day/window selection. Older servers use the start date's weekday without sending explicit weekdays. Edits preserve stored notes, category and priority.
 - Configurable server origin and existing-account sign-in. First-user provisioning remains the server's web welcome flow.
-- Real authenticated task state, completion/undo, and simplified creation/editing with task name, repeat, interval and first due date. Existing notes/category/priority remain stored and are preserved on edits, but are not shown in task lists, details or forms.
-- On compatible servers, Weekly shows a Monday–Sunday strip with independent day toggles and a live schedule and due-date preview. Older servers continue to use the start date's weekday without sending a weekday field.
-- Right-click a task (or focus it and press Shift+F10) for Mark Done, Set Current, View, Edit, and Delete. Mark Done completes an eligible unfinished occurrence directly, without making it current first. Set Current is disabled for tasks that are already current or not eligible today. Delete requires explicit confirmation and removes the task from lists while preserving completion history. The compact Current bar includes Not now and Clear current task.
-- Current task titles and rows in Today, Completed today, Upcoming and Routines open a dedicated workspace Task details page without changing focus. Edit switches to the same workspace's editor; confirmed Save returns to refreshed details, Cancel discards the draft, and Back returns to the originating list. New tasks use that same page editor. Details show actual available schedule/occurrence/creation/completion information; full-history browsing is not implemented.
-- Details provide explicit Make current / Mark done for eligible Today occurrences and Undo for completed Today occurrences. Future occurrences cannot be focused or completed early; stale/missing occurrences are revalidated rather than trusting an old page.
 - Connection settings, test/reconnect, and local sign-out. There is deliberately no in-place account-switch form; sign out before changing accounts.
 - Settings shows the running application's file version/build and uses the same Velopack update system as Windows Music: **Check for updates → Download with progress → Restart and install**. Each action is user-initiated; starting the app does not apply a staged update.
 - Refresh on activation and every 30 seconds. Task payloads and suggestion ordering exist only in memory; disconnected/signed-out views clear them.
 - One endpoint/account/session envelope encrypted for the current Windows user using `DataProtectionProvider("LOCAL=user")`, then committed with same-directory atomic replacement. No password storage. No plaintext task cache or write queue.
 - Startup shows a neutral session-restoration view until the protected session, remote validation and initial task fetch resolve. Missing/expired sessions show sign-in; restoration failures show a connection screen whose Reconnect action retries the entire restore. Sign out remains available to clear a saved session after failure.
-
-The native client's navigation uses the existing product's Today, Upcoming, Routines, and Settings routes rather than introducing a full-history endpoint. **Just completed** shows the latest server-confirmed completion and an eligible **Undo** above the checklist. **Completed today** opens the day’s completions, newest first. It is collapsed initially and keeps its expansion choice across normal refresh/navigation for the same account and date. Sign-out/account changes and local-date rollover reset it; this preference, search text, and task data remain memory-only.
 
 ## Not included yet
 
@@ -145,18 +142,32 @@ dotnet build Tasks.App/Tasks.App.csproj -c Release \
 
 The last command compiles the **integrated actual Windows/WinUI C# references** while skipping Windows-only manifest/resource deployment. Its output is **not distributable** and does not prove native launch, runtime-XAML property/template resolution, credential protection, rendering fidelity, or installation.
 
-## Native acceptance still required
+## Isolated native checklist smoke
 
-Use a disposable Tasks API/database and a dedicated test Windows user, never personal tasks or an existing user profile. Verify:
+Run from the repository root in an interactive Windows session with the native build prerequisites and Go version declared in `tests/windows/fixture/go.mod`:
 
-1. Launch, native theme resources, window controls and resize at restored/maximized sizes; compare against Familiar.
-2. Sign in over trusted HTTPS. A release rejects arbitrary HTTP, embedded credentials, non-origin URLs, and redirects. Loopback HTTP is development-only and visibly warned about.
-3. Create a real task; activate the Current task title (including a single-task account), waiting rows, completed rows, Upcoming and Routines with mouse/keyboard. Verify each opens dedicated details without changing focus, Edit switches to the page editor, Save returns to refreshed details and Back restores the originating list. Exercise explicit Make current / Mark done / Undo, Not now, and the counted Completed today disclosure. Confirm refresh/navigation preserve expansion and account/date changes reset it. Future rows must never offer early focus/completion. Edit name/schedule while independently verifying that hidden legacy notes/category/priority remain unchanged. Cancel an archive, then confirm one and read its preserved history back from the API.
-4. Close/reopen and restore the same account from the actual LOCAL=user-protected envelope; ensure plaintext credentials/tasks are absent from local files. Check that slow restoration never flashes sign-in or connection errors, no saved/expired sessions resolve to sign-in, and offline startup resolves to Connection required with working Reconnect and Sign out actions.
-5. Disconnect while the app is open: clear task content, disable mutations, reconnect, and verify state. Test session expiry and offline sign-out, including the unconfirmed remote-revocation notice.
-6. Cancel and fail task creation/editing: preserve the memory-only page draft during refresh and unconfirmed writes, and never claim the write succeeded. Disconnect and verify rendered task fields clear while the draft remains available after reconnect; submission must stay disabled until connected. Escape must not dismiss an in-flight write. Exercise archive confirmation and disconnected/stale detail-page guards. These interaction/rendering checks require native Windows; source contracts and Linux compilation do not establish runtime acceptance.
-7. Sign out, restart, and confirm no account/task access. Verify other Windows users cannot decrypt the session.
-8. In an isolated Windows account, verify the one-time legacy uninstall/new setup transition preserves the protected session, then perform a genuine newer-package Check → Download → Restart/install and read the installed version/session back. Confirm launch never auto-applies staged bytes, failed downloads are retryable, open drafts/mutations block restart, and uninstall removes installation/registration/shortcuts without deleting the protected session.
-9. In Add and Edit, select Weekly on a compatible server. At normal and narrow widths, verify the connected strip fits and each selected day shows a check beneath its label. Tab and Shift+Tab through the weekdays, toggle with Space, and confirm the automation names and on/off state. Change the interval, dates and days and verify the First/Next preview; selecting no day must prevent a write. Reconnect with an open draft and verify the selected days and focused field survive. On an older server, verify the strip is hidden and the implicit weekly schedule still saves.
+```powershell
+$scratch = Join-Path $env:LOCALAPPDATA ('hermes/cache/scratch/tasks-parity-' + [Guid]::NewGuid())
+New-Item -ItemType Directory -Path $scratch -Force | Out-Null
+$env:TMPDIR = $scratch
+$env:TASKS_API_FIXTURE = Join-Path $scratch 'api-fixture.exe'
+go -C tests/windows/fixture build -mod=readonly -o $env:TASKS_API_FIXTURE .
+if ($LASTEXITCODE) { throw 'Could not build disposable API fixture' }
+$targets = (Resolve-Path tests/windows/native-parity.targets).Path
+$native = Join-Path $scratch 'native'
+dotnet publish apps/windows/Tasks.App/Tasks.App.csproj -c Release -r win-x64 --self-contained true "-p:CustomAfterMicrosoftCommonTargets=$targets" -o $native
+if ($LASTEXITCODE) { throw 'Could not build native fixture' }
+& (Join-Path $native 'Tasks.exe')
+if ($LASTEXITCODE) { throw 'Native parity smoke failed' }
+```
 
-Current execution evidence and explicit unverified gates are recorded in `../../docs/verification.md`.
+The opt-in targets switch only the entry point; the fixture uses the real window, embedded XAML, HTTP client and an in-memory vault. The API owns a disposable, loopback-only database and stops when the test closes its stdin. Never distribute the fixture publish directory. UI Automation peers and independent API reads verify rendered controls and resulting state, not physical input, installation, or use of the protected Windows session vault.
+
+## Additional native acceptance
+
+Use a dedicated Windows user and a disposable API/database for installation and protected-session checks. Never use personal tasks or an existing profile.
+
+1. Physically drag the window, use system caption controls, and compare the signed-in visual hierarchy at normal and narrow sizes. Exercise Tab, Enter, Space, Escape, Ctrl+N and pointer actions through Today, search, details, schedule controls, and dialogs; verify right-click/Shift+F10 never opens a task menu.
+2. Sign in over trusted HTTPS, close and reopen with the real LOCAL=user envelope, and check offline/expired session, reconnect, sign-out and account isolation. Loopback HTTP is development-only. No task content, passwords or unencrypted tokens should remain on disk.
+3. Exercise the weekly strip with each input method and verify both server capability versions. Confirm failed saves preserve the memory-only draft and reconnect restores the focused field. Test held completion/undo requests and local-date rollover.
+4. In an isolated Windows account, verify the one-time legacy uninstall/new setup transition preserves the protected session, then perform a genuine newer-package Check → Download → Restart/install. Confirm no startup auto-apply, verify installed version/session, and confirm the updater respects pending writes and drafts.

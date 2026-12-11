@@ -6,7 +6,6 @@ const code = read('Tasks.App/MainWindow.cs');
 const xaml = read('Tasks.App/Shell.xaml');
 test('all primary activation surfaces open dedicated workspace details, never a focus mutation or action popup', () => {
   assert.match(xaml, /<StackPanel x:Name="TaskDetailsPanel"[^>]*Visibility="Collapsed"/);
-  assert.match(code, /Find<Button>\("CurrentTitleActions"\)\.Click[\s\S]*?OpenDetails\(current.TaskId, current.OccurrenceId\)/);
   const row = code.slice(code.indexOf('private Border OccurrenceRow('), code.indexOf('private Border TaskRow('));
   assert.match(row, /button.Click.*OpenDetails\(occurrence.TaskId, occurrence.OccurrenceId\)/);
   assert.doesNotMatch(row, /\.Flyout\s*=|client.Select/);
@@ -15,11 +14,6 @@ test('all primary activation surfaces open dedicated workspace details, never a 
   assert.match(code, /page = workspace.Back\(\)/);
   assert.match(code, /workspace.ResolveTask\(client.State\)/);
   assert.match(code, /workspace.ResolveOccurrence\(client.State\)/);
-  assert.match(code, /Task details/);
-  assert.match(code, /Full completion history is not available/);
-  assert.match(code, /task.CreatedAt/);
-  assert.match(code, /occurrence.CompletedAt/);
-  assert.match(code, /TaskDetailsPanel"\)\.Children.Clear\(\)/);
 });
 test('add and edit use the same in-workspace editor and only confirmed saves navigate to refreshed details', () => {
   assert.match(xaml, /<StackPanel x:Name="TaskEditorPanel"[^>]*Visibility="Collapsed"/);
@@ -36,9 +30,9 @@ test('add and edit use the same in-workspace editor and only confirmed saves nav
   assert.match(code, /allowDuringEditor: true\);/);
   const editor = read('Tasks.App/TaskEditor.cs');
   assert.doesNotMatch(editor, /ContentDialog|Header = "(?:Category|Priority|Notes|Description)|Next due/);
-  for (const header of ['Task name', 'Repeat', 'First due date']) assert.ok(editor.includes(`Header = "${header}"`));
+  for (const header of ['Task name', 'Repeat', 'First scheduled date']) assert.ok(editor.includes(`Header = "${header}"`));
   assert.match(editor, /operations.CanSubmit/);
-  assert.match(editor, /draft.ToPayload\(supportsWeekdays \|\| draft.AcknowledgedCreationId is not null, supportsCompletionWindows \|\| draft.AcknowledgedCreationId is not null\)/);
+  assert.match(editor, /draft.ToPayload\(supportsWeekdays \|\| draft.AcknowledgedCreationId is not null, supportsCompletionWindows \|\| draft.AcknowledgedCreationId is not null, supportsYearlyCompletionWindows \|\| draft.AcknowledgedCreationId is not null\)/);
   assert.match(editor, /draft.Title = title.Text/);
   assert.match(editor, /draft.Interval = interval.Value/);
   assert.match(editor, /draft.Repeat = repeats\[repeat.SelectedIndex\]/);
@@ -60,15 +54,15 @@ test('rollover and lost sessions clear rendered task content and reject stale ed
 });
 test('creation and edit primary actions are named for the operation being submitted', () => {
   const editor = read('Tasks.App/TaskEditor.cs');
-  assert.ok(editor.includes('submit.Content = isNew ? "Add task" : "Save changes";'));
+  assert.ok(editor.includes('submit.Content = isNew ? "Add task" : "Save";'));
   assert.ok(code.includes('isNew: workspace.TaskId is null'));
 });
 test('refresh preserves logical details focus and reconnect restores the editor field using native focus APIs', () => {
   assert.match(code, /CaptureWorkspaceFocus\(\)/);
   assert.match(code, /FocusManager.GetFocusedElement\(root.XamlRoot\)/);
-  for (const action of ['back', 'edit', 'archive', 'focus', 'complete', 'undo'])
+  for (const action of ['back', 'edit', 'options'])
     assert.ok(code.includes(`Tag = "details:${action}"`), action);
-  assert.match(code, /FindButton\(Find<StackPanel>\("TaskDetailsPanel"\), detailFocusAction\)/);
+  assert.match(code, /FindControl\(Find<StackPanel>\("TaskDetailsPanel"\), detailFocusAction\)/);
   const editor = read('Tasks.App/TaskEditor.cs');
   assert.match(editor, /FocusedField/);
   assert.match(editor, /FocusField/);
@@ -85,7 +79,7 @@ test('acknowledged creation offers verification rather than another add and free
 });
 test('weekly editing is live, accessible and gated by the advertised server capability', () => {
   const editor = read('Tasks.App/TaskEditor.cs');
-  assert.ok(code.includes('taskEditor.UpdateScheduleSupport(state.SupportsWeekdays, state.SupportsCompletionWindows)'));
+  assert.ok(code.includes('taskEditor.UpdateScheduleSupport(state.SupportsWeekdays, state.SupportsCompletionWindows, state.SupportsYearlyCompletionWindows, state.Calendar is not null)'));
   assert.match(editor, /supportsWeekdays && draft.Repeat == "weekly"/);
   assert.match(editor, /"Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"/);
   assert.match(editor, /GridLength\(1, GridUnitType.Star\)/);
@@ -98,11 +92,11 @@ test('weekly editing is live, accessible and gated by the advertised server capa
   assert.match(editor, /draft.SetWeekday\(isoDay, toggle.IsChecked == true\)/);
   assert.match(editor, /toggle.Checked \+= Changed;\s*toggle.Unchecked \+= Changed;/);
   assert.match(editor, /dayToggles\[i\].IsChecked = selected.Contains\(i \+ 1\)/);
-  assert.match(editor, /draft.PreviewWeek\(isNew \? DateOnly.MinValue : today\)/);
-  assert.match(editor, /"First" : "Next"/);
-  assert.match(editor, /date.Header = visible \|\| window \? "Start date" : "First due date"/);
+  assert.match(editor, /draft.PreviewWeek\(today\)/);
+  assert.match(editor, /Next occurrence:/);
+  assert.match(editor, /Header = "First scheduled date"/);
   assert.match(editor, /interval.Header = visible \? "Interval \(weeks\)"/);
-  assert.match(editor, /repeat, interval, completionWindow, windowHelp, week, date, weekPreview, error/);
+  assert.match(editor, /repeat, interval, date, week, deadline, timeline, error/);
   assert.match(editor, /interval.ValueChanged[\s\S]*?draft.Interval = interval.Value;[\s\S]*?RefreshWeek\(\)/);
   assert.match(editor, /date.DateChanged[\s\S]*?draft.StartDate = [\s\S]*?RefreshWeek\(\)/);
   assert.match(editor, /EditorControls\(\).*Concat\(dayToggles\)/);

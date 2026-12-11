@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+// These tests have one tab; onboarding.test.mjs exercises cross-tab lock contention.
+Object.defineProperty(globalThis,'navigator',{configurable:true,value:{locks:{request:(_name,operation)=>operation()}}});
 const auth = await import('../../apps/web/auth.mjs').catch(()=>({}));
 test('setup status is strictly validated and fetched without restoring a cookie session', async()=>{
   let result=response({setupRequired:true}), sent;
@@ -99,6 +101,28 @@ test('late responses cannot resurrect a signed-out session or old account data',
   deliver(response({username:'old'}));
   await assert.rejects(pending,/Connection changed/);
   assert.equal(c.session,null);assert.equal(c.connected,false);
+});
+test('checking a replaced cookie clears the previous account and invalidates its in-flight responses', async()=>{
+  let username='First', release, reading;
+  const started=new Promise(resolve=>{reading=resolve;});
+  const cleared=[];
+  const c=auth.createConnection({onClear:()=>cleared.push(c.session),fetcher:async path=>{
+    if (path==='/api/auth/session') return response({username});
+    return {ok:true,status:200,json:()=>new Promise(resolve=>{release=resolve; reading();})};
+  }});
+  await c.check();
+  const pending=c.request('/api/state');
+  await started;
+  username='FIRST';
+  await c.check();
+  assert.deepEqual(cleared,[],'same account does not discard a draft');
+  username='Second';
+  await c.check();
+  release({tasks:['old account task']});
+  await assert.rejects(pending,/Connection changed/);
+  assert.deepEqual(cleared,[null],'clear old account UI before installing the new account');
+  assert.equal(c.session.username,'Second');
+  assert.equal(c.connected,true);
 });
 test('session logout during JSON parsing cannot restore the account', async()=>{
   let deliver;

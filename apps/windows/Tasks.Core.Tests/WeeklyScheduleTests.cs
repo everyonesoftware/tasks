@@ -42,16 +42,18 @@ public sealed class WeeklyScheduleTests
     {
         var json = new JsonSerializerOptions(JsonSerializerDefaults.Web);
         var task = TaskCreationTests.Record("a") with { Repeat = "weekly", StartDate = "2026-11-15" };
-        var state = capability.HasValue
+        string State() => capability.HasValue
             ? JsonSerializer.Serialize(new DayState("2026-11-15", [task], [], [], new(0, 0), capability.Value), json)
             : JsonSerializer.Serialize(new { date = "2026-11-15", tasks = new[] { task }, today = Array.Empty<Occurrence>(), upcoming = Array.Empty<Occurrence>(), progress = new DailyProgress(0, 0) }, json);
         string? sent = null;
         var wire = new ClientTests.Wire { Respond = async (r, ct) =>
         {
             if (r.RequestUri!.AbsolutePath == "/api/auth/login") return ClientTests.Reply(ClientTests.LoginJson);
-            if (r.Method == HttpMethod.Get) return ClientTests.Reply(state);
+            if (r.Method == HttpMethod.Get) return ClientTests.Reply(State());
             Assert.Equal(create ? HttpMethod.Post : HttpMethod.Put, r.Method);
             sent = await r.Content!.ReadAsStringAsync(ct);
+            var saved = JsonSerializer.Deserialize<TaskDraft>(sent, json)!;
+            task = task with { Title = saved.Title, Weekdays = saved.Weekdays };
             return ClientTests.Reply(JsonSerializer.Serialize(task, json));
         } };
         using var client = new TasksClient(new ClientTests.Vault(), wire);
@@ -75,6 +77,7 @@ public sealed class WeeklyScheduleTests
         Assert.True(await workspace.SaveAsync(client, draft.ToPayload(), ClientTests.Date, () => ClientTests.Date));
         Assert.NotNull(sent);
         using var doc = JsonDocument.Parse(sent);
+        Assert.False(doc.RootElement.TryGetProperty("completionWindow", out _));
         Assert.Equal(capability == true, doc.RootElement.TryGetProperty("weekdays", out var days));
         if (capability == true) Assert.Equal(new[] { 1, 6, 7 }, days.EnumerateArray().Select(item => item.GetInt32()));
     }

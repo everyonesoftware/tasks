@@ -11,11 +11,16 @@ test('client uses same-origin API, no offline queue, and periodic focus refresh'
   assert.match(source, /if \(!connected \|\| pending\) return/);
   assert.doesNotMatch(source, /serviceWorker|fetch\(['"]https?:|localStorage\.setItem|sessionStorage\.setItem/);
 });
-test('real application shell exposes labelled native task and archive dialogs with exact editable fields', async () => {
+test('inline task editor exposes deadline mode and places the timeline before Save', async () => {
   const html = await readFile(new URL('index.html', root), 'utf8').catch(()=> '');
-  assert.match(html, /<dialog id="task-dialog" aria-labelledby="task-dialog-title"/);
+  assert.match(html, /<section id="task-editor"[^>]*hidden/);
   assert.match(html, /<dialog id="archive-dialog" aria-labelledby="archive-dialog-title"/);
-  for (const name of ['title','notes','category','repeat','interval','startDate','priority']) assert.ok(html.includes(`name="${name}"`), name);
+  assert.match(html, /<dialog id="discard-dialog"/);
+  for (const name of ['title','repeat','interval','startDate','completionWindow']) assert.ok(html.includes(`name="${name}"`), name);
+  for (const name of ['notes','category','priority']) assert.ok(!html.includes(`name="${name}"`), name);
+  assert.match(html, /<select id="completionWindow"/);
+  assert.match(html, /What’ll happen[\s\S]*id="save-task"/);
+  assert.doesNotMatch(html, /<dialog id="(?:task|occurrence)-dialog"|Make current|Not now/);
   assert.match(html, /type="module" src="\/app.mjs"/);
   assert.doesNotMatch(html, /https?:\/\//);
 });

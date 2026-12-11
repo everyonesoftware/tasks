@@ -49,7 +49,7 @@ public sealed class TasksClient : IDisposable
     }
     private static DayState ValidateState(DayState state, DateOnly date)
     {
-        if (state is null || state.Date != date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) || state.Tasks is null || state.Today is null || state.Upcoming is null || state.Progress is null || state.Tasks.Any(t => t is null) || state.Today.Concat(state.Upcoming).Any(o => o is null)) throw new TasksClientException();
+        if (state is null || state.Date != date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) || state.Tasks is null || state.Today is null || state.Upcoming is null || state.Progress is null || state.Tasks.Any(t => t is null) || state.Today.Concat(state.Upcoming).Concat(state.Calendar ?? []).Any(o => o is null)) throw new TasksClientException();
         return state;
     }
     private async Task Revoke(SessionProfile profile, CancellationToken ct)
@@ -197,21 +197,34 @@ public sealed class TasksClient : IDisposable
     }, cancellationToken);
     // The native editor owns only name/schedule. Resolve hidden values after acquiring
     // the same gate as refresh; a draft's original record may already be obsolete.
-    internal Task EditWorkspaceTaskAsync(string taskId, TaskDraft draft, DateOnly date,
-        Func<bool> canEdit, CancellationToken cancellationToken) => ConnectedOperation(async p =>
+    internal async Task<string?> EditWorkspaceTaskAsync(string taskId, TaskDraft draft, DateOnly date,
+        Func<bool> canEdit, CancellationToken cancellationToken)
     {
-        if (!canEdit() || State?.Date != date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture))
-            throw new TasksClientException();
-        var current = State.Tasks.FirstOrDefault(t => t.Id == taskId) ?? throw new TasksClientException();
-        var payload = ScheduleForServer(draft) with { Notes = current.Notes, Category = current.Category, Priority = current.Priority };
-        var updated = await Request<TaskItem>(p, HttpMethod.Put, "/api/tasks/" + Uri.EscapeDataString(taskId), payload, cancellationToken).ConfigureAwait(false);
-        if (updated is null) throw new TasksClientException();
-        State = await ReadState(p, date, cancellationToken).ConfigureAwait(false);
-    }, cancellationToken);
+        string? canonicalTitle = null;
+        await ConnectedOperation(async p =>
+        {
+            if (!canEdit() || State?.Date != date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture))
+                throw new TasksClientException();
+            var current = State.Tasks.FirstOrDefault(t => t.Id == taskId) ?? throw new TasksClientException();
+            // A fixed editor (including an unset transient selection) is not a
+            // request to preserve the stored window: omission on PUT can do that.
+            if (draft.Repeat != "once" && (State.SupportsCompletionWindows || current.CompletionWindow))
+                draft = draft with { CompletionWindow = draft.CompletionWindow == true };
+            var payload = ScheduleForServer(draft) with { Notes = current.Notes, Category = current.Category, Priority = current.Priority };
+            var updated = await Request<TaskItem>(p, HttpMethod.Put, "/api/tasks/" + Uri.EscapeDataString(taskId), payload, cancellationToken).ConfigureAwait(false);
+            if (updated is null) throw new TasksClientException();
+            // The server can normalize the title differently from the editor.
+            if (updated.Id == taskId) canonicalTitle = updated.Title;
+            State = await ReadState(p, date, cancellationToken).ConfigureAwait(false);
+        }, cancellationToken).ConfigureAwait(false);
+        return canonicalTitle;
+    }
     private TaskDraft ScheduleForServer(TaskDraft draft)
     {
         if (draft.CompletionWindow is not null && State?.SupportsCompletionWindows != true)
             throw new TasksClientException("Update your Tasks server before saving a completion window.");
+        if (draft.Repeat == "yearly" && draft.CompletionWindow == true && State?.SupportsYearlyCompletionWindows != true)
+            throw new TasksClientException("Update your Tasks server before saving a yearly completion window.");
         if (draft.Repeat != "weekly") return draft with { Weekdays = null };
         if (draft.Weekdays is null || State?.SupportsWeekdays == true) return draft;
         // A refresh may retire support while a write is waiting for the gate. An

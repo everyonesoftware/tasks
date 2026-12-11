@@ -11,24 +11,31 @@
 <body class="welcome-screen">
 <a class="skip-link" href="#content">Skip to content</a>
 <div class="shell">
-<aside class="sidebar"><a class="brand" href="/" aria-label="Tasks home"><span class="brand-mark" aria-hidden="true">◴</span>Tasks</a><nav aria-label="Main navigation" id="navigation"></nav></aside>
+<header class="app-top" hidden>
+<a class="brand" href="/" aria-label="Tasks home"><svg viewBox="33 33 126 126" aria-hidden="true"><path d="M96 38a58 58 0 1 0 58 58H96Z M112 38v42h42a58 58 0 0 0-42-42Z"/></svg>Tasks</a>
+<div class="header-actions">
+<button id="add-task" class="primary add-task" aria-label="Add task" data-focus-key="add" disabled></button>
+<button id="toggle-search" class="icon-button" aria-label="Find a task" title="Find a task" aria-controls="search-bar" aria-expanded="false" hidden></button>
+<button id="settings" class="icon-button" aria-label="Settings" title="Settings" data-view="settings" data-focus-key="settings"></button>
+</div></header>
+<aside class="sidebar"><nav aria-label="Main navigation" id="navigation"></nav></aside>
 <main class="workspace" id="content" tabindex="-1">
-<header class="app-top" hidden><span class="eyebrow">Your personal space</span><button id="add-task" class="add-task" disabled><span aria-hidden="true">+</span> Add task</button></header>
+<div id="search-bar" hidden><div class="search-field">
+<input id="query" type="search" placeholder="Find a task" aria-label="Find a task" autocomplete="off">
+<button id="clear-search" class="icon-button" aria-label="Clear search" title="Clear search" hidden></button>
+</div></div>
 <div id="connection" role="status" class="connection" hidden></div>
 <div id="notice" role="status" class="notice" hidden></div>
+<p id="announcement" class="sr-only" role="status"></p>
+<div id="scroll">
 <section id="view" aria-busy="true"><header class="welcome-header"><a class="brand" href="/" aria-label="Tasks home"><span class="brand-mark" aria-hidden="true">◴</span>Tasks</a><span class="muted">This server</span></header><section class="welcome-status"><h1>Welcome to Tasks.</h1><p class="muted" role="status">Checking this server…</p></section></section>
-</main>
-</div>
-<dialog id="task-dialog" aria-labelledby="task-dialog-title">
+<section id="task-editor" class="task-page" aria-labelledby="editor-heading" hidden>
+<div class="page-top"><button type="button" class="task-back" data-cancel-editor>← Back</button></div>
+<h1 id="editor-heading">Add task</h1>
 <form id="task-form">
-<h2 id="task-dialog-title">Add task</h2>
-<p id="form-error" class="error" role="alert" hidden></p>
-<label for="title">Task title</label><input id="title" name="title" required maxlength="200" autocomplete="off">
-<div class="form-grid"><div><label for="repeat">Repeat</label><select id="repeat" name="repeat"><option value="once">Does not repeat</option><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option><option value="yearly">Yearly</option></select></div><div><label for="interval" id="interval-label">Every interval</label><input id="interval" name="interval" type="number" min="1" max="365" step="1" required value="1"><span class="field-hint" id="interval-hint">Used for repeating tasks.</span></div></div>
-<div id="completion-window" hidden>
-<label for="completionWindow"><input id="completionWindow" type="checkbox" aria-describedby="completion-window-help">Complete any time before reset</label>
-<p id="completion-window-help" class="field-hint">The first scheduled date opens the window. Finish before the next scheduled date starts a new one.</p>
-</div>
+<label for="title">Name</label><input id="title" name="title" required maxlength="200" autocomplete="off">
+<div class="form-grid"><div><label for="repeat">Repeat</label><select id="repeat" name="repeat"><option value="once">Does not repeat</option><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option><option value="yearly">Yearly</option></select></div><div><label for="startDate" id="start-date-label">First due date</label><input id="startDate" name="startDate" type="date" required></div></div>
+<div id="interval-field" hidden><label for="interval" id="interval-label">Every interval</label><input id="interval" name="interval" type="number" min="1" max="365" step="1" required value="1"></div>
 <fieldset id="weekdays" hidden>
 <legend>Repeat on</legend>
 <div class="week-strip">
@@ -42,15 +49,22 @@
 </div>
 <p class="error" id="weekday-error" role="alert" hidden></p>
 </fieldset>
-<label for="startDate" id="start-date-label">First due date</label><input id="startDate" name="startDate" type="date" required>
-<div id="weekly-preview" aria-live="polite" hidden><p id="weekly-rule"></p><p id="weekly-dates" class="field-hint"></p></div>
-<div class="form-grid"><div><label for="category">Category</label><input id="category" name="category" maxlength="60" value="Personal"></div><div><label for="priority">Priority</label><select id="priority" name="priority"><option value="0">Normal</option><option value="1">Medium</option><option value="2">High</option></select></div></div>
-<label for="notes">Notes <span class="muted">(optional)</span></label><textarea id="notes" name="notes" maxlength="2000" rows="4"></textarea>
-<footer><button type="button" data-close="task-dialog">Cancel</button><button type="submit" class="primary" id="save-task">Add task</button></footer>
+<div id="completion-window" hidden>
+<label for="completionWindow">Deadline</label>
+<select id="completionWindow" name="completionWindow"><option value="fixed">Fixed due day</option><option value="window">Completion window</option></select>
+</div>
+<section class="schedule-card" aria-labelledby="timeline-heading">
+<h2 id="timeline-heading">What’ll happen</h2>
+<div id="timeline" aria-live="polite"></div>
+<div id="weekly-preview" hidden><p id="weekly-rule"></p><p id="weekly-dates" class="field-hint"></p></div>
+</section>
+<p id="form-error" class="error" role="alert" hidden></p>
+<footer><button type="button" data-cancel-editor>Cancel</button><button type="submit" class="primary" id="save-task">Add task</button></footer>
 </form>
-</dialog>
-<dialog id="occurrence-dialog" aria-labelledby="occurrence-title"><h2 id="occurrence-title"></h2><div id="occurrence-content"></div><p id="occurrence-error" class="error" role="alert" hidden></p><footer><button type="button" data-close="occurrence-dialog">Close</button><button type="button" data-make-current>Make current</button><button type="button" class="primary" id="occurrence-complete">Mark done</button></footer></dialog>
-<dialog id="archive-dialog" aria-labelledby="archive-dialog-title"><h2 id="archive-dialog-title">Archive task?</h2><p id="archive-copy"></p><p class="muted">This removes the task from your active lists and keeps its completion history. There is no restore in this version.</p><p id="archive-error" class="error" role="alert" hidden></p><footer><button type="button" data-close="archive-dialog" autofocus>Cancel</button><button type="button" class="danger" id="confirm-archive">Archive task</button></footer></dialog>
+</section>
+</div></main></div>
+<dialog id="discard-dialog" aria-labelledby="discard-title"><h2 id="discard-title">Discard changes?</h2><p>Your unsaved changes will be lost.</p><footer><button type="button" data-close="discard-dialog" autofocus>Keep editing</button><button type="button" class="danger" id="confirm-discard">Discard</button></footer></dialog>
+<dialog id="archive-dialog" aria-labelledby="archive-dialog-title"><h2 id="archive-dialog-title">Delete task?</h2><p id="archive-copy"></p><p class="muted">This removes the task from your active lists and keeps its completion history. There is no restore in this version.</p><p id="archive-error" class="error" role="alert" hidden></p><footer><button type="button" data-close="archive-dialog" autofocus>Cancel</button><button type="button" class="danger" id="confirm-archive">Delete task</button></footer></dialog>
 <noscript><p class="error">Tasks needs JavaScript enabled to load and manage your tasks.</p></noscript>
 </body>
 </html>

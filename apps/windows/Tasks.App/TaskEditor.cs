@@ -18,33 +18,35 @@ internal sealed class TaskEditor
     private readonly TextBox title;
     private readonly NumberBox interval;
     private readonly CalendarDatePicker date;
-    private readonly CheckBox completionWindow = new() { Content = "Complete any time before reset", Tag = "window", MinHeight = 44 };
-    private readonly TextBlock windowHelp = new() { Text = "The first scheduled date opens the window. Finish before the next scheduled date starts a new one.", TextWrapping = TextWrapping.Wrap };
+    private readonly ComboBox deadline = new() { Header = "Deadline", Tag = "window", HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly TextBlock timelineText = new() { TextWrapping = TextWrapping.Wrap, LineHeight = 24 };
+    private readonly Button back = new() { Content = "← Back", Tag = "back" };
     private readonly TextBlock weekLabel = new() { Text = "Repeat on" };
     private readonly TaskEditDraft draft;
     private readonly bool isNew;
     private readonly DateOnly today;
     private readonly StackPanel week = new() { Spacing = 8, Visibility = Visibility.Collapsed };
-    private readonly StackPanel weekPreview = new() { Spacing = 4, Visibility = Visibility.Collapsed };
     private readonly Grid weekGrid = new();
     private readonly ToggleButton[] dayToggles = new ToggleButton[7];
     private readonly TextBlock[] dayChecks = new TextBlock[7];
     private readonly TextBlock rule = new() { TextWrapping = TextWrapping.Wrap, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold };
-    private readonly TextBlock dueDates = new() { TextWrapping = TextWrapping.Wrap };
-    private readonly Button submit = new() { Content = "Save changes", HorizontalAlignment = HorizontalAlignment.Right };
+    private readonly Button submit = new() { Content = "Save", HorizontalAlignment = HorizontalAlignment.Right };
     private readonly Button cancel = new() { Content = "Cancel" };
     private readonly TextBlock error = new() { TextWrapping = TextWrapping.Wrap, Foreground = new SolidColorBrush(Color.FromArgb(255, 242, 181, 173)) };
     private bool saving;
     private bool supportsWeekdays;
     private bool supportsCompletionWindows;
     private bool updatingWeek;
+    private bool updatingDeadline;
+    private bool supportsYearlyCompletionWindows;
+    private bool calendarAvailable;
 
-    public TaskEditor(TaskEditDraft draft, EditorOperationGate operations, Func<TaskDraft, Task> save, Action cancelEdit, DateOnly today, bool isNew)
+    public TaskEditor(TaskEditDraft draft, EditorOperationGate operations, Func<TaskDraft, Task> save, Func<Task> cancelEdit, DateOnly today, bool isNew)
     {
         this.draft = draft;
         this.isNew = isNew;
         this.today = today;
-        submit.Content = isNew ? "Add task" : "Save changes";
+        submit.Content = isNew ? "Add task" : "Save";
         title = new TextBox { Header = "Task name", Text = draft.Title, MaxLength = 200, FontSize = 16 };
         var repeats = new[] { "once", "daily", "weekly", "monthly", "yearly" };
         var repeat = new ComboBox { Header = "Repeat", HorizontalAlignment = HorizontalAlignment.Stretch, FontSize = 16 };
@@ -56,24 +58,29 @@ internal sealed class TaskEditor
             SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact,
             Visibility = draft.Repeat == "once" ? Visibility.Collapsed : Visibility.Visible
         };
-        date = new CalendarDatePicker { Header = "First due date", HorizontalAlignment = HorizontalAlignment.Stretch };
+        date = new CalendarDatePicker { Header = "First scheduled date", HorizontalAlignment = HorizontalAlignment.Stretch };
         if (DateOnly.TryParseExact(draft.StartDate, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var firstDue))
             date.Date = new DateTimeOffset(firstDue.ToDateTime(TimeOnly.MinValue));
         BuildWeek(operations);
-        completionWindow.IsChecked = draft.CompletionWindow == true;
-        void WindowChanged(object sender, RoutedEventArgs args)
+        deadline.Items.Add("Fixed due day");
+        deadline.Items.Add("Completion window");
+        deadline.SelectionChanged += (_, _) =>
         {
-            draft.CompletionWindow = completionWindow.IsChecked == true ? true : draft.CompletionWindow is not null ? false : null;
+            if (updatingDeadline || deadline.SelectedIndex < 0) return;
+            draft.CompletionWindow = deadline.SelectedIndex == 1 ? true : draft.CompletionWindow is not null ? false : null;
             error.Text = string.Empty;
             RefreshWeek();
-        }
-        completionWindow.Checked += WindowChanged;
-        completionWindow.Unchecked += WindowChanged;
+        };
         title.TextChanged += (_, _) => draft.Title = title.Text;
         repeat.SelectionChanged += (_, _) =>
         {
             if (repeat.SelectedIndex < 0) return;
+            var previous = draft.Repeat;
             draft.Repeat = repeats[repeat.SelectedIndex];
+            // Yearly never inherits another repeat's window. The fixed draft
+            // default is separate from the exact deadline written by Save.
+            if (previous != "yearly" && draft.Repeat == "yearly" && draft.CompletionWindow == true)
+                draft.CompletionWindow = null;
             interval.Visibility = draft.Repeat == "once" ? Visibility.Collapsed : Visibility.Visible;
             RefreshWeek();
         };
@@ -87,17 +94,26 @@ internal sealed class TaskEditor
             draft.StartDate = date.Date is { } value ? DateOnly.FromDateTime(value.DateTime).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : null;
             RefreshWeek();
         };
-        cancel.Click += (_, _) => { if (!saving && !operations.IsBusy) cancelEdit(); };
-        Panel.KeyDown += (_, args) =>
+        async Task DismissAsync()
         {
-            if (args.Key == VirtualKey.Escape && !saving && !operations.IsBusy) { args.Handled = true; cancelEdit(); }
+            if (saving || operations.IsBusy) return;
+            draft.Title = title.Text;
+            await cancelEdit();
+        }
+        back.Click += async (_, _) => await DismissAsync();
+        cancel.Click += async (_, _) => await DismissAsync();
+        Panel.KeyDown += async (_, args) =>
+        {
+            if (args.Key == VirtualKey.Escape && !saving && !operations.IsBusy) { args.Handled = true; await DismissAsync(); }
         };
         submit.Click += async (_, _) =>
         {
             if (saving || !operations.CanSubmit) return;
+            // Native TextChanged can be queued behind the submit action.
+            draft.Title = title.Text;
             TaskDraft payload;
             // Verification uses only the acknowledged ID, even if support changed since the write.
-            try { payload = draft.ToPayload(supportsWeekdays || draft.AcknowledgedCreationId is not null, supportsCompletionWindows || draft.AcknowledgedCreationId is not null); }
+            try { payload = draft.ToPayload(supportsWeekdays || draft.AcknowledgedCreationId is not null, supportsCompletionWindows || draft.AcknowledgedCreationId is not null, supportsYearlyCompletionWindows || draft.AcknowledgedCreationId is not null); }
             catch (ArgumentException ex) { error.Text = ex.Message; return; }
             saving = true;
             error.Text = string.Empty;
@@ -108,7 +124,17 @@ internal sealed class TaskEditor
         };
         title.Tag = "name"; repeat.Tag = "repeat"; interval.Tag = "interval"; date.Tag = "date";
         cancel.Tag = "cancel"; submit.Tag = "submit";
-        foreach (var element in new UIElement[] { title, repeat, interval, completionWindow, windowHelp, week, date, weekPreview, error, cancel, submit }) Panel.Children.Add(element);
+        var timelineBody = new StackPanel { Spacing = 6, Children =
+        {
+            new TextBlock { Text = "What’ll happen", FontSize = 18, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold }, timelineText
+        } };
+        AutomationProperties.SetLiveSetting(timelineText, AutomationLiveSetting.Polite);
+        var timeline = new Border { Child = timelineBody, Background = new SolidColorBrush(Color.FromArgb(255, 36, 52, 59)),
+            CornerRadius = new(12), Padding = new(16) };
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, HorizontalAlignment = HorizontalAlignment.Right, Children = { cancel, submit } };
+        submit.Background = new SolidColorBrush(Color.FromArgb(255, 190, 223, 199));
+        submit.Foreground = new SolidColorBrush(Color.FromArgb(255, 31, 57, 43));
+        foreach (var element in new UIElement[] { back, title, repeat, interval, date, week, deadline, timeline, error, actions }) Panel.Children.Add(element);
         RefreshWeek();
         UpdateSubmission(operations);
     }
@@ -174,28 +200,33 @@ internal sealed class TaskEditor
         AutomationProperties.SetLiveSetting(rule, AutomationLiveSetting.Polite);
         week.Children.Add(weekLabel);
         week.Children.Add(new Border { Child = weekGrid, BorderBrush = line, BorderThickness = new(1), CornerRadius = new(8) });
-        weekPreview.Children.Add(rule);
-        weekPreview.Children.Add(dueDates);
+        week.Children.Add(rule);
     }
 
-    public void UpdateScheduleSupport(bool weekdays, bool windows)
+    public void UpdateScheduleSupport(bool weekdays, bool windows, bool yearlyWindows, bool hasCalendar)
     {
-        if (supportsWeekdays == weekdays && supportsCompletionWindows == windows) return;
+        if (supportsWeekdays == weekdays && supportsCompletionWindows == windows && supportsYearlyCompletionWindows == yearlyWindows && calendarAvailable == hasCalendar) return;
         supportsWeekdays = weekdays;
         supportsCompletionWindows = windows;
+        supportsYearlyCompletionWindows = yearlyWindows;
+        calendarAvailable = hasCalendar;
         RefreshWeek();
     }
 
     private void RefreshWeek()
     {
         var visible = supportsWeekdays && draft.Repeat == "weekly";
-        var windowVisible = draft.CanUseCompletionWindow && (supportsCompletionWindows || draft.CompletionWindow is not null);
+        var windowVisible = draft.CanUseCompletionWindow && (draft.CompletionWindow == true ||
+            (supportsCompletionWindows && (draft.Repeat != "yearly" || supportsYearlyCompletionWindows)));
         var window = windowVisible && draft.CompletionWindow == true;
-        completionWindow.Visibility = windowHelp.Visibility = windowVisible ? Visibility.Visible : Visibility.Collapsed;
+        deadline.Visibility = windowVisible ? Visibility.Visible : Visibility.Collapsed;
+        updatingDeadline = true;
+        try { deadline.SelectedIndex = window ? 1 : 0; }
+        finally { updatingDeadline = false; }
         weekLabel.Text = window ? "Reset on" : "Repeat on";
-        week.Visibility = weekPreview.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
-        date.Header = visible || window ? "Start date" : "First due date";
+        week.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
         interval.Header = visible ? "Interval (weeks)" : "Every (number of intervals)";
+        RefreshTimeline();
         if (!visible) return;
         var selected = draft.Weekdays;
         updatingWeek = true;
@@ -208,21 +239,36 @@ internal sealed class TaskEditor
             }
         }
         finally { updatingWeek = false; }
-        var preview = draft.PreviewWeek(isNew ? DateOnly.MinValue : today);
-        rule.Text = preview.Summary;
-        dueDates.Text = $"{(isNew ? "First" : "Next")} {preview.Dates.Count}{(window ? " window starts" : "")}: {string.Join(" · ", preview.Dates.Select(d => d.ToString("ddd, MMM d", CultureInfo.InvariantCulture)))}";
-        dueDates.Visibility = preview.Dates.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        rule.Text = draft.PreviewWeek(today).Summary;
     }
 
-    private IEnumerable<Control> EditorControls() => Panel.Children.OfType<Control>().Concat(dayToggles);
+    private void RefreshTimeline()
+    {
+        if (draft.PreviewTimeline(today, calendarAvailable) is not { } preview)
+        {
+            timelineText.Text = "Enter a valid date and repeat schedule.";
+            return;
+        }
+        static string Date(DateOnly? value, string fallback) => value is { } date ? date.ToString("ddd, MMM d, yyyy", CultureInfo.InvariantCulture) : fallback;
+        var lines = new List<string>();
+        if (preview.Window) lines.Add("Opens: " + Date(preview.Opens, "—"));
+        lines.Add(preview.Window ? "Finish by: " + Date(preview.FinishBy, "No scheduled end") + (preview.FinishBy is not null ? " · End of day" : "")
+            : "Due: " + Date(preview.FinishBy, "—"));
+        lines.Add("Next occurrence: " + Date(preview.Next, draft.Repeat == "once" ? "Does not repeat" : "None scheduled"));
+        lines.Add(preview.Window ? "If missed: This window expires." : "If missed: The task becomes overdue.");
+        lines.Add(preview.Placement is { } group ? "On Today: " + CalendarChecklist.Heading(group, today) : "Not on Today yet");
+        timelineText.Text = string.Join("\n", lines);
+    }
+
+    private IEnumerable<Control> EditorControls() => Panel.Children.OfType<Control>().Concat(dayToggles).Concat(new[] { cancel, submit });
 
     public void UpdateSubmission(EditorOperationGate operations)
     {
         var pending = draft.AcknowledgedCreationId is not null;
-        submit.Content = pending ? "Verify saved task" : isNew ? "Add task" : "Save changes";
+        submit.Content = pending ? "Verify saved task" : isNew ? "Add task" : "Save";
         foreach (var control in EditorControls()) control.IsEnabled = !saving && !operations.IsBusy && !pending;
         submit.IsEnabled = !saving && operations.CanSubmit;
-        cancel.IsEnabled = !saving && !operations.IsBusy;
+        back.IsEnabled = cancel.IsEnabled = !saving && !operations.IsBusy;
     }
 
     public void FocusName() => Panel.DispatcherQueue.TryEnqueue(() => title.Focus(FocusState.Programmatic));

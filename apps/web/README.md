@@ -18,14 +18,16 @@ The key command prints a private, one-time key valid for 30 minutes; it refuses 
 
 - Startup checks `/api/auth/setup` before choosing setup versus session restoration/sign-in. Status failure is a retryable connection error, never permission to create an account. Fresh setup collects key, username and new password in one form; successful creation opens the actual empty workspace without a forced task editor. Existing-server login asks for username/password and shows the current origin read-only. Connection Settings reviews account/origin, tests the session, reauthenticates before saving changes, confirms different-user switches, and signs out.
 - Web authentication uses only the browser-managed HttpOnly cookie. Requests use `credentials: same-origin`, `redirect: error`, and `cache: no-store`. Passwords are not trimmed, logged or persisted; login response tokens are ignored. Browser password-manager behavior is separate from application storage.
-- No setup keys, task payloads, history, focus/order IDs, passwords or session tokens are written to browser storage. Startup/sign-out remove legacy `daymark-state-v1` and `daymark-order-*` entries. Server state is validated in memory only. Not now/queue selection survive refreshes in the current page, not reloads.
-- Tasks runs in the browser without a web app install manifest or service worker. Connection loss/401/sign-out clear task lists, order, and open task forms. There is no offline task view, offline queue, or pretend successful write. Reconnect reads authoritative state before enabling mutations.
+- No setup keys, task payloads, history, passwords or session tokens are written to browser storage. Startup/sign-out remove legacy `daymark-state-v1` and `daymark-order-*` entries. Server state and checklist disclosures live in memory; disclosure choices survive ordinary refreshes, not date/account changes or reloads.
+- Tasks runs in the browser without an install manifest or service worker. Connection loss clears task lists and locks writes; an open editor keeps its unsaved draft while the same session is reconnecting. Sign-out, expiry and account changes clear the draft. There is no offline task view, offline queue, or pretend successful write.
 - Failed credentials do not replace a working cookie session. A successful reauthentication clears old task state before loading the account. A failed network request clears task data even when editing a connection.
 - Sign-out immediately clears local state and stores only a non-sensitive signed-out marker (`daymark-signed-out-v1`). Automatic session restoration stays blocked across reloads until explicit successful sign-in. If the server cannot revoke the HttpOnly cookie, a warning says remote revocation is unconfirmed. Local sign-out is not a server revocation guarantee; only the server can revoke/expire that cookie.
-- Task strings/account/origin are escaped or set using DOM text/value APIs. Existing task forms, archive confirmation, completion/undo, daily progress, Focus + queue and readable phone type remain.
+- Today is a checklist of already-started occurrences: Overdue first, then date-bearing Today, Soon (1–7 days), Later (8–30 days), and Open windows. Completion windows are due on the last local date before reset. Older servers without `calendar` keep fixed-date rows and Open windows separate. Search highlights title matches without changing progress totals or normal disclosure choices.
+- Checkboxes mutate only the selected occurrence and update after confirmation; eligible completions can be unchecked under **Completed today**. Task names open details, with a same-page name/schedule editor and an explicit, history-preserving Delete action. The editor keeps hidden metadata unchanged and checks server capabilities before saving new schedule options. Task strings, account and origin are escaped or set through DOM text/value APIs.
 - Settings shows **Current Version: <version>** from same-origin `/health`, with a compact slate **Web app** card and “This version is served by your Tasks server.” Metadata remains `Checking…` while loading, `dev` for an unversioned local binary, or `Unavailable` if it cannot be read. There are no native release links, check/install actions, or claims about installed native versions. Browser code does not query GitHub or carry GitHub credentials. See `docs/ci-publishing.md` for shared release versioning.
 
 Production credential transport requires HTTPS and server Origin/Host protections. Loopback HTTP is for development; any explicit encrypted-tailnet HTTP exception belongs to backend deployment configuration, not permissive frontend CORS.
+The web client needs Web Locks (available in secure contexts such as HTTPS and loopback) to keep task requests and cookie changes from overlapping across tabs. If locking is unavailable, it blocks sign-in, account creation, and task access.
 
 ## Checks
 
@@ -36,6 +38,7 @@ node --test tests/web/*.test.mjs
 node --check apps/web/app.mjs
 node --check apps/web/auth.mjs
 node --check apps/web/state.mjs
+node --check apps/web/checklist.mjs
 ```
 
 See `tests/web/README.md` for isolated browser fixtures and the actual Chromium/API acceptance runner; see `docs/verification.md` for executed scope and remaining deployment limits.

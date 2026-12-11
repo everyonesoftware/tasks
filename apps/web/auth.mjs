@@ -5,6 +5,14 @@ export function purgeLegacy(storage) {
   } catch { /* Unavailable storage cannot be read or used as a task cache. */ }
 }
 
+// Serialize authenticated task operations with cookie changes in other Tasks tabs.
+export async function withCookieWrite(operation) {
+  const locks=globalThis.navigator?.locks;
+  // An in-tab queue cannot protect a cookie shared by other tabs.
+  if (!locks) throw new Error('Use HTTPS or localhost in a browser that supports Web Locks to connect safely.');
+  return locks.request('tasks-cookie-write',operation);
+}
+
 export function createConnection({storage, fetcher=globalThis.fetch, onClear=()=>{}} = {}) {
   purgeLegacy(storage);
   let generation=0;
@@ -77,25 +85,25 @@ export function createConnection({storage, fetcher=globalThis.fetch, onClear=()=
       return body.setupRequired;
     },
     async login(username, password) {
-      const body = await connection.request('/api/auth/login', {method:'POST',body:JSON.stringify({username,password})});
-      return saveSession(body);
+      return withCookieWrite(async()=>saveSession(await connection.request('/api/auth/login', {method:'POST',body:JSON.stringify({username,password})})));
     },
     async setup(setupKey, username, password) {
-      const body = await connection.request('/api/auth/setup', {method:'POST',body:JSON.stringify({setupKey,username,password})});
-      return saveSession(body);
+      return withCookieWrite(async()=>saveSession(await connection.request('/api/auth/setup', {method:'POST',body:JSON.stringify({setupKey,username,password})})));
     },
     async logout() {
       signedOut=true;
       try { storage?.setItem(signedOutKey,'1'); } catch { /* In-memory sign-out still applies. */ }
       connection.clear(true);
-      try { await connection.request('/api/auth/logout', {method:'POST'}); return 'Signed out.'; }
+      try { await withCookieWrite(()=>connection.request('/api/auth/logout', {method:'POST'})); return 'Signed out.'; }
       catch { return 'Signed out locally. Server session revocation could not be confirmed. Reconnect and sign out again to revoke it on this browser.'; }
       finally { connection.clear(true); }
     },
     async check() {
       if (signedOut) throw new Error('You signed out. Sign in to reconnect.');
       const body = await connection.request('/api/auth/session');
-      connection.session = acceptSession(body);
+      const session=acceptSession(body);
+      if (connection.session && connection.session.username.toLowerCase()!==session.username.toLowerCase()) connection.clear(true);
+      connection.session = session;
       connection.connected = true;
       return connection.session;
     }

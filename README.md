@@ -14,7 +14,7 @@ Each platform keeps its newest verified manifest-backed publication; versions ma
 Verify SHA-256 checksums before installation. Unchanged platforms retain their original release, version and source identity. This table is not an in-app update feed.
 <!-- current-downloads:end -->
 
-A personal task app for web, native Android, and a native Windows client in development, using the approved **Focus + queue** design: one Current task, a daily progress bar, and a queue of what is still due.
+A personal task app for Web, Android, and Windows, with a checklist that groups started tasks by when they’re due.
 
 Tasks is the new product name for Daymark, not a new installation identity. Existing databases, Android app ID/signing identity, sessions and `DAYMARK_*` configuration names stay unchanged; see [Rebranding and compatibility](docs/rebranding.md).
 
@@ -24,7 +24,7 @@ The download tables refresh automatically from verified platform publications; s
 
 - One-time, daily, weekly, monthly, and yearly tasks, including every-N intervals.
 - Anchored schedules, including month-end and leap-day behavior.
-- Current task, top-right three-dot menu (**Not now**), bottom-right **Mark done**, queue picking, and completion undo.
+- Today, Soon, and Later checklists with progress and required pace, plus separate Overdue, Open windows, and Completed today sections. Uncheck an eligible completion to restore it.
 - Today, Upcoming, Routines, and Settings; create/edit/archive tasks.
 - Authenticated server accounts with private, per-user tasks and completion history.
 - First-run web welcome creates the first account using one form and an operator-issued one-time setup key. Later visits restore your session or show sign-in.
