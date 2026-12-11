@@ -39,10 +39,13 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -133,7 +136,9 @@ private val SystemDueTodayClock = DueTodayClock(ZonedDateTime::now) {delay(it.co
   var occurrenceId by remember { mutableStateOf<String?>(null) }
   var editor by remember { mutableStateOf(false) }
   var original by remember { mutableStateOf<Task?>(null) }
+  var originalDraft by remember { mutableStateOf<TaskDraft?>(null) }
   var draft by remember { mutableStateOf(TaskDraft()) }
+  var discardChanges by remember { mutableStateOf(false) }
   var archiving by remember { mutableStateOf<Task?>(null) }
   var createSubmitted by remember { mutableStateOf(false) }
   val pendingCreate=editor && original==null && createSubmitted && state.savedTaskId!=null
@@ -174,9 +179,18 @@ private val SystemDueTodayClock = DueTodayClock(ZonedDateTime::now) {delay(it.co
    createSubmitted=false
    original=value
    draft=value?.let { TaskDraft.fromTask(it,data?.supportsWeekdays==true) } ?: TaskDraft()
+   originalDraft=draft.takeIf {value!=null}
    editor=true
   }
-  fun back() { if(!state.busy) { if(editor) { if(original==null) actions.onFinishCreateEditor();createSubmitted=false;editor=false;original=null;draft=TaskDraft() } else { selectedId=null;occurrenceId=null } } }
+  fun closeEditor() {
+   createSubmitted=false;editor=false;original=null;originalDraft=null;draft=TaskDraft();discardChanges=false
+  }
+  fun back() {
+   if(state.busy) return
+   if(!editor) { selectedId=null;occurrenceId=null;return }
+   if(originalDraft!=null && draft!=originalDraft) discardChanges=true
+   else { if(original==null) actions.onFinishCreateEditor();closeEditor() }
+  }
   BackHandler(enabled=editor || selectedId!=null || (page=="Today" && (searchOpen || expanded.value))) {
    if(editor || selectedId!=null) back() else if(searchOpen) closeSearch() else expanded.value=false
   }
@@ -184,19 +198,25 @@ private val SystemDueTodayClock = DueTodayClock(ZonedDateTime::now) {delay(it.co
    val expectedWindow=draft.completionWindow.takeIf {draft.canUseCompletionWindow}
    if(pendingCreate && data?.tasks?.any {it.id==state.savedTaskId && (expectedWindow==null || it.completionWindow==expectedWindow)}==true) {
     selectedId=state.savedTaskId;occurrenceId=null
-    editor=false;original=null;draft=TaskDraft();createSubmitted=false
+    closeEditor()
     actions.onFinishCreateEditor()
    }
   }
   if(editor || selectedId!=null) {
-   Surface(Modifier.fillMaxSize().safeDrawingPadding(),color=Slate) {
-    if(editor) TaskEditorPage(original,draft,{draft=it},state.busy,state.editorBusy,writable && !pendingCreate && (original==null || task!=null),state.snapshot.error,pendingCreate,data?.supportsWeekdays,data?.supportsCompletionWindows==true,data?.supportsYearlyCompletionWindows==true,data?.date?.let(LocalDate::parse) ?: LocalDate.now(),calendarAvailable=data?.calendar!=null,onRefresh=actions.onRefresh,onDismiss=::back,onSave={ value ->
-     if(original==null) createSubmitted=true
-     actions.onSave(original,value) {
-      if(original!=null) {occurrenceId=null;editor=false;original=null;draft=TaskDraft()}
+   TaskPage(page,editor,editor && original==null,state.busy,writable && task!=null,onBack=::back,
+    onEdit={task?.let {edit(it)}},onArchive={archiving=task}) {
+    if(editor) TaskEditor(original,draft,{draft=it},state.busy,state.editorBusy,writable && !pendingCreate && (original==null || task!=null),state.snapshot.error,pendingCreate,data?.supportsWeekdays,data?.supportsCompletionWindows==true,data?.supportsYearlyCompletionWindows==true,data?.date?.let(LocalDate::parse) ?: LocalDate.now(),calendarAvailable=data?.calendar!=null,onRefresh=actions.onRefresh,onDismiss=::back,onSave={ value ->
+     val editingTask=original
+     if(editingTask==null) createSubmitted=true
+     actions.onSave(editingTask,value) {
+      if(editingTask!=null) {occurrenceId=null;closeEditor()}
      }
-    }) else TaskDetailsPage(task,data,occurrenceId,writable,state.busy,state.snapshot.error,page,onBack=::back,onEdit={task?.let { edit(it) }},onArchive={archiving=task},actions=actions)
+    }) else TaskDetails(task,data,occurrenceId,writable,state.busy,state.snapshot.error,page,actions)
    }
+   if(discardChanges) AlertDialog(onDismissRequest={discardChanges=false},title={Text("Discard changes?")},
+    text={Text("The saved task will stay as it was.")},
+    dismissButton={TextButton(onClick={discardChanges=false}) {Text("Keep editing")}},
+    confirmButton={TextButton(onClick=::closeEditor,enabled=!state.busy) {Text("Discard")}})
   } else BoxWithConstraints(Modifier.fillMaxSize().imePadding()) {
   // In short windows, keep the footer scrollable so the pinned search still leaves room for results.
   val compact=maxHeight<420.dp*maxOf(1f,LocalDensity.current.fontScale) && page=="Today" && data!=null
@@ -354,6 +374,11 @@ private val SystemDueTodayClock = DueTodayClock(ZonedDateTime::now) {delay(it.co
   fun line(x: Float,y: Float,x2: Float,y2: Float)=drawLine(color,point(x,y),point(x2,y2),2.dp.toPx())
   when(label) {
    "Add task" -> {line(.5f,.2f,.5f,.8f);line(.2f,.5f,.8f,.5f)}
+   "Edit task" -> {
+    val outline=listOf(point(.16f,.84f),point(.23f,.61f),point(.66f,.18f),point(.82f,.34f),point(.39f,.77f),point(.16f,.84f))
+    outline.zipWithNext {a,b -> drawLine(color,a,b,1.7.dp.toPx(),cap=StrokeCap.Round)}
+    line(.55f,.29f,.71f,.45f)
+   }
    "Close search" -> {line(.25f,.25f,.75f,.75f);line(.75f,.25f,.25f,.75f)}
    else -> {drawCircle(color,size.minDimension*.25f,point(.44f,.44f),style=Stroke(2.dp.toPx()));line(.63f,.63f,.82f,.82f)}
   }
@@ -488,48 +513,110 @@ private fun shortChecklistDate(value: String) = runCatching {LocalDate.parse(val
  }
 }
 
-@Composable private fun TaskDetailsPage(task: Task?, data: DayState?, selectedOccurrence: String?, writable: Boolean, busy: Boolean, error: String?, origin: String, onBack: ()->Unit, onEdit: ()->Unit, onArchive: ()->Unit, actions: Actions) {
- Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(22.dp),verticalArrangement=Arrangement.spacedBy(18.dp)) {
-  Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-   TextButton(onClick=onBack,enabled=!busy) {Text("← $origin")}
-   Text("Task details",style=MaterialTheme.typography.titleLarge,modifier=Modifier.weight(1f))
-   TextButton(onClick=onEdit,enabled=writable && task!=null,modifier=Modifier.semantics {contentDescription="Edit task"}) {Text("✎ Edit")}
+@Composable private fun TaskPage(origin: String, editing: Boolean, creating: Boolean, busy: Boolean, canEdit: Boolean, onBack: ()->Unit, onEdit: ()->Unit, onArchive: ()->Unit, content: @Composable ()->Unit) {
+ var menuOpen by remember {mutableStateOf(false)}
+ var restorePencilFocus by remember {mutableStateOf(false)}
+ val pencilFocus=remember {FocusRequester()}
+ val keyboard=LocalInputModeManager.current.inputMode==InputMode.Keyboard
+ LaunchedEffect(editing,canEdit) {
+  if(!editing && canEdit && restorePencilFocus) {
+   restorePencilFocus=false
+   if(keyboard) pencilFocus.requestFocus()
   }
+ }
+ Surface(Modifier.fillMaxSize().safeDrawingPadding().imePadding(),color=Slate) {
+  Column {
+   Row(Modifier.fillMaxWidth().padding(horizontal=12.dp),verticalAlignment=Alignment.CenterVertically) {
+    val colors=IconButtonDefaults.iconButtonColors(contentColor=Mint)
+    IconButton(onClick=onBack,enabled=!busy,modifier=Modifier.semantics {contentDescription=if(editing) "Cancel editing" else "Back to $origin"},colors=colors) {
+     Text("←",modifier=Modifier.clearAndSetSemantics {},fontSize=24.sp)
+    }
+    Text(if(creating) "New task" else "Task details",style=MaterialTheme.typography.titleLarge,modifier=Modifier.weight(1f))
+    if(!editing) {
+     IconButton(onClick={restorePencilFocus=true;onEdit()},enabled=canEdit,modifier=Modifier.focusRequester(pencilFocus),colors=colors) {HeaderActionGlyph("Edit task")}
+     Box {
+      IconButton(onClick={menuOpen=true},enabled=canEdit,modifier=Modifier.semantics {contentDescription="Task actions"},colors=colors) {
+       Text("⋮",modifier=Modifier.clearAndSetSemantics {},fontSize=22.sp)
+      }
+      DropdownMenu(expanded=menuOpen && canEdit,onDismissRequest={menuOpen=false}) {
+       DropdownMenuItem(text={Text("Archive task")},onClick={menuOpen=false;onArchive()})
+      }
+     }
+    }
+   }
+   HorizontalDivider(color=ChecklistTrack)
+   content()
+  }
+ }
+}
+
+@Composable private fun TaskDetails(task: Task?, data: DayState?, selectedOccurrence: String?, writable: Boolean, busy: Boolean, error: String?, origin: String, actions: Actions) {
+ var historyOpen by remember(task?.id) {mutableStateOf(false)}
+ Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {
   if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
   if(task==null) Text(error ?: "Task is no longer available. Refresh to reconnect.") else {
+   val savedSchedule=TaskDraft.fromTask(task,data?.supportsWeekdays==true)
    Text(task.title,style=MaterialTheme.typography.headlineLarge)
-   Text(schedule(task.repeat,task.interval),color=Mint)
-   Text("Starts ${task.startDate}",color=Muted)
-   val occurrence=data?.detailsOccurrence(task.id,selectedOccurrence,origin)
-   if(occurrence!=null) Text(occurrence.deadline?.let {"Resets $it"} ?: "${if(occurrence.overdue) "Overdue" else "Due"} ${occurrence.dueDate}",color=Muted)
-   Text("History",style=MaterialTheme.typography.titleLarge)
-   if(task.createdAt.isNotBlank()) Text("Created ${task.createdAt}",style=MaterialTheme.typography.bodySmall,color=Muted)
-   val available=data?.today.orEmpty().filter {it.taskId==task.id && it.completed}
-   available.forEach {Text("Completed ${it.completedAt ?: "occurrence due ${it.dueDate}"}",style=MaterialTheme.typography.bodySmall)}
-   Text("Only history available in the current server snapshot is shown. Full completion history is not available here.",style=MaterialTheme.typography.bodySmall,color=Muted)
-   error?.let {Text(it,color=MaterialTheme.colorScheme.error)}
-   if(occurrence!=null && occurrence.isOpenOn(data!!.date)) {
-    if(occurrence.completed) OutlinedButton(onClick={actions.onUndo(occurrence)},enabled=writable) {Text("Undo completion")}
-    else Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End) {Button(onClick={actions.onComplete(occurrence)},enabled=writable) {Text("Mark done")} }
+   Text("Schedule",style=MaterialTheme.typography.titleLarge)
+   Surface(color=Panel,shape=RoundedCornerShape(12.dp)) {
+    Column(Modifier.fillMaxWidth().padding(14.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+     val weekdays=if(task.repeat=="weekly") savedSchedule.selectedWeekdays.sorted().joinToString(", ") {Weekdays[it-1].take(3)} else ""
+     Text(schedule(task.repeat,task.interval)+if(weekdays.isEmpty()) "" else " on $weekdays",color=Mint)
+     Text("Starts ${task.startDate}",color=Muted,style=MaterialTheme.typography.bodySmall)
+    }
    }
-   TextButton(onClick=onArchive,enabled=writable) {Text("Archive task")}
+   val occurrence=data?.detailsOccurrence(task.id,selectedOccurrence,origin)
+   if(data!=null && occurrence!=null) {
+    val opens=LocalDate.parse(occurrence.dueDate)
+    val reset=occurrence.deadline?.let(LocalDate::parse)
+    val window=task.completionWindow || reset!=null
+    // The server's upcoming list is bounded. A historical occurrence may predate the saved schedule.
+    val next=if(window) reset else savedSchedule.schedulePreview(opens,data.calendar!=null)?.takeIf {it.opens==opens}?.next
+    val placement=when {
+     occurrence.completed -> "Completed"
+     occurrence.dueDate>data.date -> "Upcoming"
+     !occurrence.isOpenOn(data.date) -> "Window expired"
+     occurrence.overdue -> "Overdue"
+     window -> "Open window"
+     else -> "Due today"
+    }
+    SchedulePreviewCard(SchedulePreview(opens,if(window) reset?.minusDays(1) else opens,next,placement,window),"This occurrence",confirmed=true)
+   }
+   HorizontalDivider(color=ChecklistTrack)
+   Row(Modifier.fillMaxWidth().clickable {historyOpen=!historyOpen}.semantics {stateDescription=if(historyOpen) "Expanded" else "Collapsed"}.heightIn(min=48.dp),verticalAlignment=Alignment.CenterVertically) {
+    Text("History",style=MaterialTheme.typography.titleLarge,modifier=Modifier.weight(1f))
+    Text(if(historyOpen) "⌃" else "⌄",color=Mint,modifier=Modifier.clearAndSetSemantics {})
+   }
+   if(historyOpen) {
+    if(task.createdAt.isNotBlank()) Text("Created ${task.createdAt}",style=MaterialTheme.typography.bodySmall,color=Muted)
+    val available=data?.today.orEmpty().filter {it.taskId==task.id && it.completed}
+    available.forEach {Text("Completed ${it.completedAt ?: "occurrence due ${it.dueDate}"}",style=MaterialTheme.typography.bodySmall)}
+    Text("Only history available in the current server snapshot is shown. Full completion history is not available here.",style=MaterialTheme.typography.bodySmall,color=Muted)
+   }
+   error?.let {Text(it,color=MaterialTheme.colorScheme.error)}
+   // Calendar can show a completed window that is no longer actionable from Today.
+   val actionable=data?.today?.find {it.taskId==task.id && it.occurrenceId==occurrence?.occurrenceId && it.isOpenOn(data.date)}
+   if(actionable!=null) {
+    if(actionable.completed) OutlinedButton(onClick={actions.onUndo(actionable)},enabled=writable) {Text("Undo completion")}
+    else Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End) {Button(onClick={actions.onComplete(actionable)},enabled=writable) {Text("Mark done")} }
+   }
   }
   if(!writable) TextButton(onClick=actions.onRefresh,enabled=!busy) {Text("Refresh")}
  }
 }
 
-@Composable private fun TaskEditorPage(task: Task?, draft: TaskDraft, update: (TaskDraft)->Unit, busy: Boolean, fieldBusy: Boolean, writable: Boolean, networkError: String?, pendingCreate: Boolean, supportsWeekdays: Boolean?, supportsCompletionWindows: Boolean, supportsYearly: Boolean, today: LocalDate, calendarAvailable: Boolean, onRefresh: ()->Unit, onDismiss: ()->Unit, onSave: (TaskDraft)->Unit) {
+@Composable private fun TaskEditor(task: Task?, draft: TaskDraft, update: (TaskDraft)->Unit, busy: Boolean, fieldBusy: Boolean, writable: Boolean, networkError: String?, pendingCreate: Boolean, supportsWeekdays: Boolean?, supportsCompletionWindows: Boolean, supportsYearly: Boolean, today: LocalDate, calendarAvailable: Boolean, onRefresh: ()->Unit, onDismiss: ()->Unit, onSave: (TaskDraft)->Unit) {
  var submitted by remember {mutableStateOf(false)}
  val fieldsEnabled=!fieldBusy && !pendingCreate
  val window=draft.canUseCompletionWindow && draft.completionWindow==true
  val error=draft.error(supportsWeekdays==true,supportsCompletionWindows,supportsYearly)
  val preview=remember(draft,today,calendarAvailable) {draft.schedulePreview(today,calendarAvailable)}
  val context=LocalContext.current
- Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(22.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {
-  TextButton(onClick=onDismiss,enabled=!busy) {Text(if(task==null) "← Back" else "← Task details")}
-  Text(if(task==null) "New task" else "Edit task",style=MaterialTheme.typography.headlineLarge)
-  OutlinedTextField(draft.title,{update(draft.copy(title=it.take(200)))},label={Text("Task name")},modifier=Modifier.fillMaxWidth(),enabled=fieldsEnabled,singleLine=true)
-  SchedulePreviewCard(preview)
+ val nameFocus=remember {FocusRequester()}
+ val keyboard=LocalInputModeManager.current.inputMode==InputMode.Keyboard
+ LaunchedEffect(Unit) {if(task!=null && keyboard) nameFocus.requestFocus()}
+ val fields: @Composable ()->Unit = {
+  OutlinedTextField(draft.title,{update(draft.copy(title=it.take(200)))},label={Text("Task name")},modifier=Modifier.fillMaxWidth().focusRequester(nameFocus),enabled=fieldsEnabled,singleLine=true)
   Text("Schedule",style=MaterialTheme.typography.titleLarge)
   ChoiceField("Repeat",schedule(draft.repeat,1),listOf("once","daily","weekly","monthly","yearly").map {it to schedule(it,1)},fieldsEnabled) {
    update(draft.copy(repeat=it,interval=if(it=="once") "1" else draft.interval,
@@ -579,21 +666,33 @@ private fun shortChecklistDate(value: String) = runCatching {LocalDate.parse(val
    }
   }
   if(task!=null) Text("Changes apply to the entire task schedule, not just this occurrence. Previous completions are retained.",style=MaterialTheme.typography.bodySmall,color=Muted)
-  if(submitted) error?.let {Text(it,color=MaterialTheme.colorScheme.error)}
-  networkError?.let {Text(it,color=MaterialTheme.colorScheme.error)}
-  if(pendingCreate) Text("Created task is not available. Retry refresh or return to the list.",color=Mint)
-  if(pendingCreate || networkError!=null) TextButton(onClick=onRefresh,enabled=!busy) {Text("Refresh")}
-  if(!writable && networkError==null && !busy) Text("Connection required. Your unsaved changes stay here until you leave.",color=Mint)
-  if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End,verticalAlignment=Alignment.CenterVertically) {
-   TextButton(onClick=onDismiss,enabled=!busy) {Text("Cancel")}
-   Button(onClick={submitted=true;if(error==null) onSave(draft)},enabled=writable) {Text(if(task==null) "Add task" else "Save changes")}
+  SchedulePreviewCard(preview,"What’ll happen")
+ }
+ Column(Modifier.fillMaxSize()) {
+  Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(20.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {fields()}
+  HorizontalDivider(color=ChecklistTrack)
+  Column(Modifier.fillMaxWidth().padding(horizontal=20.dp,vertical=6.dp)) {
+   val connectionMessage=when {
+    pendingCreate -> "Created task is not available. Retry refresh or return to the list."
+    networkError!=null -> networkError
+    !writable && !busy -> "Connection required. Your unsaved changes stay here until you leave."
+    else -> null
+   }
+   if(connectionMessage!=null) Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+    Text(connectionMessage,color=if(networkError!=null) MaterialTheme.colorScheme.error else Mint,style=MaterialTheme.typography.bodySmall,modifier=Modifier.weight(1f).semantics {liveRegion=LiveRegionMode.Polite})
+    TextButton(onClick=onRefresh,enabled=!busy) {Text("Refresh")}
+   } else if(submitted) error?.let {Text(it,color=MaterialTheme.colorScheme.error,modifier=Modifier.semantics {liveRegion=LiveRegionMode.Polite})}
+   if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp,Alignment.End),verticalAlignment=Alignment.CenterVertically) {
+    TextButton(onClick=onDismiss,enabled=!busy) {Text("Cancel")}
+    Button(onClick={submitted=true;if(error==null) onSave(draft)},enabled=writable) {Text(if(task==null) "Add task" else "Save changes")}
+   }
   }
  }
 }
 @Composable private fun DeadlineOption(title: String, detail: String, selected: Boolean, enabled: Boolean, choose: ()->Unit) {
  Surface(color=if(selected) Mint.copy(alpha=.12f) else Panel,shape=RoundedCornerShape(12.dp),border=androidx.compose.foundation.BorderStroke(1.dp,if(selected) Mint else MaterialTheme.colorScheme.outline)) {
-  Row(Modifier.fillMaxWidth().selectable(selected,enabled,Role.RadioButton,onClick=choose).padding(12.dp),horizontalArrangement=Arrangement.spacedBy(10.dp),verticalAlignment=Alignment.CenterVertically) {
+  Row(Modifier.fillMaxWidth().selectable(selected,enabled,Role.RadioButton,onClick={if(!selected) choose()}).padding(12.dp),horizontalArrangement=Arrangement.spacedBy(10.dp),verticalAlignment=Alignment.CenterVertically) {
    RadioButton(selected,onClick=null,enabled=enabled)
    Column {
     Text(title,color=if(enabled) MaterialTheme.colorScheme.onSurface else Muted)
@@ -603,25 +702,47 @@ private fun shortChecklistDate(value: String) = runCatching {LocalDate.parse(val
  }
 }
 
-@Composable private fun SchedulePreviewCard(preview: SchedulePreview?) {
+@Composable private fun SchedulePreviewCard(preview: SchedulePreview?, title: String, confirmed: Boolean=false) {
  val format=remember {DateTimeFormatter.ofPattern("MMM d, uuuu",Locale.US)}
  Surface(color=Panel,shape=RoundedCornerShape(12.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Mint.copy(alpha=.5f))) {
-  Column(Modifier.fillMaxWidth().padding(14.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
-   Text("Schedule preview",style=MaterialTheme.typography.titleMedium,color=Mint)
+  Column(Modifier.fillMaxWidth().padding(14.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+   Text(title,style=MaterialTheme.typography.titleMedium,color=Mint)
    if(preview==null) Text("Enter a valid date and repeat schedule to see what happens.",color=Muted)
    else {
-    Text("${if(preview.window) "Opens" else "Starts"}: ${preview.opens.format(format)}")
-    Text("Finish by: ${preview.finishBy?.let {"${it.format(format)} · end of day"} ?: "No scheduled cutoff"}")
-    Text("${if(preview.window) "Resets" else "Next occurrence"}: ${preview.next?.format(format) ?: "None scheduled"}")
-    Text(preview.placement,style=MaterialTheme.typography.titleSmall,color=if(preview.placement=="Overdue") PaceYellow else Mint)
-    Text(when {
-     preview.window && preview.next!=null -> "If missed, this occurrence expires at reset. It does not carry over as overdue."
-     preview.window -> "This window stays open until completed."
-     preview.next!=null -> "If missed, it stays in Overdue until done or the next occurrence starts."
-     else -> "If missed, it stays in Overdue until done or rescheduled."
-    },style=MaterialTheme.typography.bodySmall,color=Muted)
+    val milestones: @Composable (Modifier)->Unit = {pointWidth ->
+     PreviewPoint(if(preview.window) "Opens" else "Starts",preview.opens.format(format),pointWidth)
+     PreviewPoint("Finish by",preview.finishBy?.format(format) ?: "No scheduled cutoff",pointWidth,if(preview.finishBy!=null) "End of day" else null)
+     PreviewPoint(if(preview.window) "Resets" else "Next occurrence",preview.next?.format(format) ?: if(confirmed) "—" else "None scheduled",pointWidth)
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+     if(maxWidth<245.dp*LocalDensity.current.fontScale) {
+      Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {milestones(Modifier.fillMaxWidth())}
+     } else Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+      milestones(Modifier.weight(1f))
+     }
+    }
+    Surface(color=Slate,shape=RoundedCornerShape(8.dp),modifier=Modifier.fillMaxWidth()) {
+     Column(Modifier.padding(10.dp),verticalArrangement=Arrangement.spacedBy(2.dp)) {
+      Text(preview.placement,style=MaterialTheme.typography.titleSmall,color=if(preview.placement=="Overdue") PaceYellow else Mint)
+      if(!confirmed) Text(when {
+       preview.window && preview.next!=null -> "If missed, this occurrence expires at reset. It does not carry over as overdue."
+       preview.window -> "This window stays open until completed."
+       preview.next!=null -> "If missed, it stays in Overdue until done or the next occurrence starts."
+       else -> "If missed, it stays in Overdue until done or rescheduled."
+      },style=MaterialTheme.typography.bodySmall,color=Muted)
+     }
+    }
    }
   }
+ }
+}
+
+@Composable private fun PreviewPoint(label: String, value: String, modifier: Modifier, detail: String?=null) {
+ Column(modifier.clearAndSetSemantics {contentDescription=listOfNotNull(label,value,detail).joinToString(", ")},verticalArrangement=Arrangement.spacedBy(3.dp)) {
+  HorizontalDivider(thickness=2.dp,color=Mint.copy(alpha=.65f))
+  Text(label,style=MaterialTheme.typography.labelMedium,color=Muted)
+  Text(value,style=MaterialTheme.typography.bodySmall,fontWeight=FontWeight.SemiBold)
+  detail?.let {Text(it,style=MaterialTheme.typography.labelMedium,color=Muted)}
  }
 }
 

@@ -9,6 +9,10 @@ data class DayState(val date: String, val tasks: List<Task>, val today: List<Occ
 fun DayState.detailsOccurrence(taskId: String, selectedOccurrence: String?, origin: String): Occurrence? {
  val candidates=if(origin=="Upcoming") upcoming+today else today+upcoming
  return candidates.find {it.taskId==taskId && it.occurrenceId==selectedOccurrence}
+  ?: calendar.takeUnless {origin=="Upcoming"}?.let {items ->
+   items.find {it.taskId==taskId && it.occurrenceId==selectedOccurrence}
+    ?: items.filter {it.taskId==taskId && it.isOpenOn(date)}.maxByOrNull {it.dueDate}
+  }
   ?: candidates.firstOrNull {it.taskId==taskId}
 }
 data class Snapshot(val data: DayState? = null, val online: Boolean = false, val error: String? = null, val expired: Boolean = false)

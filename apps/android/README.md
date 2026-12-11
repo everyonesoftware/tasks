@@ -35,7 +35,7 @@ Use HTTPS by default. Localhost, 127.0.0.1 and emulator-host 10.0.2.2 support lo
 
 ## Today checklist
 
-Add and Edit show a live schedule preview above the recurrence controls. It distinguishes the opening date, the last eligible day, the next occurrence or reset, and what happens if the deadline is missed. **Due that day** can go to Overdue; **Any time before it repeats** expires at reset instead. Editing does not convert an existing schedule by default. Yearly completion windows require a server that advertises yearly support.
+Open a task and tap the pencil to edit its name and schedule on the same page. A confirmed save returns to read-only details. Cancel or Back asks before discarding changes. In Add and Edit, the live **What’ll happen** timeline sits below the schedule controls, before the save action. It shows when the occurrence opens, the last eligible day, the next occurrence or reset, and what happens if the deadline is missed. **Due that day** can go to Overdue; **Any time before it repeats** expires at reset instead. Editing does not convert an existing schedule by default. Yearly completion windows require a server that advertises yearly support.
 
 **Due today**, **Next 7 days**, and **Days 8–30** group already-started occurrences by their due date, without duplicates. The ranges roll forward at local midnight. Future occurrences stay off Today until they start. A window resetting on Monday is due by the end of Sunday. Checklist rows show the due date, not the start date. Older servers that don't send calendar data retain the **Overdue** and **Open windows** fallback.
 

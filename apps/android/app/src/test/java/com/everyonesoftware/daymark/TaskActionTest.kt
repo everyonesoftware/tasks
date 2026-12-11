@@ -25,6 +25,18 @@ class TaskActionTest {
   val data=parseState(RepositoryTest.FIXTURE);val selected=data.today.single()
   assertEquals(selected,data.detailsOccurrence(selected.taskId,selected.occurrenceId,"Today"))
  }
+ @Test fun detailsPreferCalendarOnlyCurrentWindowButUpcomingKeepsItsSelectedCycle() {
+  val data=parseState(RepositoryTest.FIXTURE)
+  val today=java.time.LocalDate.parse(data.date)
+  val item=data.today.single()
+  val completed=item.copy(occurrenceId="current-window",dueDate=today.minusDays(2).toString(),deadline=today.plusDays(2).toString(),completed=true)
+  val future=item.copy(occurrenceId="future-window",dueDate=today.plusDays(2).toString())
+  val state=data.copy(today=emptyList(),upcoming=listOf(future),calendar=listOf(completed))
+  assertEquals(completed,state.detailsOccurrence(item.taskId,null,"Routines"))
+  assertEquals(completed,state.detailsOccurrence(item.taskId,completed.occurrenceId,"Today"))
+  assertEquals(future,state.detailsOccurrence(item.taskId,future.occurrenceId,"Upcoming"))
+  assertNull(Snapshot(state,true).actionOccurrence(completed,true,data.date))
+ }
  @Test fun activationResolvesLatestSnapshotAndRejectsStaleFutureRemovedOrChangedStatus() {
   val data=parseState(RepositoryTest.FIXTURE)
   val item=data.today.single()

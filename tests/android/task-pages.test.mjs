@@ -9,8 +9,10 @@ test('navigation and calendar completion bars retain the slate and mint palette'
  assert.ok(screen.includes('drawRoundRect(ChecklistTrack,'), 'hourly pace uses the same track');
 });
 test('the shared task editor offers explicit deadline modes and previews their outcome', () => {
- const editor=screen.slice(screen.indexOf('private fun TaskEditorPage'),screen.indexOf('private fun WeekStrip'));
- for (const label of ['Due that day','Any time before it repeats','First scheduled date (YYYY-MM-DD)','Schedule preview']) assert.ok(editor.includes(label),label);
+ const editor=screen.slice(screen.indexOf('private fun TaskEditor'),screen.indexOf('private fun DeadlineOption'));
+ for (const label of ['Due that day','Any time before it repeats','First scheduled date (YYYY-MM-DD)','What’ll happen']) assert.ok(editor.includes(label),label);
+ assert.ok(editor.indexOf('SchedulePreviewCard(preview')>editor.indexOf('Any time before it repeats'), 'preview follows the schedule controls');
+ assert.ok(editor.indexOf('SchedulePreviewCard(preview')<editor.indexOf('"Save changes"'), 'preview is above the submit actions');
  assert.ok(editor.includes('selectableGroup()'));
 });
 test('entering Yearly clears a carried completion window without changing other repeat selections', () => {
@@ -18,8 +20,8 @@ test('entering Yearly clears a carried completion window without changing other 
  assert.match(repeatChoice, /completionWindow\s*=\s*if\s*\(it=="yearly" && draft\.repeat!="yearly" && draft\.completionWindow==true\)\s*false\.takeIf \{\s*supportsCompletionWindows\s*\}\s*else draft\.completionWindow/,
   'enter Yearly fixed-date, without sending the window flag to servers that do not support it');
 });
-test('new and edit submit labels match approved dedicated pages', () => {
- assert.ok(screen.includes('Text(if(task==null) "Add task" else "Save changes")'));
+test('new and edit submit actions keep distinct labels', () => {
+ assert.match(screen, /Text\(if\(.+\) "Add task" else "Save changes"\)/);
  assert.ok(!screen.includes('"Save task"'));
 });
 test('idle refresh keeps editor fields enabled without bypassing write gate', () => {
@@ -30,8 +32,7 @@ test('idle refresh keeps editor fields enabled without bypassing write gate', ()
  assert.ok(screen.includes('state.snapshot.online && !state.busy'), 'save gate still includes refresh');
 });
 test('task activation opens a dedicated page, never a task dialog', () => {
- assert.ok(screen.includes('TaskDetailsPage('));
- assert.ok(screen.includes('TaskEditorPage('));
+ assert.ok(screen.includes('TaskPage('));
  assert.ok(!screen.includes('TaskDialog('));
  assert.ok(screen.includes('BackHandler('));
 });
@@ -41,4 +42,17 @@ test('acknowledged create stays bound to editor until exact readback', () => {
  assert.match(screen, /data\?\.tasks\?\.any \{it\.id==state\.savedTaskId && \(expectedWindow==null \|\| it\.completionWindow==expectedWindow\)\}/);
  assert.match(screen, /Created task is not available/);
  assert.match(screen, /onFinishCreateEditor/);
+});
+test('a read-only occurrence computes its next date from the saved recurrence, not the list horizon', () => {
+ const details=screen.slice(screen.indexOf('private fun TaskDetails('),screen.indexOf('private fun TaskEditor('));
+ assert.match(details,/savedSchedule\.schedulePreview\(opens,[^)]*\)\?\.takeIf \{it\.opens==opens\}\?\.next/);
+ assert.ok(!details.includes('data.today+data.upcoming'));
+});
+test('tapping the selected deadline option does not update the draft', () => {
+ assert.match(screen,/\.selectable\(selected,enabled,Role\.RadioButton,onClick=\{if\(!selected\) choose\(\)\}\)/);
+});
+test('write recovery remains visible with the pinned submit actions', () => {
+ const editor=screen.slice(screen.indexOf('private fun TaskEditor('),screen.indexOf('private fun DeadlineOption'));
+ const footer=editor.slice(editor.indexOf('HorizontalDivider(color=ChecklistTrack)'));
+ assert.ok(footer.includes('networkError') && footer.includes('pendingCreate') && footer.includes('Text("Refresh")'));
 });
