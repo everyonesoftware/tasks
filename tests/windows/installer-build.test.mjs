@@ -11,42 +11,14 @@ const source = file => {
   return fs.readFileSync(absolute, 'utf8');
 };
 
-test('migration guard retains legacy identity without a second installer registration', () => {
-  const script = source('apps/windows/installer/Tasks.iss');
-  for (const directive of ['AppId={{d65cbd98-53e5-47a0-8c65-fcc03f2df1ac}', 'AppName=Tasks', 'PrivilegesRequired=lowest', 'DefaultDirName={localappdata}\\Programs\\Tasks', 'ArchitecturesAllowed=x64compatible', 'MinVersion=10.0.19041', 'Uninstallable=no', 'CreateAppDir=yes', 'CreateUninstallRegKey=no']) {
-    assert.ok(script.includes(directive), `Missing installer directive ${directive}`);
-  }
-  for (const token of ['HKCU32', 'HKCU64', 'HKLM32', 'HKLM64', '_is1', 'InitializeSetup', 'PrepareToInstall', 'Uninstall Tasks once', 'session', '--installto', '--silent', 'ewWaitUntilTerminated', 'RawSetup', 'GetSHA256OfFile']) assert.ok(script.includes(token), token);
-  assert.ok(script.includes('VelopackInstallPresent'), 'Repeated setups must not create a side-by-side registration or relocate an existing installation');
-  assert.ok(script.includes('Use the installed app to update'));
-  assert.ok(script.includes('DestinationIsSafe'), 'Setup must not install over a nonempty directory or protected session');
-  assert.ok(script.includes('FindFirst'));
-  assert.ok(script.includes('OutputBaseFilename=Tasks-Windows-{#BuildNumber}-Setup'));
-  assert.doesNotMatch(script, /\[UninstallDelete\]|\[Registry\]|\[Icons\]|RunOnce|CurrentVersion\\Run|DelTree|RegDelete/);
-});
-
-test('guard uses the real Inno directory mechanism for default and /DIR before any install writes', () => {
-  const script = source('apps/windows/installer/Tasks.iss');
-  assert.match(script, /^CreateAppDir=yes$/m, 'CreateAppDir=no redirects WizardDirValue to WinDir instead of DefaultDirName or /DIR');
-  assert.match(script, /^UsePreviousAppDir=no$/m);
-  assert.match(script, /^DefaultDirName=\{localappdata\}\\Programs\\Tasks$/m);
-  assert.match(script, /^CreateUninstallRegKey=no$/m);
-  assert.match(script, /^Uninstallable=no$/m);
-  const prepare = script.slice(script.indexOf('function PrepareToInstall'));
-  assert.ok(prepare.indexOf('if not DestinationIsSafe') < prepare.indexOf('ExtractTemporaryFile'));
-  assert.ok(prepare.indexOf('if LegacyInstallPresent') < prepare.indexOf('ExtractTemporaryFile'));
-  assert.match(prepare, /--silent --installto ' \+ AddQuotes\(WizardDirValue\)/);
-  assert.doesNotMatch(script, /ForceDirectories|CreateDir\(|\[Dirs\]|\[Registry\]|\[Icons\]/);
-});
-
 test('release packaging requires unsigned acknowledgement and a real native Windows publish', () => {
   const script = source('scripts/build-windows-installer.ps1');
   assert.match(script, /if \(-not \$AllowUnsigned\)/);
   assert.match(script, /if \(-not \$IsWindows\)/);
   assert.ok(script.includes('apps/windows/build.ps1'));
   assert.ok(script.includes('validate-payload'));
-  assert.ok(script.includes('stage-velopack'));
-  for (const token of ['tool restore', "'vpk'", "'TasksWindows'", "'win-x64'", "'--noPortable'", "'--delta', 'None'", 'validate-windows-nupkg.ps1', 'RawSetupSha256']) assert.ok(script.includes(token), token);
+  assert.match(script, /stage-velopack --source \$releases --directory \$output --build-number \$BuildNumber/);
+  for (const token of ['tool restore', "'vpk'", "'TasksWindows'", "'win-x64'", "'--noPortable'", "'--delta', 'None'", 'validate-windows-nupkg.ps1']) assert.ok(script.includes(token), token);
   const manifest = JSON.parse(source('.config/dotnet-tools.json'));
   assert.equal(manifest.tools.vpk.version, '1.2.161');
   assert.equal(manifest.tools.vpk.rollForward, false);

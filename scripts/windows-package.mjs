@@ -22,7 +22,7 @@ export function buildInfo(root, requested) {
   if (requested !== undefined && validateBuildNumber(requested) !== buildNumber) throw new Error('Windows build number does not match this source commit.');
   const sourceSha = git('rev-parse', 'HEAD');
   if (!/^[0-9a-f]{40}$/.test(sourceSha)) throw new Error('Invalid source commit identity.');
-  return { buildNumber, version: `0.1.${buildNumber}`, fileVersion: `0.1.${buildNumber}.0`, sourceSha, filename: `Tasks-Windows-${buildNumber}-Setup.exe` };
+  return { buildNumber, version: `0.1.${buildNumber}`, fileVersion: `0.1.${buildNumber}.0`, sourceSha };
 }
 
 function peMachine(filename) {
@@ -71,26 +71,7 @@ export function validatePayload(directory) {
   return files;
 }
 
-export function stageInstaller(setupPath, outputDirectory, value) {
-  const buildNumber = validateBuildNumber(value);
-  if (![0x14c, 0x8664].includes(peMachine(setupPath))) throw new Error('Unsupported installer PE executable architecture.');
-  const bytes = fs.readFileSync(setupPath);
-  const sha256 = crypto.createHash('sha256').update(bytes).digest('hex');
-  const filename = `Tasks-Windows-${buildNumber}-Setup.exe`;
-  if (fs.existsSync(outputDirectory)) {
-    const stat = fs.lstatSync(outputDirectory);
-    if (!stat.isDirectory() || stat.isSymbolicLink()) throw new Error('Installer staging requires a directory, not a link.');
-    if (fs.readdirSync(outputDirectory).length !== 0) throw new Error('Installer staging directory must be empty; existing bytes will not be overwritten.');
-  }
-  fs.mkdirSync(outputDirectory, { recursive: true });
-  fs.writeFileSync(path.join(outputDirectory, filename), bytes, { flag: 'wx' });
-  fs.writeFileSync(path.join(outputDirectory, filename + '.sha256'), `${sha256}  ${filename}\n`, { flag: 'wx' });
-  return { filename, sha256, bytes: bytes.length };
-}
-
-// The public setup is an unregistered migration guard containing the genuine vpk
-// setup. Never publish the unguarded bootstrapper: it cannot detect old Inno installs.
-export function stageVelopack(source, guardedSetup, output, value) {
+export function stageVelopack(source, output, value) {
   const number = validateBuildNumber(value), version = `0.1.${number}`;
   const packageName = `TasksWindows-${version}-win-x64-full.nupkg`;
   const setupName = 'TasksWindows-win-x64-Setup.exe';
@@ -99,7 +80,7 @@ export function stageVelopack(source, guardedSetup, output, value) {
     const stat = fs.lstatSync(path.join(source, name));
     if (!stat.isFile() || stat.isSymbolicLink() || !stat.size) throw new Error('Invalid Velopack inventory member.');
   }
-  if (![0x14c, 0x8664].includes(peMachine(path.join(source, setupName))) || ![0x14c, 0x8664].includes(peMachine(guardedSetup))) throw new Error('Invalid Velopack setup executable.');
+  if (![0x14c, 0x8664].includes(peMachine(path.join(source, setupName)))) throw new Error('Invalid Velopack setup executable.');
   const feedBytes = fs.readFileSync(path.join(source, feedName));
   const feed = JSON.parse(feedBytes.toString('utf8').replace(/^\uFEFF/, ''));
   if (!Array.isArray(feed.Assets) || feed.Assets.length !== 1) throw new Error('Ambiguous Velopack feed inventory.');
@@ -110,10 +91,10 @@ export function stageVelopack(source, guardedSetup, output, value) {
   }
   if (!bytes.subarray(0, 4).equals(Buffer.from([0x50, 0x4b, 3, 4]))) throw new Error('Velopack package is not a ZIP archive.');
   // Native build additionally validates the ZIP inventory and extracted payload.
-  const guard = fs.readFileSync(guardedSetup), digest = crypto.createHash('sha256').update(guard).digest('hex');
+  const setup = fs.readFileSync(path.join(source, setupName)), digest = crypto.createHash('sha256').update(setup).digest('hex');
   const files = new Map([[packageName, bytes], [feedName, feedBytes]]);
   const installerName = windowsInstallerName(version);
-  files.set(installerName, guard);
+  files.set(installerName, setup);
   files.set(installerName + '.sha256', Buffer.from(`${digest}  ${installerName}\n`));
   if (fs.existsSync(output) && (!fs.lstatSync(output).isDirectory() || fs.lstatSync(output).isSymbolicLink() || fs.readdirSync(output).length)) throw new Error('Velopack output must be empty; refusing to overwrite release bytes.');
   fs.mkdirSync(output, { recursive: true });
@@ -137,9 +118,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     let result;
     if (command === 'info') result = buildInfo(root, options.get('--build-number'));
     else if (command === 'validate-payload' && options.has('--directory')) result = { files: validatePayload(options.get('--directory')).length };
-    else if (command === 'stage-installer' && options.has('--setup') && options.has('--directory') && options.has('--build-number')) result = stageInstaller(options.get('--setup'), options.get('--directory'), options.get('--build-number'));
-    else if (command === 'stage-velopack' && ['--source', '--guard', '--directory', '--build-number'].every(key => options.has(key))) result = stageVelopack(options.get('--source'), options.get('--guard'), options.get('--directory'), options.get('--build-number'));
-    else throw new Error('Expected info, validate-payload, stage-installer, or stage-velopack with required arguments.');
+    else if (command === 'stage-velopack' && options.size === 3 && ['--source', '--directory', '--build-number'].every(key => options.has(key))) result = stageVelopack(options.get('--source'), options.get('--directory'), options.get('--build-number'));
+    else throw new Error('Expected info, validate-payload, or stage-velopack with required arguments.');
     console.log(JSON.stringify(result));
   } catch (error) {
     console.error(error.message);

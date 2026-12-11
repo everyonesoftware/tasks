@@ -90,62 +90,23 @@ function Get-Registrations {
         foreach ($view in @([Microsoft.Win32.RegistryView]::Registry64, [Microsoft.Win32.RegistryView]::Registry32)) {
             $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey($hive, $view)
             try {
-                foreach ($registrationKey in @($uninstallKey, $legacyUninstallKey)) {
-                $key = $base.OpenSubKey($registrationKey)
+                $key = $base.OpenSubKey($uninstallKey)
                 if ($null -eq $key) { continue }
                 try {
                     # Only scalars: no recursive PowerShell registry-provider metadata.
-                    [pscustomobject]@{ hive = $hive.ToString(); view = $view.ToString(); key = $registrationKey
+                    [pscustomobject]@{ hive = $hive.ToString(); view = $view.ToString(); key = $uninstallKey
                         DisplayName = [string]$key.GetValue('DisplayName'); DisplayVersion = [string]$key.GetValue('DisplayVersion')
                         InstallLocation = [string]$key.GetValue('InstallLocation'); UninstallString = [string]$key.GetValue('UninstallString') }
                 } finally { $key.Dispose() }
-                }
             } finally { $base.Dispose() }
         }
     }
 }
-function Invoke-LegacyRefusalGate {
-    # These are explicit registry-only fixtures, NOT a claim of upgrading an old
-    # installed app. Never run outside the already-checked ephemeral runner.
-    foreach ($view in @([Microsoft.Win32.RegistryView]::Registry32, [Microsoft.Win32.RegistryView]::Registry64)) {
-        $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::CurrentUser, $view)
-        $label = 'legacy-refusal-' + $view.ToString()
-        $marker = [guid]::NewGuid().ToString('N')
-        try {
-            $existing = $base.OpenSubKey($legacyUninstallKey)
-            if ($existing) { $existing.Dispose(); throw 'Refusing preexisting legacy registration' }
-            $key = $base.CreateSubKey($legacyUninstallKey)
-            try { $key.SetValue('TasksLifecycleFixture', $marker) } finally { $key.Dispose() }
-            $expectedFailure = $false
-            try {
-                Invoke-BoundedProcess $installer @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', "/DIR=$installRoot", "/LOG=$(Join-Path $evidence ($label + '.log'))") $label (Get-OperationBudget $lifecycleDeadline 15)
-            } catch { $expectedFailure = $true }
-            $result = Get-Content -LiteralPath (Join-Path $evidence ($label + '-result.json')) -Raw | ConvertFrom-Json
-            if (-not $expectedFailure -or $result.timedOut -or $result.exitCode -ne 1) { throw 'Legacy registration was not safely refused' }
-            $key = $base.OpenSubKey($legacyUninstallKey)
-            try { if (-not $key -or $key.GetValue('TasksLifecycleFixture') -cne $marker) { throw 'Legacy registration was changed' } } finally { if ($key) { $key.Dispose() } }
-            if (Test-Path -LiteralPath $installRoot) { throw 'Legacy refusal installed files' }
-            if (Test-Path -LiteralPath $profile) { throw 'Legacy refusal touched protected profile' }
-            if (@(Get-Registrations | Where-Object key -eq $uninstallKey).Count) { throw 'Legacy refusal registered a second app' }
-        } finally {
-            $key = $base.OpenSubKey($legacyUninstallKey)
-            if ($key) {
-                try { $owned = $key.GetValue('TasksLifecycleFixture') -ceq $marker } finally { $key.Dispose() }
-                if (-not $owned) { throw 'Refusing unrelated legacy registration cleanup' }
-                $base.DeleteSubKeyTree($legacyUninstallKey, $false)
-            }
-            $base.Dispose()
-        }
-    }
-    if (@(Get-Registrations).Count) { throw 'Legacy refusal fixture survived' }
-    $summary.legacyRegistrationRefusalVerified = $true
-}
-
 function Get-OwnedProcesses {
-    if (-not $installRoot) { return }
-    Assert-FixtureRoot $installRoot $runnerTemp
+    if (-not $fixtureRoot) { return }
+    Assert-FixtureRoot $fixtureRoot $runnerTemp
     Get-CimInstance Win32_Process -OperationTimeoutSec 5 -ErrorAction Stop | Where-Object {
-        $_.ExecutablePath -and $_.ExecutablePath.StartsWith($installRoot + '\', [StringComparison]::OrdinalIgnoreCase)
+        $_.ExecutablePath -and $_.ExecutablePath.StartsWith($fixtureRoot + '\', [StringComparison]::OrdinalIgnoreCase)
     } | Select-Object ProcessId, ExecutablePath
 }
 function Stop-OwnedProcesses {
@@ -167,7 +128,7 @@ function Get-TaskLinks {
                 $link = $shell.CreateShortcut($file.FullName)
                 try {
                     $target = [string]$link.TargetPath
-                    if ($file.Name -ieq 'Tasks.lnk' -or ($installRoot -and $target.StartsWith($installRoot + '\', [StringComparison]::OrdinalIgnoreCase))) {
+                    if ($file.Name -ieq 'Tasks.lnk' -or ($fixtureRoot -and $target.StartsWith($fixtureRoot + '\', [StringComparison]::OrdinalIgnoreCase))) {
                         [pscustomobject]@{ path = $file.FullName; target = $target; arguments = [string]$link.Arguments }
                     }
                 } finally { $null = [Runtime.InteropServices.Marshal]::FinalReleaseComObject($link) }
@@ -175,12 +136,21 @@ function Get-TaskLinks {
         }
     } finally { $null = [Runtime.InteropServices.Marshal]::FinalReleaseComObject($shell) }
 }
-function Get-RemainingInstallation {
-    $files = @()
-    Assert-FixtureRoot $installRoot $runnerTemp
-    if (Test-Path -LiteralPath $installRoot) {
-        $files = @(Get-ChildItem -LiteralPath $installRoot -File -Recurse -Force -ErrorAction Stop | Select-Object FullName, Length)
+function Get-FixtureResidue([string]$Root, [string]$RunnerTemp) {
+    Assert-FixtureRoot $Root $RunnerTemp
+    if (-not (Test-Path -LiteralPath $Root)) { return }
+    # Velopack may leave a renamed rollback sibling after repair. Even an
+    # empty sibling is residue; do not traverse it to find out what's inside.
+    foreach ($item in Get-ChildItem -LiteralPath $Root -Force -ErrorAction Stop) {
+        if ($item.Name -cne 'app' -or -not $item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            $item | Select-Object FullName, Length
+        } else {
+            Get-ChildItem -LiteralPath $item.FullName -File -Recurse -Force -ErrorAction Stop | Select-Object FullName, Length
+        }
     }
+}
+function Get-RemainingInstallation {
+    $files = @(Get-FixtureResidue $fixtureRoot $runnerTemp)
     $registrations = @(Get-Registrations); $links = @(Get-TaskLinks); $processes = @(Get-OwnedProcesses)
     Write-Json @{ files = $files; registrations = $registrations; shortcuts = $links; processes = $processes } 'remaining.json'
     @{ fileCount = $files.Count; registryCount = $registrations.Count; shortcutCount = $links.Count; processCount = $processes.Count }
@@ -315,10 +285,10 @@ $started = [DateTime]::UtcNow
 $lifecycleDeadline = $started.AddSeconds(200) # reserve the rest of the five-minute step for cleanup/evidence
 $summary = [ordered]@{ schemaVersion = 1; status = 'failed'; startedUtc = $started.ToString('o')
     installerSha256 = $null; installRoot = $null; installVerified = $false; windowVerified = $false
-    gracefulCloseVerified = $false; uninstallVerified = $false; legacyRegistrationRefusalVerified = $false; reinstallRefusalVerified = $false; screenshotSha256 = $null
+    gracefulCloseVerified = $false; uninstallVerified = $false; manualRepairVerified = $false; screenshotSha256 = $null
     cleanupErrors = @(); failure = $null }
-$installRoot = $null; $profile = $null; $mutationStarted = $false; $transcriptStarted = $false; $app = $null
-$legacyUninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{d65cbd98-53e5-47a0-8c65-fcc03f2df1ac}_is1'
+$fixtureRoot = $null; $installRoot = $null; $profile = $null; $mutationStarted = $false; $transcriptStarted = $false; $app = $null
+
 $uninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\TasksWindows'
 $runnerTemp = $env:RUNNER_TEMP
 # Evidence can be written on Linux for an honest fail-closed result, but must
@@ -335,30 +305,44 @@ try {
     $transcriptStarted = $true
     if (-not $IsWindows) { throw 'Native Windows is required; Linux/WSL cannot pass this gate' }
     if ($env:GITHUB_ACTIONS -cne 'true') { throw 'Only an ephemeral GitHub Actions Windows runner is permitted' }
+
     if (-not [Environment]::UserInteractive -or (Get-Process -Id $PID).SessionId -eq 0) { throw 'Interactive non-session-0 desktop required' }
     $installer = (Resolve-Path -LiteralPath $InstallerPath).Path
     if (-not (Test-Path -LiteralPath $installer -PathType Leaf) -or [IO.Path]::GetExtension($installer) -ine '.exe') { throw 'InstallerPath must be the real Setup.exe' }
     $summary.installerSha256 = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash
-    $installRoot = Join-Path $runnerTemp ('Tasks-installer-' + [guid]::NewGuid().ToString('N'))
-    Assert-FixtureRoot $installRoot $runnerTemp
-    if (Test-Path -LiteralPath $installRoot) { throw 'Fixture collision' }
+    $fixtureRoot = Join-Path $runnerTemp ('Tasks-installer-' + [guid]::NewGuid().ToString('N'))
+    Assert-FixtureRoot $fixtureRoot $runnerTemp
+    if (Test-Path -LiteralPath $fixtureRoot) { throw 'Fixture collision' }
+    $installRoot = Join-Path $fixtureRoot 'app'
     $summary.installRoot = $installRoot
     $localData = [Environment]::GetFolderPath('LocalApplicationData')
     $profile = Join-Path $localData 'EveryoneSoftware\Tasks'
     Assert-NewProfile $profile $localData
-    $defaultInstall = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Programs\Tasks'
-    if (Test-Path -LiteralPath $defaultInstall) { throw 'Preexisting default Tasks install' }
+    $defaultInstall = Join-Path $localData 'TasksWindows'
+    if ((Test-Path -LiteralPath $defaultInstall) -or (Test-Path -LiteralPath (Join-Path $localData 'Programs\Tasks'))) { throw 'Preexisting Tasks install' }
     if (@(Get-Registrations).Count) { throw 'Preexisting HKCU/HKLM Tasks registration' }
     if (@(Get-TaskLinks).Count) { throw 'Preexisting Tasks shortcut' }
-    $mutationStarted = $true # A broken guard must still trigger owned failure cleanup.
-    Invoke-LegacyRefusalGate
     Initialize-Native
     Write-Json @{ os = [Environment]::OSVersion.VersionString; sessionId = (Get-Process -Id $PID).SessionId
         powershell = $PSVersionTable.PSVersion.ToString(); runnerImage = $env:ImageOS } 'environment.json'
+    $null = New-Item -ItemType Directory -Path $fixtureRoot
     $mutationStarted = $true
-    Invoke-BoundedProcess $installer @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', "/DIR=$installRoot", "/LOG=$(Join-Path $evidence 'install.log')") 'install' (Get-OperationBudget $lifecycleDeadline 60)
     $appExe = Join-Path $installRoot 'current\Tasks.exe'
     $uninstaller = Join-Path $installRoot 'Update.exe'
+    Invoke-BoundedProcess $installer @('--silent', '--installto', $installRoot, '--log', (Join-Path $evidence 'install.log')) 'install' (Get-OperationBudget $lifecycleDeadline 60)
+    $installedVersion = [version](Get-Item -LiteralPath $appExe).VersionInfo.FileVersion
+    $expectedSetup = "TasksWindows-0.1.$($installedVersion.Build)-win-x64-Setup.exe"
+    if ($installedVersion.Major -ne 0 -or $installedVersion.Minor -ne 1 -or $installedVersion.Revision -ne 0 -or
+        [IO.Path]::GetFileName($installer) -cne $expectedSetup) { throw 'Installed file version disagrees with the published installer name' }
+    # Exercise the same native overwrite path as a downloaded update without a second build.
+    $resource = Join-Path $installRoot 'current\resources.pri'
+    $resourceHash = (Get-FileHash -LiteralPath $resource -Algorithm SHA256).Hash
+    Remove-Item -LiteralPath $resource
+    Invoke-BoundedProcess $installer @('--silent', '--installto', $installRoot, '--log', (Join-Path $evidence 'repair.log')) 'repair' (Get-OperationBudget $lifecycleDeadline 60)
+    if ((Get-FileHash -LiteralPath $resource -Algorithm SHA256).Hash -cne $resourceHash -or (Test-Path -LiteralPath $defaultInstall)) {
+        throw 'Manual setup did not restore the deleted resource in the original root'
+    }
+    $summary.manualRepairVerified = $true
     foreach ($relative in @('current\Tasks.exe', 'current\Tasks.dll', 'current\resources.pri', 'current\Microsoft.UI.Xaml.dll', 'current\Microsoft.WindowsAppRuntime.dll', 'current\coreclr.dll', 'Update.exe')) {
         $file = Get-Item -LiteralPath (Join-Path $installRoot $relative)
         if ($file.PSIsContainer -or $file.Length -le 0) { throw "Missing/empty payload: $relative" }
@@ -378,16 +362,7 @@ try {
     }
     if (Test-Path -LiteralPath $profile) { throw 'Profile unexpectedly created before first launch' }
     $summary.installVerified = $true
-    $beforeRepeat = (Get-FileHash -LiteralPath $appExe -Algorithm SHA256).Hash
-    $refused = $false
-    try {
-        Invoke-BoundedProcess $installer @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', "/DIR=$installRoot", "/LOG=$(Join-Path $evidence 'repeat-setup-refusal.log')") 'repeat-setup-refusal' (Get-OperationBudget $lifecycleDeadline 15)
-    } catch { $refused = $true }
-    $repeat = Get-Content -LiteralPath (Join-Path $evidence 'repeat-setup-refusal-result.json') -Raw | ConvertFrom-Json
-    if (-not $refused -or $repeat.timedOut -or $repeat.exitCode -ne 1) { throw 'Repeated setup was not safely refused' }
-    if ((Get-FileHash -LiteralPath $appExe -Algorithm SHA256).Hash -cne $beforeRepeat) { throw 'Refused setup changed installed app bytes' }
-    if (@(Get-Registrations | Where-Object { $_.key -ne $uninstallKey -or $_.InstallLocation.TrimEnd('\') -ine $installRoot }).Count) { throw 'Repeated setup created a side-by-side installation' }
-    $summary.reinstallRefusalVerified = $true
+
     $app = Start-Process -FilePath $appExe -WorkingDirectory $evidence -PassThru `
         -RedirectStandardOutput (Join-Path $evidence 'app-stdout.txt') -RedirectStandardError (Join-Path $evidence 'app-stderr.txt')
     $appPid = $app.Id; $window = $null; $stableSamples = 0; $lastHandle = [IntPtr]::Zero
@@ -458,7 +433,7 @@ try {
             Invoke-CleanupAction $summary 'Stop after uninstall' { Stop-OwnedProcesses }
             Invoke-CleanupAction $summary 'Owned links' {
                 foreach ($link in @(Get-TaskLinks)) {
-                    if (-not $link.target.StartsWith($installRoot + '\', [StringComparison]::OrdinalIgnoreCase)) { throw 'Refusing unrelated shortcut removal' }
+                    if (-not $link.target.StartsWith($fixtureRoot + '\', [StringComparison]::OrdinalIgnoreCase)) { throw 'Refusing unrelated shortcut removal' }
                     Remove-Item -LiteralPath $link.path -Force -ErrorAction Stop
                 }
             }
@@ -469,7 +444,7 @@ try {
                     try { $base.DeleteSubKeyTree($uninstallKey, $false) } finally { $base.Dispose() }
                 }
             }
-            Invoke-CleanupAction $summary 'Owned directory' { Remove-OwnedDirectory $installRoot $runnerTemp }
+            Invoke-CleanupAction $summary 'Owned directory' { Remove-OwnedDirectory $fixtureRoot $runnerTemp }
         }
         # Never recursively delete a profile or read session contents, even on CI.
         # Only a newly-created, empty directory is safe to remove.

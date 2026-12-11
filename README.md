@@ -5,6 +5,8 @@
 
 Each platform keeps its newest verified manifest-backed publication; versions may differ.
 
+**Updating an existing installation on Windows?** If it is outside the default folder, pass `--installto` to avoid a second copy. [Manual update instructions](https://github.com/everyonesoftware/tasks/blob/main/apps/windows/README.md#manual-update-of-a-velopack-installation).
+
 | Platform | Version | Download | Status |
 | --- | --- | --- | --- |
 | Windows x64 | 0.1.72 | [Installer (.exe)](https://github.com/everyonesoftware/tasks/releases/download/v72/TasksWindows-0.1.72-win-x64-Setup.exe) · [SHA-256](https://github.com/everyonesoftware/tasks/releases/download/v72/TasksWindows-0.1.72-win-x64-Setup.exe.sha256) | Unsigned; Windows may show an unknown-publisher/SmartScreen warning. |

@@ -73,7 +73,10 @@ test('preview links the versioned Windows installer and its checksum at their ac
   const url = `https://github.com/${f.repository}/releases/download/v2/TasksWindows-0.1.2-win-x64-Setup.exe`;
   assert.equal(result.inventory.windows?.url, url);
   assert.equal(result.inventory.windows?.checksum, url + '.sha256');
-  for (const text of [result.readme, result.releaseNotes]) assert.ok(text.includes(`](${url}.sha256)`));
+  for (const text of [result.readme, result.releaseNotes]) {
+    assert.ok(text.includes(`](${url}.sha256)`));
+    assert.match(text.slice(0, text.indexOf(url)), /existing install.*--installto.*manual-update-of-a-velopack-installation/i);
+  }
   assert.match(result.inventory.android.url, /\/v1\/Tasks-1\.apk$/);
   f.override = path => path === 'releases/assets/203' ? `${'e'.repeat(64)}  TasksWindows-win-x64-Setup.exe\n` : undefined;
   assert.throws(() => refreshDownloads(f), /Windows publication checksum mismatch/);

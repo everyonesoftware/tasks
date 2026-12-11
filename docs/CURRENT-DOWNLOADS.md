@@ -4,10 +4,10 @@ The root README and newest stable numeric Tasks release share a generated **Curr
 
 ## Published inventory
 
-`scripts/current-downloads.mjs` reuses the publication verification in `scripts/selective-builds.mjs`: bounded release/asset discovery, stable `vN` tags, exact source/tag identity, full Git history, commit-count versions and platform manifests. Android prefers `tasks-release.json` and supports legacy-only `daymark-release.json` history. A malformed selected manifest fails closed. Windows requires the genuine full package/feed and current guarded setup/checksum, not retired installer aliases.
+`scripts/current-downloads.mjs` reuses the publication verification in `scripts/selective-builds.mjs`: bounded release/asset discovery, stable `vN` tags, exact source/tag identity, full Git history, commit-count versions and platform manifests. Android prefers `tasks-release.json` and supports legacy-only `daymark-release.json` history. A malformed selected manifest fails closed. Windows requires the full package/feed and Velopack setup/checksum.
 
 - **Android:** release-key-signed APK and SHA-256 inventory; requires a separately provisioned Tasks server/account.
-- **Windows x64:** unsigned installer and SHA-256 sidecar; Windows may show unknown-publisher/SmartScreen warnings. Existing Inno installations require the documented one-time manual transition. See [Windows installation limits](ci-publishing.md#unsigned-windows-installer).
+- **Windows x64:** unsigned Velopack installer and SHA-256 sidecar; Windows may show unknown-publisher/SmartScreen warnings. For manual updates to non-default install paths, see [Windows installation limits](ci-publishing.md#unsigned-windows-installer).
 - **Web/server:** the browser client is served by the private Tasks server. The table links to deployment instructions, not an invented downloadable web installer or an unverified current container version.
 
 Discovery verifies publication metadata, not new native runtime acceptance. Publishers remain responsible for actual artifact verification. The table is not an in-app update feed and does not change signing, package or installation identities.

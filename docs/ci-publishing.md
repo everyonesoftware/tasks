@@ -38,7 +38,7 @@ For count `N`:
   assembly-version components have a tighter bound than Android version codes.
 - Windows release assets: `TasksWindows-0.1.N-win-x64-Setup.exe` and its `.sha256`;
   genuine `TasksWindows-0.1.N-win-x64-full.nupkg` and `releases.win-x64.json`.
-  The sidecar hashes the exact guarded installer bytes and names the versioned EXE;
+  The sidecar hashes the exact Velopack installer bytes and names the versioned EXE;
   it does not replace Android's existing `SHA256SUMS`. Publication discovery still
   recognizes historical `TasksWindows-win-x64-Setup.exe` files with their original
   sidecars. The retired `Tasks-Windows-N-Setup.exe` alias is not restored.
@@ -133,37 +133,29 @@ independent: a container-job failure does not block a successful combined applic
 ## Unsigned Windows installer
 
 The Windows job uses the native Windows 2025 build environment, the pinned .NET SDK
-from `apps/windows/global.json`, Velopack **1.2.161** from the local tool manifest,
-and the runner's Inno Setup compiler solely for the unregistered transition guard.
+from `apps/windows/global.json` and Velopack **1.2.161** from the local tool manifest.
 It runs the Windows tests (including the actual pinned updater-source tests),
 publishes the self-contained x64 WinUI client, verifies its native runtime/merged
-PRI and source-bound file version, packs and validates the genuine full nupkg/feed,
-then embeds the genuine setup in the guard. The public setup does not bypass
-the guard; no second Inno application installation or registration is created.
+PRI and source-bound file version, and packs and validates the full nupkg/feed.
+The original Velopack setup bytes are staged under the versioned installer name.
 It never packages the Linux compile-only library. Missing native payloads, mixed-case
 duplicate files, linked files, private data, wrong architectures and version/source
 mismatches fail closed. No Windows signing certificate or signing secret is needed;
 unsigned distribution is explicit and Windows may display a SmartScreen warning.
 
 Installation is per-user, without administrator rights, under
-`%LOCALAPPDATA%\Programs\Tasks`, with Velopack's `current` application directory,
+`%LOCALAPPDATA%\TasksWindows` by default, with Velopack's `current` application directory,
 `Update.exe`, a Start menu shortcut and `TasksWindows` uninstall registration.
-The old Inno GUID is retained for detection: existing installations are refused
-and require a one-time manual uninstall before setup, rather than an unverified
-automatic migration or side-by-side installation. Uninstall does not delete the
-separate protected user-session directory or contact the server; task data remains
-server-only. Existing Velopack installations update through Settings, not repeated
-setup execution. There is no launch-at-sign-in or automatic startup apply. Settings
-uses explicit Check → Download with progress → Restart and install.
+Uninstall does not delete the separate protected user-session directory or contact
+the server; task data remains server-only. There is no launch-at-sign-in or automatic
+startup apply. Settings uses explicit Check → Download with progress → Restart and install.
+For manual updates to a non-default install, [pass its registered root with `--installto`](../apps/windows/README.md#manual-update-of-a-velopack-installation).
 
 Windows-only releases must remain `latest=false` because existing Android clients
-consume GitHub Latest. The old browser-only Windows checker also uses Latest, so
-its compatible filename cannot discover a newer Windows-only release automatically.
-Existing Inno users must download that release manually for the one-time transition;
-after installation, Velopack's Windows-specific feed selection does not depend on Latest.
+consume GitHub Latest. The Windows-specific Velopack feed selection does not depend on Latest.
 
 Before publishing the installer artifact, CI installs it into an isolated runner-temp
-directory, launches the **installed** executable, requires a responsive rendered native
+directory, repairs it in place using the same setup, launches the **installed** executable, requires a responsive rendered native
 window and screenshot, closes it, and uninstalls it. Registration/shortcut/install
 removal is checked independently. An existing Tasks install or user profile makes the
 gate refuse to run; it does not clear personal data. A bounded failed gate blocks the

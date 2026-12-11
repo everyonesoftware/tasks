@@ -227,7 +227,6 @@ jobs:
           if ($windowsTests.Count -eq 0) { throw 'Windows tests were not found.' }
           node --test @windowsTests
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      # Pinned Velopack owns installation; Inno is only an unregistered legacy guard.
       - name: Build Windows installer
         run: pwsh ./scripts/build-windows-installer.ps1 -BuildNumber $env:DAYMARK_VERSION -AllowUnsigned
       - name: Test Windows installer lifecycle

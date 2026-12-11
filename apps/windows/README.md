@@ -59,7 +59,7 @@ Do not apply the Linux compile-only overrides below to a real Windows publish.
 
 ## Installer and GitHub release
 
-From the repository root on Windows, with Inno Setup 6 installed:
+From the repository root on Windows:
 
 ```powershell
 $build = (git rev-list --count HEAD).Trim()
@@ -70,8 +70,7 @@ The supplied build must match full Git history and lie in `1..65534`; release in
 must be committed and clean. Packaging runs the native build/tests, verifies the
 self-contained x64 payload and matching executable FileVersion, then uses the
 pinned Velopack **1.2.161** tool. It validates the full package's identity, inventory
-and payload bytes. `installer/Tasks.iss` builds only an **unregistered transition
-guard** around the genuine Velopack setup, not another application installation.
+and payload bytes, and stages the Velopack setup unchanged under the versioned name.
 Output:
 
 - `dist/windows/TasksWindows-0.1.N-win-x64-Setup.exe`
@@ -81,50 +80,50 @@ Output:
 
 Only the versioned setup filename is published. Historical setup files and
 checksums remain under their original names; the old `Tasks-Windows-N-Setup.exe`
-alias is not restored. Old browser-only clients must download the current setup manually
-for the one-time transition. The raw, unguarded Velopack
-bootstrapper is not published. Feed and full-package bytes remain genuine Velopack
-output, used directly by installed apps for later updates.
+alias is not restored. The setup, feed and full package are all original Velopack
+output. Installed apps use the feed and full package for in-app updates.
 
 Existing staged bytes are never overwritten. For a deliberate local rebuild, remove
 only your previous generated `dist/windows` directory first. `-AllowUnsigned`
 acknowledges that no trusted publisher certificate is
 applied and that Windows may display a SmartScreen warning.
 
-The default per-user install root remains `%LOCALAPPDATA%\Programs\Tasks`; Velopack
+The default per-user install root is `%LOCALAPPDATA%\TasksWindows`; Velopack
 owns its `current` application directory, `Update.exe`, Start menu shortcut and
 `TasksWindows` uninstall registration. No launch-at-sign-in is registered. Uninstall
 preserves the separately protected `%LOCALAPPDATA%\EveryoneSoftware\Tasks` session
 directory; sign out in Tasks first if you also want the session revoked.
 
-### One-time transition from the old installer
+### Manual update of a Velopack installation
 
-The old Inno installation is **not** a Velopack-managed installation. Setup refuses
-to proceed while its stable legacy AppId is registered, rather than installing a
-second copy or silently removing it. Close Tasks, uninstall Tasks once through
-Windows Settings → Apps, then run the new setup. Do **not** delete the Tasks profile:
-the old uninstaller preserves its protected session. The new setup also refuses
-an existing Velopack registration or a nonempty/overlapping destination. Later
-updates use Settings inside the installed app, not repeated setup execution.
+If the in-app check fails or is rate-limited, close Tasks and run a newer version's
+downloaded Setup.exe. Setup uses the default folder unless you pass `--installto`;
+it doesn't look up the existing installation. To update a non-default installation
+(including `%LOCALAPPDATA%\Programs\Tasks`), pass its registered folder explicitly
+instead of double-clicking the installer. For example, from PowerShell in the folder
+containing the downloaded EXE:
 
-The legacy GUID is retained solely for detection, not reused as a second uninstall
-registration. Automated refusal tests and fresh installation acceptance do not
-prove real old→new session restoration or a subsequent in-app upgrade; those remain
-separate Windows acceptance gates.
+```powershell
+$root = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\TasksWindows').InstallLocation
+if (-not $root -or -not (Test-Path -LiteralPath (Join-Path $root 'current\Tasks.exe') -PathType Leaf)) { throw 'Existing Tasks installation not found' }
+& '.\TasksWindows-0.1.N-win-x64-Setup.exe' --installto $root
+```
+
+Replace `N` with the downloaded build number. Use a newer version and confirm
+Velopack's overwrite prompt. Setup uses its bundled payload rather than querying
+GitHub's release API. The protected sign-in session is stored separately.
 
 The main publishing workflow builds selected Windows/Android platforms. Before uploading the
 installer artifact it runs `scripts/test-windows-installer.ps1` on an isolated GitHub
-Windows runner: actual install, installed native-window launch/render/screenshot,
-graceful close and independently verified uninstall. The script refuses preexisting
+Windows runner: install and repair at an isolated custom root, then launch and
+capture the rendered native window, verify graceful close,
+and independently verify uninstall. The script refuses preexisting
 Tasks installations or profiles and is not a personal-machine test command.
 Diagnostics are retained on failure; failure blocks publication. The final release
 job gates publication on the selected application jobs and attaches the Windows
-setup aliases/checksums, feed and full package to the normal stable **`vN` release**.
+setup/checksum, feed and full package to the normal stable **`vN` release**.
 Existing releases are not overwritten. The Windows feed is separate from the
 Android manifest even when they share a user-facing release.
-
-The workflow cannot run against these uncommitted local files. Commit/push and a
-successful native hosted run are separate, still-required publication gates.
 
 ## Checks on this Linux build host
 

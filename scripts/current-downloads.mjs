@@ -62,6 +62,7 @@ export function collectDownloads(options) { return discover(options).inventory; 
 export function renderDownloads({ repository, android, windows }) {
   const row = (item, platform, action, status) => item ? `| ${platform} | ${item.version} | [${action}](${item.url}) · [SHA-256](${item.checksum}) | ${status} |` : `| ${platform} | — | Not yet published | ${status} |`;
   return ['## Current downloads', '', 'Each platform keeps its newest verified manifest-backed publication; versions may differ.', '',
+    ...(windows ? [`**Updating an existing installation on Windows?** If it is outside the default folder, pass \`--installto\` to avoid a second copy. [Manual update instructions](https://github.com/${repository}/blob/main/apps/windows/README.md#manual-update-of-a-velopack-installation).`, ''] : []),
     '| Platform | Version | Download | Status |', '| --- | --- | --- | --- |',
     row(windows, 'Windows x64', 'Installer (.exe)', 'Unsigned; Windows may show an unknown-publisher/SmartScreen warning.'),
     row(android, 'Android', 'APK', 'Signed with the Tasks release key.'),

@@ -3,13 +3,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 const moduleUrl = new URL('../../scripts/windows-package.mjs', import.meta.url);
 const modulePath = fileURLToPath(moduleUrl);
 assert.ok(fs.existsSync(modulePath), 'Windows installer packaging implementation is missing');
-const { validateBuildNumber, buildInfo, validatePayload, stageInstaller } = await import(moduleUrl.href);
+const { validateBuildNumber, buildInfo, validatePayload, windowsInstallerName } = await import(moduleUrl.href);
 
 function fixture(t) {
   const directory = fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), 'tasks-package-test-'));
@@ -97,29 +96,7 @@ test('symlinks and sensitive local data never enter an installer', t => {
   }
 });
 
-test('staging names and hashes the exact installer without overwriting existing bytes', t => {
-  const directory = fixture(t), source = path.join(directory, 'compiled-setup.exe'), destination = path.join(directory, 'release');
-  const bytes = testPe(0x14c); fs.writeFileSync(source, bytes);
-  const result = stageInstaller(source, destination, '137');
-  assert.equal(result.filename, 'Tasks-Windows-137-Setup.exe');
-  assert.deepEqual(fs.readFileSync(path.join(destination, result.filename)), bytes);
-  assert.equal(result.sha256, crypto.createHash('sha256').update(bytes).digest('hex'));
-  assert.equal(fs.readFileSync(path.join(destination, result.filename + '.sha256'), 'utf8'), `${result.sha256}  ${result.filename}\n`);
-  assert.throws(() => stageInstaller(source, destination, '137'), /exist|empty/i);
-  assert.deepEqual(fs.readFileSync(path.join(destination, result.filename)), bytes);
-});
-
-test('staging rejects an absent or non-executable setup before creating release files', t => {
-  const directory = fixture(t), source = path.join(directory, 'bad.exe'), destination = path.join(directory, 'release');
-  fs.writeFileSync(source, 'fixture plain text, not an installer');
-  assert.throws(() => stageInstaller(source, destination, '137'), /PE|executable/i);
-  assert.ok(!fs.existsSync(destination));
-});
-
-test('staging refuses a symlinked release directory', t => {
-  if (process.platform === 'win32') { t.skip('Symlink creation requires host privileges'); return; }
-  const directory = fixture(t), source = path.join(directory, 'compiled.exe'), target = path.join(directory, 'target'), destination = path.join(directory, 'release');
-  fs.writeFileSync(source, testPe(0x14c)); fs.mkdirSync(target); fs.symlinkSync(target, destination, 'dir');
-  assert.throws(() => stageInstaller(source, destination, '137'), /link|directory/i);
-  assert.deepEqual(fs.readdirSync(target), []);
+test('published Windows setup naming follows the package version', () => {
+  assert.equal(windowsInstallerName('0.1.1'), 'TasksWindows-0.1.1-win-x64-Setup.exe');
+  assert.equal(windowsInstallerName('0.1.65534'), 'TasksWindows-0.1.65534-win-x64-Setup.exe');
 });
