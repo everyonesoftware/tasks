@@ -90,21 +90,21 @@
         <Button x:Name="RoutinesNav" Style="{StaticResource NavButton}" AutomationProperties.Name="Routines" ToolTipService.ToolTip="Routines"><StackPanel Orientation="Horizontal" Spacing="8"><FontIcon FontFamily="Segoe MDL2 Assets" Glyph="&#xE8EE;" FontSize="18" /><TextBlock x:Name="RoutinesNavLabel" Text="Routines" VerticalAlignment="Center" /></StackPanel></Button>
       </StackPanel>
     </Grid>
-    <Grid Grid.Column="1" Grid.Row="1">
+    <Grid x:Name="PagePane" Grid.Column="1" Grid.Row="1">
       <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
-      <StackPanel x:Name="TodayControls" MaxWidth="1550" Padding="12,8,16,0" Visibility="Collapsed">
+      <StackPanel x:Name="TodayControls" HorizontalAlignment="Left" Visibility="Collapsed">
         <TextBox x:Name="TodaySearch" PlaceholderText="Find a task" AutomationProperties.Name="Find a task" IsSpellCheckEnabled="False" IsTextPredictionEnabled="False" MaxLength="200" />
 
       </StackPanel>
       <ScrollViewer x:Name="PageScroll" Grid.Row="1" HorizontalScrollBarVisibility="Disabled" HorizontalScrollMode="Disabled" HorizontalContentAlignment="Stretch" VerticalScrollBarVisibility="Auto">
       <StackPanel x:Name="MainContent" MaxWidth="872" Padding="20,14,24,28" Spacing="20">
         <StackPanel x:Name="PageHeading" Spacing="6"><TextBlock x:Name="PageTitle" Style="{StaticResource Heading}" /><TextBlock x:Name="PageSubtitle" Foreground="{StaticResource Muted}" FontSize="12" TextWrapping="Wrap" /></StackPanel>
-        <StackPanel x:Name="TodayPanel" Spacing="8">
-          <StackPanel x:Name="QueueList" Spacing="8" />
-          <Border x:Name="CompletedPanel" CornerRadius="8" Background="#243238" BorderBrush="#394A50" BorderThickness="1" Padding="8,2">
+        <StackPanel x:Name="TodayPanel" Spacing="12">
+          <StackPanel x:Name="QueueList" Spacing="12" />
+          <Border x:Name="CompletedPanel" CornerRadius="9" Background="#202D32" BorderBrush="#33464B" BorderThickness="1" Padding="14,0">
             <StackPanel>
-              <Button x:Name="CompletedToggle" Content="Completed today" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Background="Transparent" BorderThickness="0" MinHeight="32" Padding="4,2" />
-              <Grid x:Name="CompletedList" Visibility="Collapsed" ColumnSpacing="12" />
+              <Button x:Name="CompletedToggle" Content="Completed today" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Background="Transparent" BorderThickness="0" MinHeight="43" Padding="0,2" />
+              <Grid x:Name="CompletedList" Visibility="Collapsed" ColumnSpacing="18" />
             </StackPanel>
           </Border>
         </StackPanel>

@@ -17,6 +17,7 @@ namespace Tasks.App;
 
 internal sealed class MainWindow : Window
 {
+    private const double ChecklistMaxWidth = 1040;
     private readonly Grid root;
     private readonly TasksClient client;
     private readonly WindowsUpdateController updates;
@@ -139,6 +140,8 @@ internal sealed class MainWindow : Window
 
     private void WireControls()
     {
+        Find<Grid>("PagePane").SizeChanged += (_, args) => SizeChecklist(args.NewSize.Width);
+        Find<StackPanel>("TodayControls").MaxWidth = ChecklistMaxWidth;
         Find<TextBox>("TodaySearch").TextChanged += (_, _) =>
         {
             if (!resettingSearch && page == "today" && workspace.Mode == "list" && client.IsConnected) Render();
@@ -466,8 +469,14 @@ internal sealed class MainWindow : Window
         workspace.Update(operations.IsSigningOut ? null : client.Session, Today, client.State);
         var todayListing = connected && workspace.Mode == "list" && page == "today";
         var content = Find<StackPanel>("MainContent");
-        content.MaxWidth = todayListing ? 1550 : 872;
-        content.Padding = todayListing ? new Thickness(12, 10, 16, 12) : new Thickness(20, 14, 24, 28);
+        content.MaxWidth = todayListing ? ChecklistMaxWidth : 872;
+        content.HorizontalAlignment = todayListing ? HorizontalAlignment.Left : HorizontalAlignment.Stretch;
+        if (todayListing) SizeChecklist(Find<Grid>("PagePane").ActualWidth);
+        else
+        {
+            content.ClearValue(FrameworkElement.WidthProperty);
+            content.Padding = new Thickness(20, 14, 24, 28);
+        }
         var context = (connected ? client.Session : null, Today);
         if (context != checklistContext)
         {
@@ -603,6 +612,19 @@ internal sealed class MainWindow : Window
         }
     }
 
+    private void SizeChecklist(double paneWidth)
+    {
+        var width = paneWidth > 0 ? Math.Min(paneWidth, ChecklistMaxWidth) : double.NaN;
+        var inset = Math.Clamp(paneWidth * 0.025, 12, 24);
+        var controls = Find<StackPanel>("TodayControls");
+        controls.Width = width;
+        controls.Padding = new Thickness(inset, 8, inset, 0);
+        var content = Find<StackPanel>("MainContent");
+        if (content.HorizontalAlignment != HorizontalAlignment.Left) return;
+        content.Width = width;
+        content.Padding = new Thickness(inset, 16, inset, 24);
+    }
+
     private static DateTimeOffset CompletionTime(Occurrence occurrence) => DateTimeOffset.TryParse(occurrence.CompletedAt,
         CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var timestamp) ? timestamp : DateTimeOffset.MinValue;
 
@@ -645,17 +667,17 @@ internal sealed class MainWindow : Window
         foreach (var group in CalendarChecklist.Groups(state, date))
         {
             var pending = group.Items.Where(item => !item.Completed).ToArray();
-            var rows = new Grid { ColumnSpacing = 12 };
+            var rows = new Grid { ColumnSpacing = 18 };
             foreach (var occurrence in pending)
                 if (titleSearch.Match(occurrence.Title) is { } highlights)
-                    rows.Children.Add(OccurrenceRow(occurrence, group.Kind == DueGroup.Today ? string.Empty : ChecklistMetadata(state, occurrence),
+                    rows.Children.Add(OccurrenceRow(occurrence, ChecklistMetadata(state, occurrence),
                         checklist: true, highlights: highlights, group: group.Kind));
             if (search.Length != 0 && rows.Children.Count == 0) continue;
             ArrangeChecklistRows(rows, 1);
             WatchChecklistRows(rows);
             var heading = CalendarChecklist.Heading(group.Kind, date);
             var caption = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7 };
-            var headingText = new TextBlock { Text = heading, FontSize = 15, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+            var headingText = new TextBlock { Text = heading, FontSize = 16, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
             AutomationProperties.SetHeadingLevel(headingText, AutomationHeadingLevel.Level2);
             caption.Children.Add(headingText);
             var count = group.IsPaced ? $"{group.Completed} / {group.Total}" : pending.Length.ToString(CultureInfo.InvariantCulture);
@@ -663,7 +685,7 @@ internal sealed class MainWindow : Window
             if (warm) headingText.Foreground = Brush(230, 196, 162);
             caption.Children.Add(new Border { Background = warm ? Brush(68, 59, 51) : Brush(51, 73, 74), CornerRadius = new(8),
                 Padding = new(6, 1, 6, 1), VerticalAlignment = VerticalAlignment.Center,
-                Child = new TextBlock { Text = count, FontSize = 11, Foreground = warm ? Brush(230, 196, 162) : Brush(190, 223, 199) } });
+                Child = new TextBlock { Text = count, FontSize = 12, Foreground = warm ? Brush(230, 196, 162) : Brush(190, 223, 199) } });
             var header = new Grid { ColumnSpacing = 6, MinHeight = 30 };
             header.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
             header.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
@@ -671,10 +693,10 @@ internal sealed class MainWindow : Window
             var contents = new StackPanel { Spacing = 3, Children = { header } };
             if (group.IsPaced)
             {
-                var rail = new ProgressBar { Minimum = 0, Maximum = group.Total, Value = group.Completed, Height = 3, Foreground = Brush(190, 223, 199), Background = Brush(59, 75, 80) };
+                var rail = new ProgressBar { Minimum = 0, Maximum = group.Total, Value = group.Completed, Height = 4, Foreground = Brush(190, 223, 199), Background = Brush(59, 75, 80) };
                 AutomationProperties.SetName(rail, $"{heading}: {group.Completed} of {group.Total} completed");
                 contents.Children.Add(rail);
-                var label = new TextBlock { FontSize = 11, VerticalAlignment = VerticalAlignment.Center };
+                var label = new TextBlock { FontSize = 13, VerticalAlignment = VerticalAlignment.Center };
                 header.Children.Add(label);
                 Grid.SetColumn(label, 1);
                 var deadlines = pending.Select(item => ChecklistDue(state, item)).OfType<DateOnly>().ToArray();
@@ -682,7 +704,7 @@ internal sealed class MainWindow : Window
                     paceLabels.Add((label, deadlines, group.Kind == DueGroup.Today));
             }
             contents.Children.Add(rows.Children.Count != 0 ? rows : Secondary("All tasks complete."));
-            checklist.Children.Add(new Border { Child = contents, CornerRadius = new(8), Background = Brush(36, 50, 56), BorderBrush = Brush(57, 74, 80), BorderThickness = new(1), Padding = new(8, 2, 8, 2) });
+            checklist.Children.Add(new Border { Child = contents, CornerRadius = new(9), Background = Brush(32, 45, 50), BorderBrush = Brush(51, 70, 75), BorderThickness = new(1), Padding = new(14, 8, 14, 0) });
         }
         if (checklist.Children.Count == 0 && shownCompleted.Length == 0)
             checklist.Children.Add(Secondary(search.Length != 0 ? "No tasks match your search." : "No tasks due."));
@@ -987,7 +1009,7 @@ internal sealed class MainWindow : Window
 
     private static Button Row(string title, string metadata, IReadOnlyList<TaskTitleSearch.Span>? highlights = null, bool compact = false)
     {
-        var titleText = new TextBlock { Text = title, FontSize = compact ? 15 : 16, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
+        var titleText = new TextBlock { Text = title, FontSize = compact ? 17 : 16, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
         if (highlights is { Count: > 0 })
         {
             var highlighter = new TextHighlighter { Background = Brush(190, 223, 199), Foreground = Brush(31, 57, 43) };
@@ -995,30 +1017,23 @@ internal sealed class MainWindow : Window
                 highlighter.Ranges.Add(new TextRange { StartIndex = span.Start, Length = span.Length });
             titleText.TextHighlighters.Add(highlighter);
         }
-        FrameworkElement body;
-        if (compact)
+        var body = new StackPanel { Spacing = compact ? 1 : 4, VerticalAlignment = VerticalAlignment.Center, Children = { titleText } };
+        if (metadata.Length != 0)
         {
-            var line = new Grid { ColumnSpacing = 8, Children = { titleText } };
-            line.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
-            if (metadata.Length != 0)
+            var label = Secondary(metadata);
+            if (compact)
             {
-                line.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
-                var label = Secondary(metadata);
                 label.Margin = new Thickness(0);
-                label.VerticalAlignment = VerticalAlignment.Center;
-                label.MaxWidth = 112;
-                Grid.SetColumn(label, 1);
-                line.Children.Add(label);
+                label.FontSize = 13;
             }
-            body = line;
+            body.Children.Add(label);
         }
-        else body = new StackPanel { Spacing = 4, Children = { titleText, Secondary(metadata) } };
 
         return new Button
         {
             Content = body, HorizontalAlignment = HorizontalAlignment.Stretch,
-            HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = compact ? new Thickness(4, 3, 6, 3) : new Thickness(4, 13, 4, 13),
-            MinHeight = compact ? 37 : 0,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = compact ? new Thickness(7, 7, 4, 7) : new Thickness(4, 13, 4, 13),
+            MinHeight = compact ? 56 : 0,
             Background = new SolidColorBrush(Colors.Transparent), BorderThickness = new Thickness(0), CornerRadius = new CornerRadius(0)
         };
     }

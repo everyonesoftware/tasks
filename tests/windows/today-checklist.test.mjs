@@ -5,6 +5,21 @@ const app = name => readFileSync(new URL(`../../apps/windows/Tasks.App/${name}`,
 const code = app('MainWindow.cs');
 const xaml = app('Shell.xaml');
 
+test('Today puts the effective due label below the title, including tasks due today', () => {
+  assert.match(code, /rows\.Children\.Add\(OccurrenceRow\(occurrence, ChecklistMetadata\(state, occurrence\)/);
+  const row = code.slice(code.indexOf('private static Button Row('));
+  assert.match(row, /new StackPanel \{[^\n]*Children = \{ titleText \} \}/);
+  assert.match(row, /body\.Children\.Add\(label\)/);
+  assert.doesNotMatch(row, /Grid\.SetColumn\(label/);
+});
+
+test('the Today checklist and search share a bounded, leading-aligned layout', () => {
+  assert.match(code, /content\.MaxWidth = todayListing \? ChecklistMaxWidth : 872/);
+  assert.match(code, /content\.HorizontalAlignment = todayListing \? HorizontalAlignment\.Left : HorizontalAlignment\.Stretch/);
+  assert.match(code, /Find<StackPanel>\("TodayControls"\)\.MaxWidth = ChecklistMaxWidth/);
+  assert.match(xaml, /<StackPanel x:Name="TodayControls"[^>]*HorizontalAlignment="Left"/);
+});
+
 test('Today renders calendar groups with separate meters and pace, not a focus or completion banner', () => {
   assert.ok(code.includes('CalendarChecklist.Groups(state'));
   assert.ok(code.includes('group.Completed') && code.includes('group.Total') && code.includes('DeadlinePace.At'));

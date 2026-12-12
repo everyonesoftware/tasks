@@ -110,21 +110,44 @@ internal sealed partial class ParityApplication : Application, IXamlMetadataProv
                     Position(pair.First).X + 100 < Position(pair.Second).X && Math.Abs(Position(pair.First).Y - Position(pair.Second).Y) < 3) &&
                 Math.Abs(Position(checks[0]).X - Position(checks[count]).X) < 1 && Position(checks[count]).Y > Position(checks[0]).Y;
             await Wait(() => InColumns(2), "medium window reflows into two row-major columns");
-            Check(Tree(queue.Children[3]).OfType<TextBlock>().Any(text => text.Text == "Finish by " + CalendarChecklist.FormatDate(date.AddDays(8))), "completion windows show the inclusive finish-by date");
+            void CheckStack(string title, string dateLabel)
+            {
+                var button = Tree(queue).OfType<Button>().Single(control => AutomationProperties.GetName(control) == title);
+                var heading = Tree(button).OfType<TextBlock>().Single(text => text.Text == title);
+                var metadata = Tree(button).OfType<TextBlock>().SingleOrDefault(text => text.Text == dateLabel);
+                Check(metadata is not null, $"{title} shows {dateLabel}");
+                var h = heading.TransformToVisual(button).TransformPoint(new(0, 0));
+                var m = metadata!.TransformToVisual(button).TransformPoint(new(0, 0));
+                Check(Math.Abs(h.X - m.X) < 1 && m.Y >= h.Y + heading.ActualHeight - 1, $"{title} aligns its date directly below the title");
+            }
+            CheckStack("Due fixture", "Due " + CalendarChecklist.FormatDate(date));
+            CheckStack("Later camera", "Finish by " + CalendarChecklist.FormatDate(date.AddDays(8)));
             Check(checks[0].Focus(FocusState.Keyboard), "focus a Today checkbox before resizing");
             Resize(1440);
             await Wait(() => InColumns(3), "wide window reflows into three row-major columns");
             Check(ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), checks[0]), "reflow preserves the focused native checkbox");
-            Check(origin.ActualWidth > 1000 && checks[0].ActualHeight <= 42, "compact checklist uses the wide pane and short rows");
-            Check(!Tree(origin).OfType<TextBlock>().Any(text => text.Text == "Due " + CalendarChecklist.FormatDate(date)), "Today does not repeat its date on each row");
+            var cardX = origin.TransformToVisual(scroll).TransformPoint(new(0, 0)).X;
+            Check(origin.ActualWidth is >= 930 and <= 1000 && cardX is >= 12 and <= 32,
+                $"wide checklist remains bounded beside the sidebar: {origin.ActualWidth} wide at x={cardX}");
+            var search = Find<TextBox>("TodaySearch");
+            Invoke(Find<Button>("SearchToggle"));
+            await Wait(() => Visible(search), "wide search is visible");
+            var searchX = search.TransformToVisual(root).TransformPoint(new(0, 0)).X;
+            var currentCard = (FrameworkElement)queue.Children[1];
+            var cardRootX = currentCard.TransformToVisual(root).TransformPoint(new(0, 0)).X;
+            Check(Math.Abs(searchX - cardRootX) < 1 && Math.Abs(search.ActualWidth - currentCard.ActualWidth) < 1,
+                "wide search aligns with both edges of the checklist");
+            Invoke(Find<Button>("SearchToggle"));
+            origin = (FrameworkElement)queue.Children[1];
+            checks = Tree(origin).OfType<CheckBox>().Take(4).ToArray();
             Resize(510);
             await Wait(() => InColumns(1) && Find<TextBlock>("TodayNavLabel").Visibility == Visibility.Collapsed, "compact rail fits alongside the single checklist column");
+            CheckStack("Due fixture", "Due " + CalendarChecklist.FormatDate(date));
             Check(AutomationProperties.GetName(Find<Button>("TodayNav")) == "Today, selected", "icon-only navigation keeps its accessible label");
             Resize(640);
             await Wait(() => InColumns(1) && Visible(Find<TextBlock>("TodayNavLabel")), "widening restores navigation labels without replacing rows");
 
             Invoke(Find<Button>("SearchToggle"));
-            var search = Find<TextBox>("TodaySearch");
             await Wait(() => Visible(search) && search.FocusState != FocusState.Unfocused, "sticky search field is visible and focused");
             const double offset = 220;
             await Wait(() => scroll.ScrollableHeight > offset, "long checklist has a settled scroll range");
