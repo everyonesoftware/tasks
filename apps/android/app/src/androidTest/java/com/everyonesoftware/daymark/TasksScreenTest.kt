@@ -307,7 +307,7 @@ class TasksScreenTest {
   compose.onNodeWithText("0 / 1").assertIsDisplayed()
   dueHeader.assertIsDisplayed()
   lateHeader.assertIsDisplayed()
-  assertTrue(dueRow.getUnclippedBoundsInRoot().top < lateRow.getUnclippedBoundsInRoot().top)
+  assertTrue("Overdue tasks should appear above tasks due today",lateRow.getUnclippedBoundsInRoot().top < dueRow.getUnclippedBoundsInRoot().top)
   compose.onNodeWithText("Today’s progress").assertDoesNotExist()
   compose.onNodeWithContentDescription("Open search").performClick()
   compose.onNodeWithText("Find a task").performTextReplacement("Wash")
@@ -323,6 +323,16 @@ class TasksScreenTest {
   compose.onNode(hasScrollAction()).performScrollToNode(hasText(finished.title))
   compose.onNodeWithText(finished.title).assertIsDisplayed()
   compose.onNodeWithText(due.title).assertExists()
+ }
+ @Test fun overdueAppearsFirstInTheCalendarChecklist() {
+  val due=task("due","Wash bedding")
+  val late=task("late","Wash mirrors")
+  val rows=listOf(occurrence(due),occurrence(late,due=LocalDate.parse(date).minusDays(1).toString()))
+  val data=fixture(listOf(due,late),rows).copy(calendar=rows)
+  compose.setContent {TasksTheme {TasksScreen(ui(data),Actions())}}
+  val overdue=compose.onNodeWithText("Overdue").assertIsDisplayed()
+  val today=compose.onNodeWithText(todayHeading).assertIsDisplayed()
+  assertTrue("Overdue should appear above Today",overdue.getUnclippedBoundsInRoot().top < today.getUnclippedBoundsInRoot().top)
  }
  @Test fun todayShellUsesOneSettingsGearWithoutTheOldHeadingOrFocusActions() {
   val task=task();var opened=false
@@ -401,12 +411,17 @@ class TasksScreenTest {
   compose.setContent {TasksTheme {TasksScreen(ui(fixture(tasks,tasks.map {occurrence(it)}+overdue)),Actions())}}
   compose.onNode(hasScrollAction()).performScrollToNode(hasText("Checklist task 25"))
   openSearch()
-  val find=compose.onNodeWithText("Find a task")
-  find.assertIsDisplayed().performTextReplacement("  PLANTS  ")
+  val find=compose.onNodeWithText("Find a task").assertIsDisplayed()
+  // Establish the saved position with the search field already taking up space.
+  compose.onNode(hasScrollAction()).performScrollToNode(hasText("Checklist task 25"))
+  val anchor=compose.onNodeWithText("Checklist task 25").assertIsDisplayed()
+  val top=anchor.getUnclippedBoundsInRoot().top
+  find.performTextReplacement("  PLANTS  ")
   compose.onNodeWithText(overdue.title).assertIsDisplayed()
   compose.onNodeWithText("Checklist task 25").assertDoesNotExist()
   compose.onNodeWithContentDescription("Clear search").performClick()
-  compose.onNodeWithText("Checklist task 25").assertIsDisplayed()
+  anchor.assertIsDisplayed()
+  assertEquals(top,anchor.getUnclippedBoundsInRoot().top)
  }
  @Test fun findLeavesRoomForMatchingRowsInAShortViewport() = assertSearchFits(230)
  @Test fun findLeavesRoomForMatchingRowsNearTheTallLayoutBoundary() = assertSearchFits(335)

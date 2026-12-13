@@ -9,8 +9,9 @@ private const val LaterEnd = 30L
 private val GroupDateFormat = DateTimeFormatter.ofPattern("MMM d",Locale.US)
 
 internal enum class DueGroup(val label: String,val paceTag: String?=null) {
+ OVERDUE("Overdue"),
  TODAY("Today","due-today-progress"), WEEK("Soon","next-7-days-pace"), MONTH("Later","days-8-30-pace"),
- OVERDUE("Overdue"), OPEN_WINDOW("Open windows");
+ OPEN_WINDOW("Open windows");
 
  fun heading(today: LocalDate): String = when(this) {
   TODAY -> "$label: ${today.format(GroupDateFormat)}"
