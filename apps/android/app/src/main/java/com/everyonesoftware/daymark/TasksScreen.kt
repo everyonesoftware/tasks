@@ -147,6 +147,8 @@ private val SystemDueTodayClock = DueTodayClock(ZonedDateTime::now) {delay(it.co
   val writable=state.snapshot.online && !state.busy && data?.date==LocalDate.now().toString()
   val day=data?.date
   val checklistDate=remember(day) {day?.let(LocalDate::parse)}
+  val windowTaskIds=remember(data?.tasks) {data?.tasks.orEmpty().filter {it.completionWindow}.map {it.id}.toSet()}
+  fun dueSubtitle(item: Occurrence)=item.relativeDueSubtitle(checkNotNull(checklistDate),item.taskId in windowTaskIds)
   val expanded=completedSection ?: remember(day) { mutableStateOf(false) }
   var searchOpen by remember(day) { mutableStateOf(false) }
   var query by remember(day) { mutableStateOf("") }
@@ -330,13 +332,8 @@ private val SystemDueTodayClock = DueTodayClock(ZonedDateTime::now) {delay(it.co
         DueGroupHeader(group.heading(checkNotNull(checklistDate)),all.count {it.completed},all.size,paceDate=data.date,paceGroup=group,deadlines=deadlines,paceClock=paceClock)
        }
        items(rows,key={it.first.occurrenceId}) {(item,highlights) ->
-        val dueText=when {
-         data.calendar==null -> null
-         group==DueGroup.OPEN_WINDOW && item.deadline==null -> "No due date"
-         else -> "Due ${item.calendarDueDate().format(ChecklistDateFormat)}"
-        }
         val checkbox=if(checklistUndo?.let {it.occurrenceId==item.occurrenceId && it.keyboard}==true) Modifier.focusRequester(undoFocus) else Modifier
-        ChecklistRow(item,highlights,writable && canAct(item),actions,modifier=Modifier.animateItem(),dueText=dueText,checkboxModifier=checkbox) {open(item.taskId,item.occurrenceId)}
+        ChecklistRow(item,highlights,dueSubtitle(item),writable && canAct(item),actions,modifier=Modifier.animateItem(),checkboxModifier=checkbox) {open(item.taskId,item.occurrenceId)}
        }
       }
       if(completedRows.isNotEmpty()) {
@@ -351,14 +348,17 @@ private val SystemDueTodayClock = DueTodayClock(ZonedDateTime::now) {delay(it.co
          checklistUndo=ChecklistUndo(item.occurrenceId,data,inputMode.inputMode==InputMode.Keyboard)
          actions.onUndo(item)
         }} else null
-        ChecklistRow(item,highlights,writable,actions,modifier=Modifier.animateItem(),onUndo=undo) {open(item.taskId,item.occurrenceId)}
+        ChecklistRow(item,highlights,dueSubtitle(item),writable,actions,modifier=Modifier.animateItem(),onUndo=undo) {open(item.taskId,item.occurrenceId)}
        }
        item(key="completed-padding") {Spacer(Modifier.height(12.dp))}
       }
      }
      "Upcoming" -> {
       if(data.upcoming.isEmpty()) item {Text("No upcoming tasks",color=Muted)}
-      items(data.upcoming,key={it.occurrenceId}) {item -> TaskRow(item.title,item.deadline?.let {"Opens ${item.dueDate} · Resets $it"} ?: "${item.dueDate} · ${schedule(item.repeat,item.interval)}") {open(item.taskId,item.occurrenceId)} }
+      items(data.upcoming,key={it.occurrenceId}) {item ->
+       val additional=if(item.deadline!=null || item.taskId in windowTaskIds) "Opens ${shortChecklistDate(item.dueDate)}" else schedule(item.repeat,item.interval)
+       TaskRow(item.title,"${dueSubtitle(item)}\n$additional") {open(item.taskId,item.occurrenceId)}
+      }
      }
      "Routines" -> {
       if(data.tasks.isEmpty()) item {Text("No tasks yet",color=Muted)}
@@ -517,7 +517,21 @@ private fun deadlinePaceColor(rate: Long,hourly: Boolean): Color = when {
 
 private fun shortChecklistDate(value: String) = runCatching {LocalDate.parse(value).format(ChecklistDateFormat)}.getOrDefault(value)
 
-@Composable private fun ChecklistRow(item: Occurrence, highlights: List<IntRange>, enabled: Boolean, actions: Actions, modifier: Modifier=Modifier, dueText: String?=null, checkboxModifier: Modifier=Modifier, onUndo: (()->Unit)?=null, onOpen: ()->Unit) {
+private fun Occurrence.relativeDueSubtitle(snapshotDate: LocalDate, completionWindow: Boolean): String {
+ if(completionWindow && deadline==null) return "No due date"
+ val due=runCatching {calendarDueDate()}.getOrNull() ?: return "No due date"
+ val days=due.toEpochDay()-snapshotDate.toEpochDay()
+ val relative=when {
+  days==0L -> "today"
+  days==1L -> "in 1 day"
+  days == -1L -> "1 day ago"
+  days>0L -> "in $days days"
+  else -> "${-days} days ago"
+ }
+ return "Due $relative - ${due.format(ChecklistDateFormat)}"
+}
+
+@Composable private fun ChecklistRow(item: Occurrence, highlights: List<IntRange>, dueText: String, enabled: Boolean, actions: Actions, modifier: Modifier=Modifier, checkboxModifier: Modifier=Modifier, onUndo: (()->Unit)?=null, onOpen: ()->Unit) {
  Column(modifier) {
   Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
    if(item.completed && onUndo!=null) Checkbox(true,{onUndo()},enabled=enabled,modifier=Modifier.semantics {contentDescription="Undo completion of ${item.title}"})
@@ -533,10 +547,7 @@ private fun shortChecklistDate(value: String) = runCatching {LocalDate.parse(val
      }
     }
     Text(title,style=MaterialTheme.typography.titleLarge)
-    val reset=item.deadline?.let {"Resets ${shortChecklistDate(it)}"}
-    val timing=if(item.completed) "Completed · ${reset ?: shortChecklistDate(item.dueDate)}"
-     else reset ?: if(item.overdue) "Overdue · ${shortChecklistDate(item.dueDate)}" else "Due today"
-    Text(dueText ?: "$timing · ${schedule(item.repeat,item.interval)}",style=MaterialTheme.typography.bodySmall,color=Muted)
+    Text(dueText,style=MaterialTheme.typography.bodySmall,color=Muted)
    }
   }
   HorizontalDivider(color=Color(0xFF3B4B50))

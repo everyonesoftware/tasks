@@ -285,11 +285,14 @@ try {
   await pointer('#toggle-search');
   assert.ok(await js("document.querySelector('#search-bar').hidden"));
   await click('[data-group-toggle=overdue]');
+  const overdueTiming=await js(`document.querySelector(${JSON.stringify(`${pick(`${overdue.id}@${dateAt(-35)}`)} small`)}).textContent`);
+  assert.match(overdueTiming,/^Due 35 days ago - [A-Z][a-z]{2} \d{1,2}$/);
   const phoneChecklist=await screenshotOf('web-checklist-390');
   checks.push('sticky toggleable search, mixed-case multi-term exact highlighting, stable rail denominators, group and archive disclosure and scroll restored');
   await click('[data-view=upcoming]');
   const futureTiming=pick(`${futureWindow.id}@${dateAt(1)}`);
   assert.ok(await exists(`${futureTiming} small time[datetime="${dateAt(2)}"]`),'Upcoming shows the window deadline rather than calling its opening date due');
+  assert.match(await js(`document.querySelector(${JSON.stringify(`${futureTiming} small`)}).textContent`),/^Opens .+ · Due in 2 days - [A-Z][a-z]{2} \d{1,2}$/);
   await open('Future only');
   assert.equal(await exists('#task-details [role=checkbox]'),false);
   await click('[data-task-back]');

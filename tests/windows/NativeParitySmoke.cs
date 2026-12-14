@@ -63,6 +63,7 @@ internal sealed partial class ParityApplication : Application, IXamlMetadataProv
             await Add("Yearly filter", 0, "yearly", 1, true);
             var monthlyId = await Add("Monthly deadline fixture", 0, "monthly", 1, true);
             await Add("Future title", 2);
+            await Add("Future window", 1, "daily", 3, true);
             var completedId = await Add("Already done", 0);
             await seed.CompleteAsync(seed.State!.Today.Single(row => row.TaskId == completedId), date);
             var lockedId = await Add("Expired history", -1, "daily");
@@ -76,7 +77,8 @@ internal sealed partial class ParityApplication : Application, IXamlMetadataProv
             await seed.EditTaskAsync(lockedId, new("Expired history", "fixture note", "Work", "daily", 1,
                 date.AddDays(-1).ToString("yyyy-MM-dd"), 1, CompletionWindow: true), date);
             for (var i = 0; i < 20; ++i) await Add($"Due filler {i:D2}", 0);
-            using var client = new TasksClient(vault);
+            using var wire = new RefreshWire();
+            using var client = new TasksClient(vault, wire);
             window = new MainWindow(client);
             window.Activate();
             var root = (FrameworkElement)window.Content;
@@ -89,7 +91,16 @@ internal sealed partial class ParityApplication : Application, IXamlMetadataProv
             var queue = Find<StackPanel>("QueueList");
             var archive = Find<Grid>("CompletedList");
             var scroll = Find<ScrollViewer>("PageScroll");
+            var upcoming = Find<StackPanel>("ListPanel");
+            bool HasUpcomingSubtitle(string title, string subtitle) => Tree(upcoming).OfType<Button>().Any(button =>
+                button.Content is StackPanel row && row.Children.OfType<TextBlock>().Select(text => text.Text).SequenceEqual(new[] { title, subtitle }));
             await Wait(() => queue.ActualWidth > 0 && queue.Children.Count == 4, "overdue and three dated groups, no Open windows");
+            if (Environment.GetEnvironmentVariable("TASKS_PARITY_TOOLBAR_ONLY") == "1")
+            {
+                await CheckToolbarRefresh();
+                Environment.ExitCode = 0;
+                return;
+            }
             var groups = queue.Children.Cast<DependencyObject>().Select(group => Tree(group).OfType<TextBlock>().First().Text).ToArray();
             Check(groups.SequenceEqual(new[] { "Overdue", CalendarChecklist.Heading(DueGroup.Today, date), CalendarChecklist.Heading(DueGroup.Soon, date), CalendarChecklist.Heading(DueGroup.Later, date) }), "approved group order");
             Check(Tree(queue.Children[2]).OfType<TextBlock>().Any(text => text.Text == "Soon feeder"), "day seven is Soon");
@@ -110,9 +121,9 @@ internal sealed partial class ParityApplication : Application, IXamlMetadataProv
                     Position(pair.First).X + 100 < Position(pair.Second).X && Math.Abs(Position(pair.First).Y - Position(pair.Second).Y) < 3) &&
                 Math.Abs(Position(checks[0]).X - Position(checks[count]).X) < 1 && Position(checks[count]).Y > Position(checks[0]).Y;
             await Wait(() => InColumns(2), "medium window reflows into two row-major columns");
-            void CheckStack(string title, string dateLabel)
+            void CheckStack(DependencyObject container, string title, string dateLabel)
             {
-                var button = Tree(queue).OfType<Button>().Single(control => AutomationProperties.GetName(control) == title);
+                var button = Tree(container).OfType<Button>().Single(control => AutomationProperties.GetName(control) == title);
                 var heading = Tree(button).OfType<TextBlock>().Single(text => text.Text == title);
                 var metadata = Tree(button).OfType<TextBlock>().SingleOrDefault(text => text.Text == dateLabel);
                 Check(metadata is not null, $"{title} shows {dateLabel}");
@@ -120,15 +131,23 @@ internal sealed partial class ParityApplication : Application, IXamlMetadataProv
                 var m = metadata!.TransformToVisual(button).TransformPoint(new(0, 0));
                 Check(Math.Abs(h.X - m.X) < 1 && m.Y >= h.Y + heading.ActualHeight - 1, $"{title} aligns its date directly below the title");
             }
-            CheckStack("Due fixture", "Due " + CalendarChecklist.FormatDate(date));
-            CheckStack("Later camera", "Finish by " + CalendarChecklist.FormatDate(date.AddDays(8)));
+            CheckStack(queue, "Due fixture", "Due today - " + CalendarChecklist.FormatDate(date));
+            CheckStack(queue, "Spare keys unique", "Due 1 day ago - " + CalendarChecklist.FormatDate(date.AddDays(-1)));
+            CheckStack(queue, "Later camera", "Due in 8 days - " + CalendarChecklist.FormatDate(date.AddDays(8)));
             Check(checks[0].Focus(FocusState.Keyboard), "focus a Today checkbox before resizing");
+            var mediumWidth = origin.ActualWidth;
             Resize(1440);
-            await Wait(() => InColumns(3), "wide window reflows into three row-major columns");
+            await Wait(() => InColumns(2) && origin.ActualWidth > mediumWidth + 5, "widened window keeps two row-major columns");
+            var chooseColumns = typeof(MainWindow).GetMethod("ChecklistColumns", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+            Check((int)chooseColumns.Invoke(null, new object[] { 980d, 20 })! == 2, "two-column cap applies above the former three-column breakpoint even on a small test monitor");
             Check(ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), checks[0]), "reflow preserves the focused native checkbox");
             var cardX = origin.TransformToVisual(scroll).TransformPoint(new(0, 0)).X;
-            Check(origin.ActualWidth is >= 930 and <= 1000 && cardX is >= 12 and <= 32,
-                $"wide checklist remains bounded beside the sidebar: {origin.ActualWidth} wide at x={cardX}");
+            // Windows may clamp the requested client size to the monitor. Verify the cap and both insets against the realized pane.
+            var paneWidth = Find<Grid>("PagePane").ActualWidth;
+            var inset = Math.Clamp(paneWidth * 0.025, 12, 24);
+            Check(Math.Abs(origin.ActualWidth - (Math.Min(paneWidth, 1040) - 2 * inset)) < 2 && Math.Abs(cardX - inset) < 2,
+                $"wide checklist remains bounded beside the sidebar: {origin.ActualWidth} wide at x={cardX}, pane={paneWidth}");
+            Console.WriteLine($"PASS: native two-column layout at {paneWidth:F1} DIP, with the cap also verified at a synthetic width above the former breakpoint.");
             var search = Find<TextBox>("TodaySearch");
             Invoke(Find<Button>("SearchToggle"));
             await Wait(() => Visible(search), "wide search is visible");
@@ -142,7 +161,7 @@ internal sealed partial class ParityApplication : Application, IXamlMetadataProv
             checks = Tree(origin).OfType<CheckBox>().Take(4).ToArray();
             Resize(510);
             await Wait(() => InColumns(1) && Find<TextBlock>("TodayNavLabel").Visibility == Visibility.Collapsed, "compact rail fits alongside the single checklist column");
-            CheckStack("Due fixture", "Due " + CalendarChecklist.FormatDate(date));
+            CheckStack(queue, "Due fixture", "Due today - " + CalendarChecklist.FormatDate(date));
             Check(AutomationProperties.GetName(Find<Button>("TodayNav")) == "Today, selected", "icon-only navigation keeps its accessible label");
             Resize(640);
             await Wait(() => InColumns(1) && Visible(Find<TextBlock>("TodayNavLabel")), "widening restores navigation labels without replacing rows");
@@ -190,6 +209,10 @@ internal sealed partial class ParityApplication : Application, IXamlMetadataProv
             await Wait(() => archive.Visibility == Visibility.Visible && Tree(archive).OfType<CheckBox>().Count() == 3, "inline history disclosed");
             var history = Tree(archive).OfType<CheckBox>().ToArray();
             Check(history[0].IsChecked == true && AutomationProperties.GetName(history[0]) == "Restore Spare keys unique", "latest completion first");
+            await Wait(() => new[] { "Spare keys unique", "Already done" }.All(title =>
+                Tree(archive).OfType<TextBlock>().Any(text => text.Text == title && text.ActualHeight > 0)), "history titles have completed layout");
+            CheckStack(archive, "Spare keys unique", "Due 1 day ago - " + CalendarChecklist.FormatDate(date.AddDays(-1)));
+            CheckStack(archive, "Already done", "Due today - " + CalendarChecklist.FormatDate(date));
             var locked = history.Single(box => AutomationProperties.GetName(box) == "Expired history, completed; cannot be undone");
             Check(locked is { IsEnabled: false, IsTabStop: false, IsChecked: true }, "expired history is visibly locked");
             await Wait(() => history[0].IsLoaded && history[0].IsEnabled && history[0].ActualHeight > 0, "rendered history checkbox is eligible");
@@ -307,8 +330,50 @@ internal sealed partial class ParityApplication : Application, IXamlMetadataProv
             await Wait(() => Visible(details), "fixed-mode save returns to details");
             await readback.RefreshAsync(date);
             Check(readback.State!.Tasks.Single(task => task.Id == monthlyId) is { Repeat: "monthly", CompletionWindow: false }, "monthly -> yearly -> monthly saves the displayed fixed due day to Go");
-            Console.WriteLine("PASS: native WinUI 1/2/3-column reflow and focus, calendar groups, history, search, completion/undo/edit/archive, deadlines and confirmation dialogs with independent Go readback; automation peers, not physical gestures.");
+            Invoke(Tree(details).OfType<Button>().Single(button => (button.Content as string) == "← Back"));
+            await Wait(() => Visible(today), "back from monthly details returns to Today");
+            Invoke(Find<Button>("UpcomingNav"));
+            await Wait(() => Visible(upcoming) && Tree(upcoming).OfType<TextBlock>().Any(text => text.Text == "Future window"), "upcoming rows are rendered");
+            Check(HasUpcomingSubtitle("Future title", "Due in 2 days - " + CalendarChecklist.FormatDate(date.AddDays(2)) + "  ·  Does not repeat"), "Upcoming fixed-date subtitle retains its schedule");
+            Check(HasUpcomingSubtitle("Future window", "Due in 3 days - " + CalendarChecklist.FormatDate(date.AddDays(3)) +
+                $"  ·  Opens {date.AddDays(1):yyyy-MM-dd}  ·  Resets {date.AddDays(4):yyyy-MM-dd}"), "Upcoming window subtitle distinguishes its inclusive due day from opening and reset");
+            Invoke(Find<Button>("TodayNav"));
+            await Wait(() => Visible(today), "return to Today for toolbar acceptance");
+            await CheckToolbarRefresh();
+            Console.WriteLine("PASS: native WinUI one- and two-column reflow and focus, calendar groups, history, search, completion/undo/edit/archive, deadlines, toolbar refresh and confirmation dialogs with independent Go readback; automation peers, not physical gestures.");
             Environment.ExitCode = 0;
+
+            async Task CheckToolbarRefresh()
+            {
+                var toolbar = new[] { "SearchToggle", "AddTask", "RefreshTasks", "SettingsNav" }.Select(Find<Button>).ToArray();
+                await Wait(() =>
+                {
+                    if (!toolbar.All(button => Visible(button) && Math.Abs(button.ActualWidth - 34) < 1 && Math.Abs(button.ActualHeight - 34) < 1)) return false;
+                    var xs = toolbar.Select(button => button.TransformToVisual(root).TransformPoint(new(0, 0)).X).ToArray();
+                    return xs.SequenceEqual(xs.Order()) && xs.Distinct().Count() == toolbar.Length;
+                }, "native toolbar lays out four matching buttons in the approved order");
+                Invoke(Find<Button>("UpcomingNav"));
+                await Wait(() => Visible(upcoming), "open Upcoming for manual refresh");
+                await Add("Added on another client", 5);
+                var refresh = Find<Button>("RefreshTasks");
+                var spinner = Find<ProgressRing>("RefreshTasksProgress");
+                var refreshedSubtitle = "Due in 5 days - " + CalendarChecklist.FormatDate(date.AddDays(5)) + "  ·  Does not repeat";
+                Check(!HasUpcomingSubtitle("Added on another client", refreshedSubtitle), "new server task starts absent in the native snapshot");
+                var release = wire.HoldNextState();
+                try
+                {
+                    Invoke(refresh);
+                    await Wait(() => spinner.IsActive && wire.IsWaiting && Visible(spinner), "manual refresh waits on the actual state request with a visible spinner");
+                    Check(!refresh.IsEnabled && Visible(upcoming), "pending refresh keeps existing content visible and blocks duplicate invocations");
+                    Check(!HasUpcomingSubtitle("Added on another client", refreshedSubtitle), "held request leaves the existing snapshot in place");
+                }
+                finally { release.TrySetResult(); }
+                await Wait(() => refresh.IsEnabled && !spinner.IsActive && HasUpcomingSubtitle("Added on another client", refreshedSubtitle), "manual refresh renders the new server task on the same page");
+                Check(string.IsNullOrEmpty(Find<TextBlock>("Notice").Text), "manual refresh succeeds silently");
+                Invoke(Find<Button>("TodayNav"));
+                await Wait(() => Visible(today), "return to Today after toolbar acceptance");
+                Console.WriteLine("PASS: native toolbar order, matching icon buttons, and explicit refresh with a visible spinner and silent Go API readback.");
+            }
         }
         catch (Exception ex) { Console.Error.WriteLine(ex); }
         finally
@@ -343,6 +408,29 @@ internal sealed partial class ParityApplication : Application, IXamlMetadataProv
         while (!condition() && watch.Elapsed < TimeSpan.FromSeconds(8)) await Task.Delay(35);
         Check(condition(), step);
     }
+    private sealed class RefreshWire() : DelegatingHandler(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
+    {
+        private TaskCompletionSource? next;
+        private int waiting;
+        public bool IsWaiting => Volatile.Read(ref waiting) == 1;
+        public TaskCompletionSource HoldNextState()
+        {
+            var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            Interlocked.Exchange(ref next, release);
+            return release;
+        }
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (request.RequestUri?.AbsolutePath == "/api/state" && Interlocked.Exchange(ref next, null) is { } hold)
+            {
+                Volatile.Write(ref waiting, 1);
+                try { await hold.Task.WaitAsync(cancellationToken); }
+                finally { Volatile.Write(ref waiting, 0); }
+            }
+            return await base.SendAsync(request, cancellationToken);
+        }
+    }
+
     private sealed class MemoryVault : ISessionVault
     {
         private SessionProfile? saved;

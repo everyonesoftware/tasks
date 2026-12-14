@@ -11,6 +11,7 @@ export function createCompletedDisclosure() {
 }
 
 const dayMs = 86_400_000;
+export const calendarDaysBetween = (from,to) => (Date.parse(to)-Date.parse(from))/dayMs;
 export function plusDays(date, days) {
   const time = Date.parse(`${date}T00:00:00Z`) + dayMs * days;
   if (!Number.isFinite(time)) return null;
@@ -33,7 +34,7 @@ const isOpen = (row,date) => row.dueDate <= date && (!row.deadline || date < row
 export const effectiveDue = (row,window) => row.deadline ? plusDays(row.deadline,-1) : window ? null : row.dueDate;
 export function rollingGroup(day,due,window,legacy=false) {
   if (legacy && window) return 'windows';
-  const offset=(Date.parse(due)-Date.parse(day))/dayMs;
+  const offset=calendarDaysBetween(day,due);
   if (offset === 0) return 'today';
   if (offset > 0 && offset <= 7) return 'soon';
   if (offset > 7 && offset <= 30) return 'later';

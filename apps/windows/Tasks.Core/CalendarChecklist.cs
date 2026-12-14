@@ -59,6 +59,17 @@ public static class CalendarChecklist
 
     public static string FormatDate(DateOnly date) => date.ToString("MMM d", CultureInfo.InvariantCulture);
 
+    public static string FormatDue(string snapshotDate, DateOnly due)
+    {
+        var date = FormatDate(due);
+        if (TaskEditDraft.ParseDate(snapshotDate) is not { } today) return "Due " + date;
+        var offset = due.DayNumber - today.DayNumber;
+        if (offset == 0) return "Due today - " + date;
+        var days = Math.Abs(offset);
+        var distance = days.ToString(CultureInfo.InvariantCulture) + (days == 1 ? " day" : " days");
+        return (offset > 0 ? $"Due in {distance}" : $"Due {distance} ago") + " - " + date;
+    }
+
     public static string Heading(DueGroup group, DateOnly date)
     {
         static string Range(DateOnly first, DateOnly last) => FormatDate(first) + "–" +

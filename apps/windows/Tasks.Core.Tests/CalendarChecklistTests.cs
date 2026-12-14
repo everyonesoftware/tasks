@@ -13,6 +13,18 @@ public class CalendarChecklistTests
         JsonSerializer.Serialize(new[] { old }, Json) + (calendar is null ? "" : ",\"calendar\":" + calendar) + "}", Json)!;
 
     [Theory]
+    [InlineData("2026-12-13", 2026, 12, 13, "Due today - Dec 13")]
+    [InlineData("2026-12-12", 2026, 12, 13, "Due in 1 day - Dec 13")]
+    [InlineData("2026-12-10", 2026, 12, 13, "Due in 3 days - Dec 13")]
+    [InlineData("2026-12-14", 2026, 12, 13, "Due 1 day ago - Dec 13")]
+    [InlineData("2026-12-16", 2026, 12, 13, "Due 3 days ago - Dec 13")]
+    [InlineData("2026-12-31", 2027, 1, 1, "Due in 1 day - Jan 1")]
+    public void Due_subtitles_count_calendar_days_from_the_snapshot_date(string snapshotDate, int year, int month, int day, string expected)
+    {
+        Assert.Equal(expected, CalendarChecklist.FormatDue(snapshotDate, new(year, month, day)));
+    }
+
+    [Theory]
     [InlineData(null)]
     [InlineData("[]")]
     public void Prior_recurring_completion_without_a_return_destination_is_locked(string? calendar)

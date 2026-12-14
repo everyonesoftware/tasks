@@ -1,5 +1,5 @@
 import {escapeHTML as esc, scheduleAround, weekdayOf} from './state.mjs';
-import {checklistGroups, groupHeading, deadlinePace, occurrenceActions, matchRanges, effectiveDue, formatDay, rollingGroup} from './interactions.mjs';
+import {checklistGroups, groupHeading, deadlinePace, occurrenceActions, matchRanges, effectiveDue, formatDay, rollingGroup, calendarDaysBetween} from './interactions.mjs';
 
 const icons={
   plus:'<path d="M5 12h14M12 5v14"/>',
@@ -16,10 +16,16 @@ const icons={
 };
 export const icon=name=>`<svg aria-hidden="true" viewBox="0 0 24 24">${icons[name]}</svg>`;
 export const time=date=>`<time datetime="${esc(date)}">${formatDay(date)}</time>`;
-export function upcomingTiming(row,isWindow) {
-  if (!isWindow) return `Due ${time(row.dueDate)}`;
-  const due=effectiveDue(row,true);
-  return `Opens ${time(row.dueDate)} · ${due?`Due ${time(due)}`:'No scheduled reset'}`;
+function dueTiming(due,date) {
+  if (!due) return 'No scheduled reset';
+  const offset=calendarDaysBetween(date,due), count=Math.abs(offset);
+  const days=`${count} ${count===1?'day':'days'}`;
+  const relative=offset===0?'today':offset<0?`${days} ago`:`in ${days}`;
+  return `Due ${relative} - ${time(due)}`;
+}
+export function upcomingTiming(row,isWindow,date) {
+  const timing=dueTiming(effectiveDue(row,isWindow),date);
+  return isWindow ? `Opens ${time(row.dueDate)} · ${timing}` : timing;
 }
 const days=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
 export const schedule=task=>task.repeat==='once' ? 'Does not repeat' : `Every ${task.interval===1 ? '' : `${task.interval} `}${({daily:'day',weekly:'week',monthly:'month',yearly:'year'})[task.repeat]}${task.interval===1 ? '' : 's'}`;
@@ -36,7 +42,7 @@ export function taskCheck(row,state,writable) {
   return `<button class="task-check" type="button" role="checkbox" aria-checked="${row.completed}" aria-label="${row.completed?'Restore':'Complete'} ${esc(row.title)}" data-${row.completed?'undo':'complete'}="${esc(row.occurrenceId)}" data-focus-key="check-${esc(row.occurrenceId)}" ${writable?'':'disabled'}>${box}</button>`;
 }
 function checklistRow(row,due,spans,state,writable) {
-  return `<div class="checklist-row${row.completed?' done-row':''}" data-row="${esc(row.occurrenceId)}">${taskCheck(row,state,writable)}<button type="button" class="row-copy row-open" data-pick="${esc(row.occurrenceId)}" data-focus-key="pick-${esc(row.occurrenceId)}" aria-label="${esc(row.title)}"><strong>${highlighted(row.title,spans)}</strong><small>${due?`Due ${time(due)}`:'No scheduled reset'}</small></button></div>`;
+  return `<div class="checklist-row${row.completed?' done-row':''}" data-row="${esc(row.occurrenceId)}">${taskCheck(row,state,writable)}<button type="button" class="row-copy row-open" data-pick="${esc(row.occurrenceId)}" data-focus-key="pick-${esc(row.occurrenceId)}" aria-label="${esc(row.title)}"><strong>${highlighted(row.title,spans)}</strong><small>${dueTiming(due,state.date)}</small></button></div>`;
 }
 // Go's RFC3339 precision can exceed milliseconds. Break an equal-millisecond tie
 // with equally padded fractional seconds, rather than treating .1Z as older than Z.

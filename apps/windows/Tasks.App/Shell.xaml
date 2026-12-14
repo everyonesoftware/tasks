@@ -5,6 +5,14 @@
     <SolidColorBrush x:Key="Ink" Color="#EDF2ED" />
     <SolidColorBrush x:Key="Muted" Color="#B2C0C0" />
     <SolidColorBrush x:Key="Mint" Color="#BEDFC7" />
+    <Style x:Key="HeaderButton" TargetType="Button">
+      <Setter Property="Width" Value="34" />
+      <Setter Property="Height" Value="34" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Foreground" Value="{StaticResource Mint}" />
+    </Style>
     <Style x:Key="NavButton" TargetType="Button">
       <Setter Property="HorizontalAlignment" Value="Stretch" />
       <Setter Property="HorizontalContentAlignment" Value="Left" />
@@ -77,9 +85,15 @@
           <TextBlock Text="Tasks" FontSize="19" FontWeight="SemiBold" Foreground="{StaticResource Ink}" />
         </StackPanel>
         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="5">
-          <Button x:Name="AddTask" Content="＋  Add task" AutomationProperties.Name="Add task" ToolTipService.ToolTip="Add task" Background="{StaticResource Mint}" Foreground="#1F392B" FontWeight="SemiBold" Padding="9,4" MinHeight="34" />
-          <Button x:Name="SearchToggle" AutomationProperties.Name="Find a task" ToolTipService.ToolTip="Find a task" Width="34" Height="34" Padding="0" Background="Transparent" BorderThickness="0" Foreground="{StaticResource Mint}"><FontIcon FontFamily="Segoe MDL2 Assets" Glyph="&#xE721;" FontSize="18" /></Button>
-          <Button x:Name="SettingsNav" AutomationProperties.Name="Settings" ToolTipService.ToolTip="Settings" Width="34" Height="34" Padding="0" Background="Transparent" BorderThickness="0" Foreground="{StaticResource Mint}"><FontIcon FontFamily="Segoe MDL2 Assets" Glyph="&#xE713;" FontSize="18" /></Button>
+          <Button x:Name="SearchToggle" Style="{StaticResource HeaderButton}" AutomationProperties.Name="Find a task" ToolTipService.ToolTip="Find a task"><FontIcon FontFamily="Segoe MDL2 Assets" Glyph="&#xE721;" FontSize="18" /></Button>
+          <Button x:Name="AddTask" Style="{StaticResource HeaderButton}" AutomationProperties.Name="Add task" ToolTipService.ToolTip="Add task"><FontIcon FontFamily="Segoe MDL2 Assets" Glyph="&#xE710;" FontSize="18" /></Button>
+          <Button x:Name="RefreshTasks" Style="{StaticResource HeaderButton}" AutomationProperties.Name="Refresh tasks" ToolTipService.ToolTip="Refresh tasks">
+            <Grid>
+              <FontIcon x:Name="RefreshTasksIcon" FontFamily="Segoe MDL2 Assets" Glyph="&#xE72C;" FontSize="18" />
+              <ProgressRing x:Name="RefreshTasksProgress" Visibility="Collapsed" Width="18" Height="18" Foreground="{StaticResource Mint}" AutomationProperties.AccessibilityView="Raw" />
+            </Grid>
+          </Button>
+          <Button x:Name="SettingsNav" Style="{StaticResource HeaderButton}" AutomationProperties.Name="Settings" ToolTipService.ToolTip="Settings"><FontIcon FontFamily="Segoe MDL2 Assets" Glyph="&#xE713;" FontSize="18" /></Button>
         </StackPanel>
       </Grid>
     </Border>

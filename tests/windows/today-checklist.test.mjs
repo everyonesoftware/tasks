@@ -13,11 +13,25 @@ test('Today puts the effective due label below the title, including tasks due to
   assert.doesNotMatch(row, /Grid\.SetColumn\(label/);
 });
 
+test('Today pending and history and Upcoming use the snapshot-relative effective due subtitle', () => {
+  assert.match(code, /history\.Children\.Add\(OccurrenceRow\(occurrence, ChecklistMetadata\(state, occurrence\)/);
+  const upcoming = code.slice(code.indexOf('if (page == "upcoming")'), code.indexOf('if (page == "routines")'));
+  assert.match(upcoming, /OccurrenceRow\(occurrence, ChecklistMetadata\(state, occurrence\)/);
+  assert.match(code, /CalendarChecklist\.FormatDue\(state\.Date, due\)/);
+});
+
 test('the Today checklist and search share a bounded, leading-aligned layout', () => {
   assert.match(code, /content\.MaxWidth = todayListing \? ChecklistMaxWidth : 872/);
   assert.match(code, /content\.HorizontalAlignment = todayListing \? HorizontalAlignment\.Left : HorizontalAlignment\.Stretch/);
   assert.match(code, /Find<StackPanel>\("TodayControls"\)\.MaxWidth = ChecklistMaxWidth/);
   assert.match(xaml, /<StackPanel x:Name="TodayControls"[^>]*HorizontalAlignment="Left"/);
+});
+
+test('Windows checklist uses at most two columns without widening narrow groups', () => {
+  const policy = code.match(/private static int ChecklistColumns[^;]+;/)?.[0];
+  assert.match(policy, /=>\s*width >= 600 && count >= 3 \? 2 : 1;/);
+  assert.match(code, /ArrangeChecklistRows\(history, ChecklistColumns\(/);
+  assert.match(code, /if \(columns != grid.ColumnDefinitions.Count\) ArrangeChecklistRows\(grid, columns\)/);
 });
 
 test('Today renders calendar groups with separate meters and pace, not a focus or completion banner', () => {

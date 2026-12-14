@@ -58,7 +58,32 @@ test('all navigation destinations have native icons, visible labels and stable a
     assert.ok(button.includes(`AutomationProperties.Name="${label}"`), `Name ${label} accessibly`);
   }
   assert.match(xaml, /<StackPanel x:Name="TasksBrand"[\s\S]*?<Path[^>]*Fill="\{StaticResource Mint\}"[\s\S]*?<TextBlock Text="Tasks"/);
-  assert.match(xaml, /x:Name="AddTask"[\s\S]*?x:Name="SearchToggle"[\s\S]*?x:Name="SettingsNav"[^>]*AutomationProperties.Name="Settings"[^>]*><FontIcon[^>]*Glyph="&#xE713;"/);
   assert.ok(!code.includes('(string)nav.Content'), 'Composite icon content must not be cast to a string');
   assert.ok(code.includes('AutomationProperties.SetName(nav, label +'), 'Selection announcements use the destination label');
+});
+
+test('header has four matching icon-only commands in the approved order', () => {
+  const xaml = read('Tasks.App/Shell.xaml');
+  const code = read('Tasks.App/MainWindow.cs');
+  const header = xaml.match(/<StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="5">([\s\S]*?)<\/StackPanel>/)?.[1] ?? '';
+  const buttons = [...header.matchAll(/<Button x:Name="([^"]+)"([^>]*)>([\s\S]*?)<\/Button>/g)];
+  const expected = [['SearchToggle','Find a task','E721'], ['AddTask','Add task','E710'], ['RefreshTasks','Refresh tasks','E72C'], ['SettingsNav','Settings','E713']];
+  assert.deepEqual(buttons.map(button => button[1]), expected.map(([name]) => name));
+  for (const [index, button] of buttons.entries()) {
+    const [, label, glyph] = expected[index];
+    assert.ok(button[2].includes('Style="{StaticResource HeaderButton}"'));
+    assert.ok(button[2].includes(`AutomationProperties.Name="${label}"`) && button[2].includes(`ToolTipService.ToolTip="${label}"`));
+    assert.doesNotMatch(button[2], /\bContent=/);
+    assert.ok(button[3].includes(`Glyph="&#x${glyph};"`));
+  }
+  assert.doesNotMatch(code, /Find<Button>\("AddTask"\)\.Content/);
+});
+
+test('toolbar refresh uses the guarded task refresh without a success banner', () => {
+  const code = read('Tasks.App/MainWindow.cs');
+  assert.match(code, /Find<Button>\("RefreshTasks"\)\.Click \+= async \(_, _\) => await RefreshTasksAsync\(\)/);
+  const handler = code.match(/private async Task RefreshTasksAsync\(\)\s*\{([\s\S]*?)\r?\n    }/)?.[1] ?? '';
+  assert.match(handler, /if \(!CanAct \|\| workspace.Mode != "list" \|\| page == "settings"\) return;/);
+  assert.match(handler, /await RunAsync\(ct => client.RefreshAsync\(Today, ct\)\);/);
+  assert.match(handler, /finally/);
 });

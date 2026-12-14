@@ -5,7 +5,7 @@ import * as dates from '../../apps/web/state.mjs';
 import * as display from '../../apps/web/checklist.mjs';
 
 const day='2026-12-13';
-const row=(id,dueDate,fields={})=>({occurrenceId:`${id}@${dueDate}`,taskId:id,dueDate,repeat:'daily',completed:false,...fields});
+const row=(id,dueDate,fields={})=>({occurrenceId:`${id}@${dueDate}`,taskId:id,title:id,dueDate,repeat:'daily',completed:false,...fields});
 const overdue=row('old','2026-11-01',{overdue:true});
 const today=row('today',day);
 const window=(id,deadline,fields)=>row(id,'2026-11-30',{deadline,...fields});
@@ -70,9 +70,24 @@ test('schedule timeline retains the monthly anchor and reports the immediate wee
   assert.deepEqual(dates.scheduleAround?.(weekly,'2026-12-21'), {current:'2026-12-21',next:'2026-12-23'});
 });
 
-test('Upcoming labels distinguish a future window opening from its due day',()=>{
+test('Today rows show relative calendar days and the absolute due date',()=>{
+  const yesterday=row('yesterday','2026-12-12');
+  const snapshot={...state,calendar:[...state.calendar,yesterday],today:[...state.today,yesterday]};
+  const options={query:'',groupOpen:()=>true,archiveOpen:true,writable:true,now:new Date(2026,11,13,12)};
+  for (const data of [snapshot,{...snapshot,calendar:undefined,today:[...snapshot.today,seven]}]) {
+    const {html}=display.checklistMarkup(data,options);
+    assert.ok(html.includes('<small>Due today - <time datetime="2026-12-13">Dec 13</time></small>'),'due-today subtitle');
+    assert.match(html,/<small>Due 1 day ago - <time datetime="2026-12-12">Dec 12<\/time><\/small>/);
+    assert.match(html,/<small>Due 42 days ago - <time datetime="2026-11-01">Nov 1<\/time><\/small>/);
+    assert.match(html,/<small>Due in 7 days - <time datetime="2026-12-20">Dec 20<\/time><\/small>/);
+  }
+  assert.match(display.checklistMarkup(snapshot,options).html,/<small>No scheduled reset<\/small>/);
+});
+
+test('Upcoming labels distinguish a future window opening from its relative due day',()=>{
   const planned=row('future-window','2026-12-20',{deadline:'2026-12-28'});
-  const label=display.upcomingTiming?.(planned,true);
+  const label=display.upcomingTiming(planned,true,day);
   assert.match(label ?? '',/Opens <time datetime="2026-12-20">Dec 20<\/time>/);
-  assert.match(label,/Due <time datetime="2026-12-27">Dec 27<\/time>/);
+  assert.match(label,/Due in 14 days - <time datetime="2026-12-27">Dec 27<\/time>/);
+  assert.equal(display.upcomingTiming(future,false,day),'Due in 1 day - <time datetime="2026-12-14">Dec 14</time>');
 });

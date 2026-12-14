@@ -227,7 +227,7 @@ function renderTaskList() {
     let heading='';
     if (upcoming && date!==row.dueDate) { date=row.dueDate; heading=`<h2 class="list-heading">${esc(dateLabel(date))}</h2>`; }
     const id=upcoming?row.taskId:row.id, attr=upcoming?'pick':'task-open', key=upcoming?`pick-${row.occurrenceId}`:`task-${id}`;
-    const summary=upcoming?upcomingTiming(row,Boolean(row.deadline || taskFor(id)?.completionWindow)):esc(schedule(row));
+    const summary=upcoming?upcomingTiming(row,Boolean(row.deadline || taskFor(id)?.completionWindow),state.date):esc(schedule(row));
     return `${heading}<article class="task-row"><button type="button" class="row-copy row-open" data-${attr}="${esc(upcoming?row.occurrenceId:id)}" data-focus-key="${esc(key)}"><strong>${esc(row.title)}</strong><small>${summary}</small></button>${taskMenu(id,row.title)}</article>`;
   }).join('');
   $('#view').innerHTML=`<section class="task-page"><h1 tabindex="-1" data-focus-key="heading">${upcoming?'Upcoming':'Routines'}</h1>${list || `<p class="checklist-empty">${upcoming?'Nothing scheduled ahead.':'No routines yet.'}</p>`}</section>`;

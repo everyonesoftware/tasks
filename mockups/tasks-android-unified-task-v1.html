@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="data:,">
+<title>Tasks · One task page</title>
+<style>
+:root{color-scheme:dark;--back:#141d21;--app:#1e2a2f;--panel:#26363b;--line:#495c61;--text:#edf3ef;--muted:#aebfbe;--mint:#bee1cc;--ink:#173225;--amber:#ffd499;font:16px/1.45 system-ui,sans-serif;color:var(--text);background:var(--back)}
+*{box-sizing:border-box}body{margin:0}button,input,select{font:inherit;color:inherit}button{cursor:pointer}button:disabled{cursor:default;opacity:.45}button,input,select,summary{outline-offset:3px} :focus-visible{outline:2px solid var(--mint)}[hidden]{display:none!important}h1,h2,h3,p{margin:0}fieldset{min-width:0;margin:0;padding:0;border:0}legend{padding:0}.muted,small{color:var(--muted)}small{font-size:.875rem}.wrap{max-width:1060px;margin:auto;padding:clamp(18px,5vw,64px) clamp(12px,4vw,48px);display:grid;grid-template-columns:minmax(240px,1fr) minmax(0,430px);gap:clamp(30px,8vw,105px);align-items:start}.eyebrow{color:var(--mint);font:700 .73rem/1.3 system-ui;letter-spacing:.15em;text-transform:uppercase}.intro h1{font:400 clamp(3rem,6.4vw,5.25rem)/.96 Georgia,serif;letter-spacing:-.055em;margin:14px 0 16px}.intro>p{max-width:34ch}.options{display:grid;gap:8px;margin:24px 0 17px}.choice{border:1px solid var(--line);background:#1b292e;border-radius:13px;display:grid;grid-template-columns:32px 1fr;text-align:left;gap:10px;padding:11px 12px;align-items:center}.choice[aria-pressed=true]{background:#273d35;border-color:#8bb59c}.choice .index{border:1px solid #729187;border-radius:50%;width:30px;height:30px;display:grid;place-items:center;color:var(--mint);font-size:.82rem}.choice small,.choice b{display:block}.choice small{margin-top:2px}.study-note{min-height:3.2em;color:var(--mint);font-size:.88rem}.demo-note{margin-top:18px;font-size:.84rem}.stage{min-width:0}.phone{border:1px solid #597075;border-radius:27px;background:var(--app);box-shadow:0 24px 60px #0006;overflow:hidden;position:relative;display:flex;flex-direction:column;height:min(800px,max(615px,88svh))}.system{display:flex;justify-content:space-between;padding:8px 20px 5px;font-size:.75rem;color:var(--muted)}.bar,.actions{background:var(--app);padding:8px 14px;display:flex;align-items:center;gap:6px}.bar{border-bottom:1px solid #35464b}.bar b{flex:1}.action{min-height:44px;border:0;border-radius:100px;background:transparent;color:var(--mint);padding:6px 12px;font-weight:650}.back{min-width:44px;font-size:1.25rem;line-height:1}.action:hover:not(:disabled){background:#ffffff10}.primary,.primary:hover:not(:disabled){background:var(--mint);color:var(--ink)}.page{flex:1;overflow:auto;scrollbar-width:thin;scrollbar-color:#5a716d transparent;padding:17px 17px 23px;min-height:0;scroll-padding:15px}.page h2{font:400 clamp(1.9rem,7vw,2.45rem)/1.1 Georgia,serif;letter-spacing:-.038em;overflow-wrap:anywhere}.fields,.stack{display:grid;gap:13px}.fields{margin-top:7px}.heading{display:flex;justify-content:space-between;align-items:center;gap:7px}.heading h3{font-size:1.06rem}.box,.preview{border:1px solid var(--line);background:var(--panel);border-radius:14px;padding:13px}.box p+p{margin-top:5px}.field{display:grid;gap:4px;font-size:.875rem;color:var(--muted)}.field input,.field select{min-height:44px;width:100%;min-width:0;padding:6px 9px;border:1px solid #6c8083;border-radius:8px;background:var(--app);font-size:1rem;color:var(--text)}.name input{font:400 1.8rem/1.2 Georgia,serif}.row{display:grid;grid-template-columns:1.65fr 1fr;gap:8px}.options-inner{display:grid;gap:7px}.radio{display:flex;gap:9px;align-items:flex-start;padding:9px 10px;border:1px solid var(--line);border-radius:10px;cursor:pointer}.radio:has(input:checked){border-color:#9fc6af;background:#30453f}.radio:has(input:disabled){opacity:.55;cursor:default}.radio input{accent-color:var(--mint);margin:5px 0 0}.radio small{display:block;margin-top:1px}.window-legend{font-weight:650;margin-bottom:5px}.week{display:grid;gap:4px;grid-template-columns:repeat(7,minmax(0,1fr))}.week button{border:1px solid var(--line);background:var(--app);border-radius:7px;padding:2px 0;min-height:44px;font-size:.75rem}.week button[aria-pressed=true]{color:var(--ink);background:var(--mint)}.week span{display:block;font-size:.8rem;min-height:1.1em}.preview{border-color:#6e9082}.preview h3{color:var(--mint);font-size:1rem}.rail{margin:11px 0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.point{border-top:2px solid #87b49f;padding-top:7px;min-width:0}.point span,.point small{display:block;color:var(--muted);font-size:.73rem}.point b{display:block;font-size:.92rem;margin-top:2px}.status{border-radius:8px;background:#1e2b2e;padding:8px 9px}.status strong{color:var(--mint);font-size:.875rem}.status.late strong{color:var(--amber)}.status p{font-size:.875rem;color:var(--muted);margin-top:2px}.actions{justify-content:flex-end;min-height:61px;border-top:1px solid #35464b}.nav{height:15px;display:grid;place-items:center;background:var(--app)}.nav::after{content:'';height:3px;width:100px;border-radius:100px;background:#91a3a1}.history{border-top:1px solid var(--line);padding-top:8px}.history summary{min-height:40px;display:list-item;cursor:pointer;padding:8px 0;font-weight:650}.history p+p{margin-top:6px}.history[open]{padding-bottom:6px}.screen-menu{position:absolute;right:12px;top:74px;z-index:2;box-shadow:0 8px 25px #0008}.screen-menu .action{display:block}.caption{color:var(--muted);font-size:.8rem;margin:10px 4px 0}.list-item{width:100%;border:1px solid var(--line);border-radius:10px;background:var(--panel);min-height:50px;text-align:left;padding:9px 12px}dialog{color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:14px;width:min(88vw,340px);padding:17px}dialog::backdrop{background:#0009}dialog form{display:flex;justify-content:flex-end;gap:5px;margin-top:12px}.announcement{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+@media(max-width:740px){.wrap{grid-template-columns:minmax(0,470px);justify-content:center;gap:15px}.intro h1{margin:6px 0 8px;font-size:2.65rem}.options{margin:12px 0 8px}.choice{padding:7px 9px}.study-note{min-height:0}.demo-note{margin-top:6px}.phone{height:min(790px,max(595px,85svh))}}@media(max-width:355px){.bar{padding-inline:6px}.page{padding-inline:10px}.box,.preview{padding:9px}}
+#edit{display:grid;place-items:center;width:44px;height:44px;padding:0}#edit svg{display:block}
+</style>
+</head>
+<body>
+<main class="wrap">
+<aside class="intro">
+ <div class="eyebrow">Tasks / Android study</div>
+ <h1>One task page.</h1>
+ <p class="muted">Three ways to move from checking a task to changing it, without leaving the page.</p>
+ <div class="options" role="group" aria-label="Choose a mockup">
+  <button class="choice" data-design="a" aria-pressed="true"><span class="index">A</span><span><b>Same page, edit mode</b><small>One Edit button for name and schedule.</small></span></button>
+  <button class="choice" data-design="b" aria-pressed="false"><span class="index">B</span><span><b>Edit by section</b><small>Change only the name or only the schedule.</small></span></button>
+  <button class="choice" data-design="c" aria-pressed="false"><span class="index">C</span><span><b>Always ready to edit</b><small>Change a field directly; Save appears when needed.</small></span></button>
+ </div>
+ <p id="study-note" class="study-note"></p>
+ <p class="muted demo-note">All three put <b>What’ll happen</b> after the schedule controls, just before the Save bar. Try changing <b>Due that day</b> to <b>Any time before it repeats</b> to see the timeline and missed-deadline rule update.</p>
+ <p class="muted demo-note">Interactive sample · December 10, 2026 · No Tasks server connection.</p>
+</aside>
+<div class="stage">
+ <section class="phone" aria-label="Android task mockup">
+  <div class="system" aria-hidden="true"><span>6:49</span><span>▴ ▴ ▰</span></div>
+  <header class="bar"><button class="action back" id="back" aria-label="Back to Today">←</button><b id="screen">Task</b><button class="action" id="edit" aria-label="Edit task" title="Edit task"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M15 5l4 4M4 20l5-1L20 8a2.8 2.8 0 0 0-4-4L5 15z"/></svg></button><button class="action" id="more" aria-label="Task actions" aria-expanded="false">⋮</button></header>
+  <div id="menu" class="screen-menu box" hidden><button class="action" id="archive">Archive task</button></div>
+  <div class="page" id="page">
+   <div id="task" class="stack">
+    <div id="title-view" class="heading"><h2 id="title" tabindex="-1"></h2><button class="action" data-section="name" aria-label="Edit task name" hidden>Edit</button></div>
+    <label id="name-view" class="field name" hidden>Task name<input id="name" maxlength="200" required form="form"></label>
+    <section class="stack" aria-labelledby="schedule-heading" id="schedule">
+     <div class="heading"><h3 id="schedule-heading">Schedule</h3><button class="action" data-section="schedule" aria-label="Edit schedule" hidden>Edit</button></div>
+     <div id="schedule-view" class="box"><p id="cadence"></p><small id="anchor"></small></div>
+     <form id="form" class="fields" hidden>
+      <div class="row"><label class="field">Repeat<select id="repeat"><option value="once">Does not repeat</option><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option><option value="yearly">Yearly</option></select></label><label class="field" id="interval-view">Repeat interval<input id="interval" type="number" min="1" max="365" required></label></div>
+      <label class="field">First scheduled date<input id="start" type="date" min="1900-01-01" max="9998-12-31" required></label>
+      <fieldset id="week-view" hidden><legend>Weekdays</legend><div class="week" id="week"></div></fieldset>
+      <fieldset class="options-inner"><legend class="window-legend">When can I finish it?</legend>
+       <label class="radio"><input type="radio" name="timing" value="fixed" checked><span>Due that day<small>Finish by the end of the scheduled day.</small></span></label>
+       <label class="radio"><input type="radio" name="timing" value="window"><span>Any time before it repeats<small>Finish by the end of the day before the next repeat.</small></span></label>
+      </fieldset>
+      <small id="scope-note">Schedule changes apply to the whole task. Past completions stay in history.</small>
+     </form>
+     <section class="preview" id="preview" aria-labelledby="preview-title"><h3 id="preview-title"></h3><div id="rail" class="rail"></div><div id="status" class="status" aria-live="polite"><strong id="placement"></strong><p id="explanation"></p></div></section>
+    </section>
+    <details id="history" class="history"><summary>History</summary><p id="history-completion" hidden>Completed Dec 10, 2026</p><p>Created Nov 15, 2026</p><p><small>Only history available in the current snapshot is shown.</small></p></details>
+   </div>
+   <div id="list" class="stack" hidden><h2>Today</h2><button id="reopen" class="list-item"></button><p id="archived" hidden>Sample task archived.</p></div>
+  </div>
+  <footer class="actions" id="actions"><button class="action" id="cancel" hidden>Cancel</button><button class="action primary" id="save" hidden>Save changes</button><button class="action primary" id="complete">Mark done</button></footer>
+  <div class="nav" aria-hidden="true"></div><span class="announcement" id="announce" role="status"></span>
+  <dialog id="confirm" aria-labelledby="confirm-text"><b id="confirm-text"></b><p class="muted" id="confirm-detail"></p><form method="dialog"><button class="action" value="no">Keep</button><button class="action primary" id="confirm-yes" value="yes">Discard</button></form></dialog>
+ </section>
+ <p class="caption">Scroll inside the phone to see the full schedule. Saves and completions only affect this sample.</p>
+</div>
+</main>
+<script>
+const $=id=>document.getElementById(id), form=$('form');
+const names=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
+const notes={a:'Recommended. Details stays easy to scan, and Edit replaces the same content in place. Nothing competes with Save while you edit.',b:'Good for quick renames. The rest of the task stays put while you edit one section, so there’s less to scan.',c:'Fewest taps. Controls are always available; the trade-off is that opening a task feels more like opening a form.'};
+const seed={name:'Clean p-traps',repeat:'monthly',interval:'1',start:'2026-12-01',timing:'fixed',days:[1]};
+let design='a', mode='read', route='task', saved={...seed}, completedKey=null, archived=false, days=new Set(seed.days), confirmation=null;
+const date=s=>new Date(s+'T00:00:00Z'), today=date('2026-12-10'), day=86400000;
+const add=(d,n)=>new Date(+d+n*day), weekday=d=>(d.getUTCDay()+6)%7;
+const fmt=(d,year=false)=>new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',...(year?{year:'numeric'}:{}),timeZone:'UTC'}).format(d);
+const input=()=>({name:$('name').value,repeat:$('repeat').value,interval:$('interval').value,start:$('start').value,timing:form.elements.timing.value,days:[...days].sort((a,b)=>a-b)});
+const dirty=()=>JSON.stringify(input())!==JSON.stringify(saved);
+const editing=()=>mode!=='read'||design==='c'&&dirty();
+const load=f=>{$('name').value=f.name;$('repeat').value=f.repeat;$('interval').value=f.interval;$('start').value=f.start;form.elements.timing.value=f.timing;days=new Set(f.days);};
+function getCycle(f){
+ const start=date(f.start), n=Number(f.interval);
+ if(!Number.isFinite(+start)||!$('start').validity.valid) return null;
+ if(f.repeat==='once')return {open:start,due:start,next:null};
+ if(!Number.isInteger(n)||n<1||n>365||f.repeat==='weekly'&&!f.days.length)return null;
+ let open,next;
+ if(f.repeat==='weekly'){
+  const monday=add(start,-weekday(start));
+  const block=Math.max(0,Math.floor((today-monday)/(day*7*n)));
+  const blocks=[Math.max(0,block-1),block,block+1,block+2];
+  const dates=[...new Set(blocks)].flatMap(i=>f.days.map(d=>add(monday,i*7*n+d))).filter(d=>d>=start);
+  open=dates.filter(d=>d<=today).at(-1)||dates[0];next=dates.find(d=>d>open);
+ }else{
+  const months=(today.getUTCFullYear()-start.getUTCFullYear())*12+today.getUTCMonth()-start.getUTCMonth(), step=n*(f.repeat==='yearly'?12:1);
+  const occurrence=i=>{
+   if(f.repeat==='daily')return add(start,i*n);
+   const m=new Date(+start);m.setUTCDate(1);m.setUTCMonth(m.getUTCMonth()+i*step);
+   const following=new Date(+m);following.setUTCMonth(following.getUTCMonth()+1,0);
+   m.setUTCDate(Math.min(start.getUTCDate(),following.getUTCDate()));return m;
+  };
+  let i=Math.max(0,Math.floor(f.repeat==='daily'?(today-start)/(day*n):months/step));
+  if(i>0&&occurrence(i)>today)i--;open=occurrence(i);next=occurrence(i+1);
+ }
+ return {open,next,due:f.timing==='window'?add(next,-1):open};
+}
+function updatePreview(f,cycle,isDraft){
+ $('preview-title').textContent=isDraft?'What’ll happen':'This occurrence';
+ const rail=$('rail');rail.replaceChildren();rail.hidden=!cycle;
+ let where='Schedule incomplete',text='Choose a valid date, repeat interval and, for Weekly, at least one day.';
+ if(cycle){
+  const {open,due,next}=cycle, w=f.timing==='window', year=due.getUTCFullYear()!==today.getUTCFullYear();
+  const points=[[w?'Opens':'Starts',fmt(open,open.getUTCFullYear()!==today.getUTCFullYear())],['Finish by',fmt(due,year),'End of day'],[w?'Resets':'Next occurrence',next?fmt(next,next.getUTCFullYear()!==today.getUTCFullYear()):'No repeat']];
+  for(const [label,value,detail] of points){const item=document.createElement('div');item.className='point';for(const [tag,content] of [['span',label],['b',value],['small',detail]])if(content){const el=document.createElement(tag);el.textContent=content;item.append(el);}rail.append(item);}
+  const left=(due-today)/day;
+  where=open>today?'Not on Today yet':!isDraft&&+open===completedKey?'Completed':left<0?'Overdue':left===0?'Due today':left<=7?'Next 7 days':left<=30?'Days 8–30':'Open windows';
+  const missed=w?'If missed, this occurrence expires at reset. It doesn’t carry over.':next?'If missed, it stays in Overdue until done or the next occurrence starts.':'If missed, it stays in Overdue until done or rescheduled.';
+  text=(open>today?`Hidden until ${fmt(open)}. `:'')+(where==='Completed'?'This occurrence has been marked done.':missed);
+ }
+ $('placement').textContent=where;$('explanation').textContent=text;$('status').classList.toggle('late',where==='Overdue');
+}
+function render(){
+ const visible=route==='task', inEdit=editing(), inline=design==='c', nameEdit=inline||mode==='all'||mode==='name', scheduleEdit=inline||mode==='all'||mode==='schedule';
+ const f=input(), cycle=getCycle(f), n=Number(f.interval), frequency={daily:'day',weekly:'week',monthly:'month',yearly:'year'}[saved.repeat];
+ $('task').hidden=!visible;$('list').hidden=visible;$('actions').hidden=!visible;$('screen').textContent=visible?'Task':'Today';$('back').hidden=!visible;
+ $('back').setAttribute('aria-label',inEdit?'Cancel editing':'Back to Today');
+ $('edit').hidden=!visible||design!=='a'||inEdit;$('more').hidden=!visible||inEdit;
+ $('title-view').hidden=nameEdit;$('title').textContent=saved.name;$('name-view').hidden=!nameEdit;
+ document.querySelectorAll('[data-section]').forEach(b=>b.hidden=design!=='b'||inEdit);
+ $('schedule-view').hidden=scheduleEdit;form.hidden=!scheduleEdit;
+ $('cadence').textContent=(frequency?(saved.interval==='1'?`Every ${frequency}`:`Every ${saved.interval} ${frequency}s`):'Does not repeat')+(saved.repeat==='weekly'?' · '+saved.days.map(i=>names[i].slice(0,3)).join(', '):'');
+ $('anchor').textContent=`First scheduled date: ${fmt(date(saved.start),true)}`;
+ $('interval-view').hidden=f.repeat==='once';$('interval').disabled=f.repeat==='once';$('week-view').hidden=f.repeat!=='weekly';
+ form.elements.timing[1].disabled=f.repeat==='once';
+ $('week').querySelectorAll('button').forEach((b,i)=>{b.setAttribute('aria-pressed',days.has(i));b.lastElementChild.textContent=days.has(i)?'✓':'';});
+ updatePreview(f,cycle,scheduleEdit);
+ $('history').hidden=inEdit;$('history-completion').hidden=completedKey===null;
+ $('cancel').hidden=$('save').hidden=!inEdit;$('save').disabled=!dirty()||!f.name.trim()||!cycle||!form.checkValidity()||(f.repeat!=='once'&&!(n>=1&&n<=365));
+ $('complete').hidden=inEdit||!cycle||cycle.open>today;$('complete').textContent=cycle&&+cycle.open===completedKey?'Undo completion':'Mark done';
+ $('reopen').textContent=saved.name;$('reopen').hidden=archived;$('archived').hidden=!archived;
+}
+function closeMenu(){$('menu').hidden=true;$('more').setAttribute('aria-expanded','false');}
+function choose(next){mode=next;closeMenu();render();if(next==='name')$('name').focus();else if(next==='schedule')$('repeat').focus();else if(next==='all')$('name').focus({preventScroll:true});}
+function ask(title,detail,label,callback){confirmation=callback;$('confirm-text').textContent=title;$('confirm-detail').textContent=detail;$('confirm-yes').textContent=label;$('confirm').returnValue='';$('confirm').showModal();}
+$('confirm').addEventListener('close',()=>{const callback=confirmation;confirmation=null;if($('confirm').returnValue==='yes')callback?.();});
+function cancel(){const old=mode;const leave=()=>{load(saved);choose('read');if(design==='a')$('edit').focus({preventScroll:true});else if(design==='b')document.querySelector(`[data-section="${old}"]`)?.focus({preventScroll:true});};if(dirty())ask('Discard changes?','The saved task will stay as it was.','Discard',leave);else leave();}
+function save(){if($('save').hidden||$('save').disabled)return;const old=mode;saved=input();saved.name=saved.name.trim();load(saved);choose('read');$('announce').textContent='Changes saved in this sample.';if(design==='a')$('edit').focus({preventScroll:true});else if(design==='b')document.querySelector(`[data-section="${old}"]`)?.focus({preventScroll:true});}
+function editInput(e){let f=input();if(e.target.id==='repeat'){if(f.repeat==='once'||f.repeat==='yearly')form.elements.timing.value='fixed';if(f.repeat==='weekly'&&Number.isFinite(+date(f.start)))days=new Set([weekday(date(f.start))]);}render();}
+for(const [i,name] of names.entries()){const b=document.createElement('button');b.type='button';b.setAttribute('aria-label',name);b.append(name.slice(0,2),document.createElement('span'));b.addEventListener('click',()=>{if(days.has(i))days.delete(i);else days.add(i);render();});$('week').append(b);}
+form.addEventListener('input',editInput);$('name').addEventListener('input',render);form.addEventListener('submit',e=>{e.preventDefault();save();});$('save').onclick=save;$('cancel').onclick=cancel;$('edit').onclick=()=>choose('all');
+document.querySelectorAll('[data-section]').forEach(b=>b.onclick=()=>choose(b.dataset.section));
+$('back').onclick=()=>{if(editing()){cancel();return;}closeMenu();route='list';render();$('page').scrollTop=0;$('reopen').focus();};
+$('reopen').onclick=()=>{route='task';render();$('page').scrollTop=0;$(design==='c'?'name':'title').focus({preventScroll:true});};
+$('more').onclick=()=>{if(!$('menu').hidden){closeMenu();return;}$('menu').hidden=false;$('more').setAttribute('aria-expanded','true');$('archive').focus();};
+$('menu').addEventListener('keydown',e=>{if(e.key==='Escape'){closeMenu();$('more').focus();}});
+$('archive').onclick=()=>{closeMenu();ask('Archive this task?','Past completions stay in history.','Archive',()=>{archived=true;route='list';render();$('page').scrollTop=0;});};
+$('complete').onclick=()=>{const key=+getCycle(saved).open;completedKey=completedKey===key?null:key;render();};
+for(const b of document.querySelectorAll('[data-design]'))b.onclick=()=>{design=b.dataset.design;mode='read';route='task';archived=false;completedKey=null;saved={...seed};load(saved);closeMenu();$('history').open=false;$('page').scrollTop=0;$('study-note').textContent=notes[design];document.querySelectorAll('[data-design]').forEach(a=>a.setAttribute('aria-pressed',a===b));render();};
+load(saved);$('study-note').textContent=notes[design];render();
+</script>
+</body>
+</html>

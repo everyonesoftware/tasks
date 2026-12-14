@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Tasks for Windows — Stacked due dates</title>
+<style>
+:root{color-scheme:dark;font:16px/1.35 'Segoe UI',system-ui,sans-serif;background:#1f2a2f;color:#edf3ef;--mint:#bcdfc8;--muted:#a8babd;--line:#394b50;--nav:#182328;--surface:#202d32;--selected:#30483e;--amber:#ffd094}
+*{box-sizing:border-box}body,h1,h2,p{margin:0}button,input{font:inherit;color:inherit}button{border:0;background:none;cursor:pointer}button:disabled{cursor:default}button:focus-visible,summary:focus-visible,input:focus-visible{outline:2px solid var(--mint);outline-offset:-2px}button:not(:disabled):hover,summary:hover{background:#ffffff0b}[hidden]{display:none!important}svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round;flex:none}.defs{position:absolute;width:0;height:0;overflow:hidden}
+.app{height:100dvh;display:grid;grid-template-rows:29px 60px minmax(0,1fr)}.caption{display:flex;align-items:center;justify-content:flex-end;color:var(--muted);font-size:14px}.caption span{width:45px;text-align:center}.top{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 18px;border-bottom:1px solid var(--line)}.brand,.tools,.nav-item{display:flex;align-items:center;gap:10px}.brand{font-size:23px;font-weight:650}.brand svg{width:28px;height:28px;fill:var(--mint);stroke:none}.tools{gap:6px}.tool,.add{height:40px;min-width:40px;display:inline-flex;align-items:center;justify-content:center;gap:6px;border-radius:6px;color:var(--mint)}.add{background:var(--mint);color:#20372b;padding:0 12px;font-weight:600}.add svg{width:17px;height:17px}.tool:disabled{color:var(--muted)}
+.shell{display:grid;grid-template-columns:176px minmax(0,1fr);min-height:0}.sidebar{background:var(--nav);padding:11px 8px;color:var(--muted)}.nav-item{height:43px;padding:0 10px;border-radius:5px;margin-bottom:3px;white-space:nowrap}.nav-item[aria-current]{color:var(--mint);background:var(--selected);font-weight:600}.workspace{display:flex;flex-direction:column;min-height:0;min-width:0}.scroller{min-height:0;flex:1;overflow:auto;scrollbar-gutter:stable}.content,.searchbar{width:100%;max-width:1056px;padding-inline:clamp(12px,2.1vw,32px)}.content{padding-block:16px 24px;container:checklist / inline-size}.searchbar{display:flex;gap:8px;padding-block:8px;border-bottom:1px solid var(--line)}.searchbar input{min-width:0;flex:1;background:var(--nav);border:1px solid var(--line);border-radius:6px;padding:8px 10px}
+.group+.group,.group+details{margin-top:12px}.group,details{padding:10px 14px 0;background:var(--surface);border:1px solid #33464b;border-radius:9px}.heading{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:1px 0 9px}.heading h2{font-size:16px;font-weight:650}.count{font-size:12px;border-radius:20px;padding:2px 7px;background:#34494c;color:var(--mint);white-space:nowrap;font-variant-numeric:tabular-nums}.pace{margin-left:auto;font-size:13px;color:var(--amber);white-space:nowrap}.later .pace{color:var(--mint)}progress{display:block;appearance:none;width:100%;border:0;height:4px;border-radius:4px;background:var(--line);overflow:hidden;margin:0 0 3px}progress::-webkit-progress-bar{background:var(--line)}progress::-webkit-progress-value{background:var(--mint);border-radius:4px}
+.rows{display:grid;grid-template-columns:minmax(0,1fr);column-gap:18px}.row{display:grid;grid-template-columns:36px minmax(0,1fr);min-height:57px;align-items:stretch;min-width:0;position:relative}.row:nth-child(n+2)::before{content:'';position:absolute;top:0;inset-inline:0;height:1px;background:var(--line);pointer-events:none}.check{display:grid;place-items:center;border-radius:5px;padding:0}.box{display:grid;place-items:center;width:21px;height:21px;border-radius:4px;border:1.5px solid var(--muted);color:#20372b;font-size:15px;line-height:1;font-weight:800}.check[aria-checked=true] .box{border-color:var(--mint);background:var(--mint)}.task{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:1px;text-align:left;padding:7px 4px 7px 7px;border-radius:5px;min-width:0}.task strong{font-size:17px;font-weight:600;overflow-wrap:anywhere}.task small{font-size:13px;color:var(--muted);overflow-wrap:anywhere}
+@container checklist (min-width:565px){.rows[data-columns="2"],.rows[data-columns="3"]{grid-template-columns:repeat(2,minmax(0,1fr))}.rows:not([data-columns="1"]) .row:nth-child(2)::before{display:none}}
+@container checklist (min-width:900px){.rows[data-columns="3"]{grid-template-columns:repeat(3,minmax(0,1fr))}.rows[data-columns="3"] .row:nth-child(3)::before{display:none}}
+details{padding-top:0}summary{display:flex;align-items:center;gap:8px;cursor:pointer;list-style:none;min-height:43px;font-size:15px;font-weight:600}summary::-webkit-details-marker{display:none}summary svg{width:15px;height:15px;color:var(--muted)}details[open] summary svg{transform:rotate(90deg)}details[open] summary{border-bottom:1px solid var(--line)}.empty{padding:13px 0;color:var(--muted);font-size:14px}.sample{color:var(--muted);font-size:12px;margin:11px 1px 0}
+dialog{background:var(--surface);color:inherit;border:1px solid var(--line);border-radius:9px;width:min(390px,calc(100% - 24px));padding:16px}dialog::backdrop{background:#11191cbf}dialog button{color:var(--mint);padding:7px}dialog h2{font-size:20px;overflow-wrap:anywhere;margin:9px 0 3px}dialog p{color:var(--muted)}
+@media(max-width:640px){.shell{grid-template-columns:48px minmax(0,1fr)}.sidebar{padding-inline:4px}.nav-item{padding:0;justify-content:center}.nav-item span{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}.top{padding-inline:9px}.tools{gap:1px}.add{padding:0}.add span{display:none}.content{padding-top:10px}.group,details{padding-inline:10px}.task strong{font-size:16px}}
+</style>
+</head>
+<body>
+<svg class="defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+<symbol id="mark" viewBox="33 33 126 126"><path d="M96 38a58 58 0 1 0 58 58H96Z M112 38v42h42a58 58 0 0 0-42-42Z"/></symbol>
+<symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/></symbol>
+<symbol id="calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4m8-4v4m-8 7h1m3 0h1m3 0h1m-9 3h1m3 0h1"/></symbol>
+<symbol id="repeat" viewBox="0 0 24 24"><path d="M19 8a8 8 0 0 0-14 0m14 0V3m0 5h-5m-9 8a8 8 0 0 0 14 0M5 16v5m0-5h5"/></symbol>
+<symbol id="plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+<symbol id="lens" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.2 15.2 5.5 5.5"/></symbol>
+<symbol id="gear" viewBox="0 0 24 24"><path d="M10 3h4l.7 2.5 1.8 1 2.5-.6 2 3.5-1.8 1.9v2l1.8 1.9-2 3.5-2.5-.6-1.8 1L14 21h-4l-.7-2.5-1.8-1-2.5.6-2-3.5 1.8-1.9v-2L3 9.4l2-3.5 2.5.6 1.8-1z"/><circle cx="12" cy="12" r="3"/></symbol>
+<symbol id="chevron" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+</svg>
+<div class="app">
+<div class="caption" aria-hidden="true"><span>−</span><span>□</span><span>×</span></div>
+<header class="top"><h1 class="brand"><svg aria-hidden="true"><use href="#mark"/></svg>Tasks</h1><div class="tools"><button type="button" class="add" disabled aria-label="Add task (not in this mockup)"><svg aria-hidden="true"><use href="#plus"/></svg><span>Add task</span></button><button type="button" class="tool" id="search" aria-label="Search" aria-controls="searchbar" aria-expanded="false"><svg aria-hidden="true"><use href="#lens"/></svg></button><button type="button" class="tool" disabled aria-label="Settings (not in this mockup)"><svg aria-hidden="true"><use href="#gear"/></svg></button></div></header>
+<div class="shell">
+<nav class="sidebar" aria-label="Tasks navigation"><div class="nav-item" aria-current="page" title="Today"><svg aria-hidden="true"><use href="#sun"/></svg><span>Today</span></div><div class="nav-item" title="Upcoming"><svg aria-hidden="true"><use href="#calendar"/></svg><span>Upcoming</span></div><div class="nav-item" title="Routines"><svg aria-hidden="true"><use href="#repeat"/></svg><span>Routines</span></div></nav>
+<div class="workspace">
+<div class="searchbar" id="searchbar" hidden><input id="query" type="search" placeholder="Find a task" aria-label="Find a task" autocomplete="off"><button type="button" class="tool" id="clear" aria-label="Close search">×</button></div>
+<div class="scroller" id="scroller"><main class="content"><div id="checklist"></div><p class="sample">Layout mockup · December 11, 2026 snapshot</p></main></div>
+</div></div></div>
+<dialog id="details" aria-labelledby="detail-title"><form method="dialog"><button>← Back</button></form><h2 id="detail-title"></h2><p id="detail-date"></p></dialog>
+<script>
+'use strict';
+const $=id=>document.getElementById(id), checklist=$('checklist'), query=$('query'), scroller=$('scroller');
+const buckets=[
+  {id:'today',heading:'Today: Dec 11',pace:'2 tasks/hr',date:'Due Dec 11',active:['Drink 1 liter of water','Read','Play video games','Take out compost']},
+  {id:'soon',heading:'Soon: Dec 12–18',pace:'3 tasks/day',date:'Finish by Dec 13',active:['Clean kitchen','Vacuum','Fill yard waste bin','Brush Karou','Wash water bottles']},
+  {id:'later',heading:'Later: Dec 19 onward',pace:'1 task/day',date:'Finish by Dec 31',active:['Clean p-traps','Scrub showers','Clean toilets','Check car tires','Sharpen knives','Wash downstairs blankets']}
+];
+const completedSamples=['Water plants','Open the blinds','Take vitamins','Make the bed','Feed the dog','Start the laundry','Bring in the mail','Wipe the counter','Take out recycling'];
+const tasks=[];let tick=completedSamples.length,archiveOpen=false,searchOpen=true,savedScroll=0;
+for(const bucket of buckets){
+  const add=(title,done)=>tasks.push({id:tasks.length,title,done,group:bucket.id,date:bucket.date});
+  for(const title of bucket.active)add(title,0);
+  if(bucket.id==='today')completedSamples.forEach((title,i)=>add(title,i+1));
+}
+const row=t=>`<div class="row"><button type="button" class="check" role="checkbox" aria-checked="${Boolean(t.done)}" aria-label="${t.title}" data-check="${t.id}"><span class="box" aria-hidden="true">${t.done?'✓':''}</span></button><button type="button" class="task" data-task="${t.id}"><strong>${t.title}</strong><small>${t.date}</small></button></div>`;
+const rows=(items,columns)=>`<div class="rows" data-columns="${columns}">${items.map(row).join('')}</div>`;
+function render(){
+  const term=query.value.trim().toLowerCase(), matches=t=>t.title.toLowerCase().includes(term);
+  const groups=buckets.map(bucket=>{
+    const all=tasks.filter(t=>t.group===bucket.id), active=all.filter(t=>!t.done), visible=active.filter(matches), done=all.length-active.length;
+    if(term&&!visible.length)return '';
+    return `<section class="group ${bucket.id}" aria-labelledby="${bucket.id}"><div class="heading"><h2 id="${bucket.id}" tabindex="-1">${bucket.heading}</h2><span class="count" aria-label="${done} of ${all.length} complete">${done} / ${all.length}</span><span class="pace">${active.length?bucket.pace:'All done'}</span></div><progress value="${done}" max="${all.length}" aria-label="${bucket.heading} completion"></progress>${visible.length?rows(visible,visible.length>=6?3:visible.length>=3?2:1):'<p class="empty">All tasks complete.</p>'}</section>`;
+  }).join('');
+  const completed=tasks.filter(t=>t.done&&matches(t)).sort((a,b)=>b.done-a.done);
+  const archive=completed.length?`<details ${ (term?searchOpen:archiveOpen)?'open':''}><summary><svg aria-hidden="true"><use href="#chevron"/></svg>Completed today <span class="count">${completed.length}</span></summary>${rows(completed,completed.length>=3?2:1)}</details>`:'';
+  checklist.innerHTML=groups+archive||'<p class="empty">No tasks match your search.</p>';
+}
+checklist.addEventListener('toggle',e=>{if(e.target.matches('details')&&e.target.isConnected){if(query.value.trim())searchOpen=e.target.open;else archiveOpen=e.target.open}},true);
+checklist.addEventListener('click',e=>{
+  const check=e.target.closest('[data-check]'), open=e.target.closest('[data-task]');
+  if(check){
+    const t=tasks[Number(check.dataset.check)], wasDone=Boolean(t.done);
+    t.done=wasDone?0:++tick;render();
+    const target=wasDone?checklist.querySelector(`[data-check="${t.id}"]`):checklist.querySelector(`.group.${t.group} .check`);
+    (target||$(t.group)||checklist.querySelector('summary'))?.focus({preventScroll:true});
+  }else if(open){
+    const t=tasks[Number(open.dataset.task)];$('detail-title').textContent=t.title;$('detail-date').textContent=t.date;$('details').showModal();
+  }
+});
+function toggleSearch(show){
+  const bar=$('searchbar');
+  if(show){savedScroll=scroller.scrollTop;bar.hidden=false;query.focus()}
+  else{query.value='';searchOpen=true;bar.hidden=true;render();scroller.scrollTop=savedScroll;$('search').focus()}
+  $('search').setAttribute('aria-expanded',String(show));
+}
+$('search').onclick=()=>toggleSearch($('searchbar').hidden);$('clear').onclick=()=>toggleSearch(false);
+query.addEventListener('input',()=>{render();scroller.scrollTop=query.value.trim()?0:savedScroll});
+query.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();toggleSearch(false)}});
+render();
+</script>
+</body>
+</html>

@@ -280,12 +280,12 @@ class TasksScreenTest {
   val nextSeven=hasAnyAncestor(hasTestTag("next-7-days-pace-group"))
   compose.onNode(hasText("1 task/day") and nextSeven).assertIsDisplayed()
   compose.onNodeWithText("1 / 2").assertIsDisplayed()
-  compose.onNodeWithText("Due Dec 13").assertIsDisplayed()
+  compose.onNodeWithText("Due in 4 days - Dec 13").assertIsDisplayed()
   compose.onNodeWithText("Checked earlier").assertDoesNotExist()
-  compose.onNode(hasScrollAction()).performScrollToNode(hasText("Due Dec 31"))
+  compose.onNode(hasScrollAction()).performScrollToNode(hasText("Due in 22 days - Dec 31"))
   compose.onNodeWithText("Later: Dec 17 - Jan 8").assertIsDisplayed()
   compose.onNodeWithTag("days-8-30-pace").assertIsDisplayed()
-  compose.onNodeWithText("Due Dec 31").assertIsDisplayed()
+  compose.onNodeWithText("Due in 22 days - Dec 31").assertIsDisplayed()
   compose.onNodeWithText("Not started yet").assertDoesNotExist()
   compose.onNodeWithText("Open windows").assertDoesNotExist()
   compose.runOnIdle {data.value=ui(parseState(payload(true).toString()))}
@@ -334,6 +334,33 @@ class TasksScreenTest {
   val today=compose.onNodeWithText(todayHeading).assertIsDisplayed()
   assertTrue("Overdue should appear above Today",overdue.getUnclippedBoundsInRoot().top < today.getUnclippedBoundsInRoot().top)
  }
+ @Test fun todayKeepsNoDueDateForAWindowWithoutAReset() {
+  val window=task(title="Unbounded window").copy(completionWindow=true)
+  val row=occurrence(window,due="2026-12-01")
+  val data=fixture(listOf(window),listOf(row)).copy(date="2026-12-13",calendar=listOf(row))
+  compose.setContent {TasksTheme {TasksScreen(ui(data),Actions())}}
+  compose.onNode(hasText(window.title) and hasText("No due date")).assertIsDisplayed()
+ }
+ @Test fun legacyFixedRowsUseTheSnapshotDateForTodayAndOverdue() {
+  val today=task("today","Due on snapshot day")
+  val late=task("late","Late on snapshot day")
+  val rows=listOf(occurrence(today,due="2026-12-13").copy(overdue=false),occurrence(late,due="2026-12-11").copy(overdue=true))
+  val data=fixture(listOf(today,late),rows).copy(date="2026-12-13")
+  compose.setContent {TasksTheme {TasksScreen(ui(data),Actions())}}
+  compose.onNode(hasText(today.title) and hasText("Due today - Dec 13",substring=true)).assertIsDisplayed()
+  compose.onNode(hasText(late.title) and hasText("Due 2 days ago - Dec 11",substring=true)).assertIsDisplayed()
+ }
+ @Test fun upcomingSubtitlesShowTheFixedDateOrInclusiveWindowFinish() {
+  val fixed=task("fixed","Future deadline")
+  val window=task("window","Future window").copy(completionWindow=true)
+  val rows=listOf(occurrence(fixed,due="2026-12-14"),occurrence(window,due="2026-12-15").copy(deadline="2027-01-01"))
+  val data=fixture(listOf(fixed,window),upcoming=rows).copy(date="2026-12-13")
+  compose.setContent {TasksTheme {TasksScreen(ui(data),Actions())}}
+  compose.onNodeWithText("Upcoming").performClick()
+  compose.onNode(hasText(fixed.title) and hasText("Due in 1 day - Dec 14",substring=true)).assertIsDisplayed()
+  compose.onNode(hasText(window.title) and hasText("Due in 18 days - Dec 31",substring=true)).assertIsDisplayed()
+  compose.onNodeWithText("Opens Dec 15",substring=true).assertExists()
+ }
  @Test fun todayShellUsesOneSettingsGearWithoutTheOldHeadingOrFocusActions() {
   val task=task();var opened=false
   compose.setContent {TasksTheme {TasksScreen(ui(fixture(listOf(task),listOf(occurrence(task)))),Actions(onSettings={opened=true}))}}
@@ -368,9 +395,10 @@ class TasksScreenTest {
   compose.setContent {TasksTheme {TasksScreen(ui(fixture(listOf(routine),listOf(active,expired))),Actions())}}
   compose.onNodeWithText("Open windows").assertIsDisplayed()
   compose.onNodeWithText("0 / 1").assertIsDisplayed()
+  val dateFormat=DateTimeFormatter.ofPattern("MMM d",Locale.US)
+  compose.onNodeWithText("Due today - ${LocalDate.parse(date).format(dateFormat)}",substring=true).assertIsDisplayed()
   openCompleted()
-  val reset=LocalDate.parse(date).format(java.time.format.DateTimeFormatter.ofPattern("MMM d",java.util.Locale.US))
-  compose.onNodeWithText("Completed · Resets $reset",substring=true).assertIsDisplayed()
+  compose.onNodeWithText("Due 1 day ago - ${LocalDate.parse(yesterday).format(dateFormat)}",substring=true).assertIsDisplayed()
  }
  @Test fun singleTaskTitleOpensDedicatedDetailsWithoutCompleting() {
   val task=task();var completed=false

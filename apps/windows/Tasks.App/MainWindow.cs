@@ -119,7 +119,6 @@ internal sealed class MainWindow : Window
                 nav.HorizontalContentAlignment = compactRail ? HorizontalAlignment.Center : HorizontalAlignment.Left;
                 nav.Padding = new Thickness(compactRail ? 4 : 8, 4, compactRail ? 4 : 8, 4);
             }
-            Find<Button>("AddTask").Content = compactRail ? "＋" : "＋  Add task";
         };
         var addShortcut = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = VirtualKey.N, Modifiers = VirtualKeyModifiers.Control };
         addShortcut.Invoked += async (_, args) =>
@@ -170,11 +169,37 @@ internal sealed class MainWindow : Window
         foreach (var (name, route) in new[] { ("TodayNav", "today"), ("UpcomingNav", "upcoming"), ("RoutinesNav", "routines"), ("SettingsNav", "settings") })
             Find<Button>(name).Click += (_, _) => { if (!CanAct) return; workspace.Back(); page = route; Render(); };
         Find<Button>("AddTask").Click += async (_, _) => await AddAsync();
+        Find<Button>("RefreshTasks").Click += async (_, _) => await RefreshTasksAsync();
         Find<Button>("Refresh").Click += async (_, _) => await RunAsync(ct => client.RefreshAsync(Today, ct), "Connection verified.");
         Find<Button>("RetryConnection").Click += async (_, _) => await RunAsync(
             ct => startup.NeedsRetry ? RestoreSessionAsync(ct) : client.RefreshAsync(Today, ct), allowDuringEditor: true);
         Find<Button>("SignOut").Click += async (_, _) => await SignOutAsync();
         Find<Button>("OfflineSignOut").Click += async (_, _) => await SignOutAsync();
+    }
+
+    private async Task RefreshTasksAsync()
+    {
+        if (!CanAct || workspace.Mode != "list" || page == "settings") return;
+        var button = Find<Button>("RefreshTasks");
+        var icon = Find<FontIcon>("RefreshTasksIcon");
+        var progress = Find<ProgressRing>("RefreshTasksProgress");
+        var restoreFocus = button.FocusState == FocusState.Keyboard;
+        var session = client.Session;
+        progress.Visibility = Visibility.Visible;
+        progress.IsActive = true;
+        icon.Visibility = Visibility.Collapsed;
+        AutomationProperties.SetItemStatus(button, "Refreshing tasks");
+        try { await RunAsync(ct => client.RefreshAsync(Today, ct)); }
+        finally
+        {
+            progress.IsActive = false;
+            progress.Visibility = Visibility.Collapsed;
+            icon.Visibility = Visibility.Visible;
+            button.ClearValue(AutomationProperties.ItemStatusProperty);
+            if (restoreFocus && CanAct && client.Session == session && button.Visibility == Visibility.Visible &&
+                Find<TextBox>("TodaySearch").FocusState == FocusState.Unfocused)
+                button.Focus(FocusState.Keyboard);
+        }
     }
 
     private void RenderUpdates() => updatesPanel.Render(updates.Status, busy || operations.IsEditorOpen || operations.IsRestarting);
@@ -431,7 +456,7 @@ internal sealed class MainWindow : Window
         SetControlsEnabled(Find<Grid>("ConnectionPanel"), !value && !operations.IsRestarting);
         SetControlsEnabled(Find<StackPanel>("TaskEditorPanel"), !value && !operations.IsRestarting);
         taskEditor?.UpdateSubmission(operations);
-        Find<ProgressBar>("BusyProgress").Visibility = Visible(value);
+        Find<ProgressBar>("BusyProgress").Visibility = Visible(value && !Find<ProgressRing>("RefreshTasksProgress").IsActive);
         UpdateNoticeLayout();
         RenderUpdates();
     }
@@ -441,7 +466,7 @@ internal sealed class MainWindow : Window
         var notice = Find<TextBlock>("Notice");
         var hasNotice = !string.IsNullOrEmpty(notice.Text);
         notice.Visibility = Visible(hasNotice);
-        Find<StackPanel>("StatusFooter").Visibility = Visible(busy || hasNotice);
+        Find<StackPanel>("StatusFooter").Visibility = Visible(Find<ProgressBar>("BusyProgress").Visibility == Visibility.Visible || hasNotice);
     }
 
     private static void SetControlsEnabled(DependencyObject parent, bool enabled)
@@ -551,6 +576,7 @@ internal sealed class MainWindow : Window
         Find<StackPanel>("TaskDetailsPanel").Visibility = Visible(workspace.Mode == "details");
         Find<StackPanel>("TaskEditorPanel").Visibility = Visible(workspace.Mode == "edit");
         Find<Button>("AddTask").Visibility = Visible(listing && page != "settings");
+        Find<Button>("RefreshTasks").Visibility = Find<Button>("AddTask").Visibility;
         if (workspace.Mode == "details") RenderDetails();
         if (workspace.Mode == "edit" && workspace.Draft is { } draft)
         {
@@ -574,9 +600,9 @@ internal sealed class MainWindow : Window
         if (page == "upcoming")
         {
             foreach (var occurrence in state.Upcoming)
-                Find<StackPanel>("ListPanel").Children.Add(OccurrenceRow(occurrence, occurrence.Deadline is null
-                    ? $"{occurrence.DueDate}  ·  {Schedule(occurrence.Repeat, occurrence.Interval)}"
-                    : $"Opens {occurrence.DueDate}  ·  Resets {occurrence.Deadline}"));
+                Find<StackPanel>("ListPanel").Children.Add(OccurrenceRow(occurrence, ChecklistMetadata(state, occurrence) +
+                    (occurrence.Deadline is null ? $"  ·  {Schedule(occurrence.Repeat, occurrence.Interval)}"
+                        : $"  ·  Opens {occurrence.DueDate}  ·  Resets {occurrence.Deadline}")));
             if (state.Upcoming.Count == 0) Find<StackPanel>("ListPanel").Children.Add(Secondary("No upcoming tasks."));
         }
         if (page == "routines")
@@ -711,8 +737,7 @@ internal sealed class MainWindow : Window
         UpdatePace();
     }
 
-    private static int ChecklistColumns(double width, int count) => width >= 920 && count >= 6 ? 3
-        : width >= 600 && count >= 3 ? 2 : 1;
+    private static int ChecklistColumns(double width, int count) => width >= 600 && count >= 3 ? 2 : 1;
 
     private static void WatchChecklistRows(Grid grid) => grid.SizeChanged += (_, args) =>
     {
@@ -762,7 +787,7 @@ internal sealed class MainWindow : Window
         item.Deadline is null && state.Tasks.Any(task => task.Id == item.TaskId && task.CompletionWindow));
 
     private static string ChecklistMetadata(DayState state, Occurrence item) => ChecklistDue(state, item) is { } due
-        ? (item.Deadline is null ? "Due " : "Finish by ") + CalendarChecklist.FormatDate(due)
+        ? CalendarChecklist.FormatDue(state.Date, due)
         : "No scheduled finish date";
 
     private static string Schedule(string repeat, int interval) => repeat switch

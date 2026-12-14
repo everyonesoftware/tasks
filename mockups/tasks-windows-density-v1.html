@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Tasks for Windows · Adaptive checklist</title>
+<style>
+:root{color-scheme:dark;font:14px/1.4 'Segoe UI',system-ui,sans-serif;color:#edf3ef;background:#141d21;--ink:#edf3ef;--muted:#aebfc0;--mint:#bce0c8;--line:#394a50;--app:#202b30;--card:#243238;--nav:#192428;--selected:#30463c;--warm:#e6c4a2}
+*{box-sizing:border-box}body{margin:0}h1,h2,p{margin:0}button,input{font:inherit;color:inherit}button{cursor:pointer;border:0;background:none}button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--mint);outline-offset:-2px}button:disabled{cursor:default}button:not(:disabled):hover{background:#ffffff0e}svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round;flex:none}svg.defs,.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}[hidden]{display:none!important}
+.study{padding:20px clamp(8px,2vw,32px) 12px;max-width:2020px;margin:auto}.review{display:flex;justify-content:space-between;align-items:end;gap:12px;flex-wrap:wrap;margin-bottom:12px}.eyebrow{color:var(--mint);text-transform:uppercase;letter-spacing:.13em;font-size:10px;font-weight:700;margin-bottom:3px}h1{font-size:clamp(22px,3vw,31px);font-weight:650;letter-spacing:-.035em;line-height:1.15}.switch{background:#1a252a;padding:3px;display:flex;flex-wrap:wrap;gap:2px;border:1px solid var(--line);border-radius:8px}.switch button{padding:6px 10px;border-radius:5px;color:var(--muted);min-height:32px}.switch [aria-pressed=true]{color:var(--mint);background:var(--selected);font-weight:650}.widths{display:flex;align-items:center;gap:6px;flex-wrap:wrap;color:var(--muted);font-size:12px;margin:0 0 10px}.widths label{margin-right:3px}.widths button{min-height:27px;padding:2px 8px;border:1px solid var(--line);border-radius:5px}.widths [aria-pressed=true]{color:var(--mint);border-color:#7da591}.widths output{margin-left:auto;text-align:right;font-variant-numeric:tabular-nums}.note{font-size:12px;color:var(--muted);margin:9px auto 0;display:flex;justify-content:space-between;gap:8px;align-items:start}.note button{color:var(--mint);text-decoration:underline;padding:0;white-space:nowrap}
+.frame{margin:auto;width:min(100%,var(--preview,100%));height:max(400px,calc(100dvh - 164px));display:flex;flex-direction:column;background:var(--app);border:1px solid #53646a;border-radius:10px;overflow:hidden;box-shadow:0 8px 28px #0004;container:window / inline-size}.caption{height:25px;display:flex;align-items:center;justify-content:flex-end;background:var(--nav);color:var(--muted);border-bottom:1px solid #ffffff09;flex:none}.caption span{width:38px;text-align:center;line-height:1}.appbar{height:47px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 12px;gap:6px;border-bottom:1px solid var(--line)}.brand{display:flex;align-items:center;gap:7px;font-size:19px;font-weight:650;letter-spacing:-.02em}.brand svg{width:22px;height:22px;fill:var(--mint);stroke:none}.tools{display:flex;align-items:center;gap:4px}.icon,.add{display:inline-grid;place-items:center;height:34px;min-width:34px;padding:0 6px;color:var(--mint);border-radius:5px}.add{display:inline-flex;gap:5px;padding:0 9px}.add:disabled{background:var(--mint);color:#213b2c}.tools .icon:disabled{color:var(--muted)}
+.shell{flex:1;min-height:0;display:grid;grid-template-columns:145px minmax(0,1fr)}.nav{display:flex;flex-direction:column;gap:3px;background:var(--nav);border-right:1px solid var(--line);padding:9px 6px;color:var(--muted)}.nav span{min-height:35px;display:flex;align-items:center;gap:8px;padding:0 8px;border-radius:5px;white-space:nowrap}.nav [aria-current]{background:var(--selected);color:var(--mint);font-weight:650}.workspace{min-width:0;min-height:0;display:flex;flex-direction:column;container:workspace / inline-size}.scroller{min-height:0;overflow:auto;flex:1;scrollbar-gutter:stable}.content,.searchbar{padding:10px clamp(7px,1.4cqi,18px);margin:auto;width:100%;max-width:1550px}.frame[data-layout="list"] :is(.content,.searchbar){max-width:1020px}.searchbar{display:flex;gap:5px;border-bottom:1px solid var(--line)}.searchbar input{border:1px solid #657b81;background:var(--nav);border-radius:5px;padding:6px 9px;min-width:0;flex:1}.layout{display:grid;gap:8px;align-items:start;grid-template-columns:minmax(0,1fr)}
+.bucket,.archive{min-width:0;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:0 8px 2px}.grouphead,.archive summary{min-height:34px;display:flex;align-items:center;gap:7px;padding:3px 3px;flex-wrap:wrap}.grouphead h2,.archive summary strong{font-size:15px;font-weight:650;letter-spacing:-.015em}.count{font-size:11px;line-height:1.5;border-radius:9px;padding:1px 6px;background:#33494a;color:var(--mint);font-weight:650;font-variant-numeric:tabular-nums;white-space:nowrap}.pace{font-size:11px;color:var(--mint);margin-left:auto;white-space:nowrap}.rail{background:var(--line);border-radius:6px;height:3px;overflow:hidden;margin:0 3px 3px}.rail span{display:block;background:var(--mint);height:100%;border-radius:inherit}.overdue .grouphead h2,.overdue .count,.overdue small{color:var(--warm)}.overdue .count{background:#443b33}
+.rows{--cols:1;display:grid;grid-template-columns:repeat(var(--cols),minmax(0,1fr));column-gap:12px;align-items:stretch}.row{min-width:0;min-height:38px;display:grid;grid-template-columns:35px minmax(0,1fr);align-items:stretch;border-bottom:1px solid var(--line)}.row:last-child{border-bottom-color:transparent}.check{display:grid;place-items:center;min-height:36px;border-radius:5px}.box{display:grid;place-items:center;width:17px;height:17px;border:1px solid #a5b8ba;border-radius:4px;color:#203629;line-height:1;font-size:13px;font-weight:800}.check[aria-checked=true] .box{background:var(--mint);border-color:var(--mint)}.task{display:flex;flex-wrap:wrap;align-content:center;align-items:baseline;justify-content:space-between;gap:0 8px;text-align:left;min-width:0;padding:3px 5px;border-radius:4px}.task strong{font-size:14px;font-weight:600;min-width:0;overflow-wrap:anywhere}.task small{font-size:11px;color:var(--muted);white-space:nowrap}.archive summary{cursor:pointer;list-style:none}.archive summary::-webkit-details-marker{display:none}.archive summary svg{margin-left:auto;color:var(--muted)}.archive[open] summary svg{transform:rotate(180deg)}.archive[open] summary{border-bottom:1px solid var(--line)}.empty{padding:12px 6px;color:var(--muted)}.dialog{background:var(--app);border:1px solid #61767d;color:var(--ink);border-radius:8px;width:min(370px,calc(100% - 24px));padding:15px}.dialog::backdrop{background:#10191dc0}.dialog h2{font-size:18px;margin:8px 0 4px}.dialog p{color:var(--muted)}.dialog button{min-height:33px;padding:0 7px;color:var(--mint);border-radius:5px}
+.task{justify-content:flex-start;column-gap:12px}.task strong{font-size:15px}.task small{font-size:12px}
+@container workspace (min-width:640px){.rows:is([data-size="multi"],[data-size="many"]){--cols:2}}
+@container workspace (min-width:960px){.rows[data-size="many"]{--cols:3}}
+@container window (max-width:550px){.shell{grid-template-columns:43px minmax(0,1fr)}.nav{padding:8px 3px}.nav span{justify-content:center;padding:0}.nav span b{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.appbar{padding:0 6px}.tools{gap:1px}.add span{display:none}}
+</style>
+</head>
+<body>
+<svg class="defs" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+<symbol id="logo" viewBox="33 33 126 126"><path d="M96 38a58 58 0 1 0 58 58H96Z M112 38v42h42a58 58 0 0 0-42-42Z"/></symbol>
+<symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/></symbol>
+<symbol id="calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4m8-4v4m-8 7h1m3 0h1m3 0h1m-9 3h1m3 0h1"/></symbol>
+<symbol id="repeat" viewBox="0 0 24 24"><path d="M19 8a8 8 0 0 0-14 0m14 0V3m0 5h-5m-9 8a8 8 0 0 0 14 0M5 16v5m0-5h5"/></symbol>
+<symbol id="plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+<symbol id="search-icon" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/></symbol>
+<symbol id="gear" viewBox="0 0 24 24"><path d="M10 3h4l.7 2.5 1.8 1 2.5-.6 2 3.5-1.8 1.9v2l1.8 1.9-2 3.5-2.5-.6-1.8 1L14 21h-4l-.7-2.5-1.8-1-2.5.6-2-3.5 1.8-1.9v-2L3 9.4l2-3.5 2.5.6 1.8-1z"/><circle cx="12" cy="12" r="3"/></symbol>
+<symbol id="down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+<symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+</svg>
+<main class="study">
+<header class="review"><div><p class="eyebrow">Windows design study · sample data</p><h1>Adaptive checklist</h1></div></header>
+<div class="widths" role="group" aria-label="Simulated window width"><label>Window width</label><button type="button" data-width="all" aria-pressed="true">Fit browser</button><button type="button" data-width="640" aria-pressed="false">640</button><button type="button" data-width="940" aria-pressed="false">940</button><button type="button" data-width="1440" aria-pressed="false">1440</button><output id="measure" aria-label="Actual preview width"></output></div>
+<section class="frame" id="frame" aria-label="Windows Tasks preview">
+<div class="caption" aria-hidden="true"><span>−</span><span>□</span><span>×</span></div>
+<header class="appbar"><div class="brand"><svg aria-hidden="true"><use href="#logo"/></svg>Tasks</div><div class="tools"><button type="button" class="add" disabled aria-label="Add task (not part of this study)"><svg aria-hidden="true"><use href="#plus"/></svg><span>Add task</span></button><button type="button" class="icon" id="search" aria-label="Search" aria-controls="searchbar" aria-expanded="false"><svg aria-hidden="true"><use href="#search-icon"/></svg></button><button type="button" class="icon" disabled aria-label="Settings (not part of this study)"><svg aria-hidden="true"><use href="#gear"/></svg></button></div></header>
+<div class="shell"><nav class="nav" aria-label="Tasks navigation preview"><span aria-current="page" title="Today"><svg aria-hidden="true"><use href="#sun"/></svg><b>Today</b></span><span title="Upcoming"><svg aria-hidden="true"><use href="#calendar"/></svg><b>Upcoming</b></span><span title="Routines"><svg aria-hidden="true"><use href="#repeat"/></svg><b>Routines</b></span></nav>
+<div class="workspace" id="workspace"><div class="searchbar" id="searchbar" hidden><input id="query" type="search" placeholder="Find a task" aria-label="Find a task" autocomplete="off"><button type="button" id="close-search" class="icon" aria-label="Close search"><svg aria-hidden="true"><use href="#close"/></svg></button></div><div class="scroller" id="scroller"><div class="content"><div class="layout" id="layout"></div></div></div></div></div>
+</section>
+<p class="note"><span>Only started tasks appear here. Soon is tomorrow through seven days from today. Later starts on day eight, with no cutoff.</span><button type="button" id="reset">Reset sample</button></p>
+<p class="sr" id="status" role="status"></p>
+<dialog class="dialog" id="detail" aria-labelledby="detail-title"><form method="dialog"><button>← Back</button></form><h2 id="detail-title"></h2><p id="detail-meta"></p></dialog>
+</main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const frame=$('frame'), layout=$('layout'), scroller=$('scroller'), workspace=$('workspace'), search=$('search'), query=$('query'), detail=$('detail');
+const sampleToday=Date.UTC(2026,11,11), dayMs=86_400_000;
+const dateFormat=new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',timeZone:'UTC'});
+const dateAt=offset=>new Date(sampleToday+offset*dayMs);
+const formatDay=offset=>dateFormat.format(dateAt(offset));
+const soonDays=7;
+const groups=[['overdue','Overdue'],['today',`Today: ${formatDay(0)}`],['soon',`Soon: ${dateFormat.formatRange(dateAt(1),dateAt(soonDays)).replace(/\s*–\s*/,'–')}`],['later',`Later: ${formatDay(soonDays+1)} onward`]];
+function classify(start,due){return start>0?'':due<0?'overdue':due===0?'today':due<=soonDays?'soon':'later'}
+// Offsets are relative to the sample date; window dates are inclusive finish-by dates.
+const fixture=[
+ ['Return the borrowed charger',-2],['Send the renewal form',-1],
+ ['Refill the water bottle',0],['Take the dog for a walk',0],['Read a chapter',0],['Put away the laundry',0],['Pick up groceries',0],['Take out compost',0],['Wash the dishes',0],['Check the mailbox',0],['Water the plants',0],
+ ['Feed the dog',0,{done:1}],['Open the blinds',0,{done:2}],['Make the bed',0,{done:3}],['Take vitamins',0,{done:4}],
+ ['Pick up library holds',1],['Refill the bird feeder',3],['Buy stamps',4],['Plan next week’s meals',7],
+ ['Check the smoke alarms',10],['Back up photos',16],['Replace the furnace filter',25],
+ ['Finish the pantry inventory',2,{start:-5,window:true}],['Schedule a bike tune-up',8,{start:-3,window:true}],
+ ['Renew the park pass',63],['Book the spring checkup',70,{start:2}]];
+let tasks, tick, archive, searchArchive, scrollBeforeSearch;
+function init(){tasks=fixture.map(([title,due,{start=Math.min(due,0),window=false,done=0}={}],id)=>({id,title,due,done,group:classify(start,due),meta:`${window?'Finish by':'Due'} ${formatDay(due)}`}));tick=4;archive=false;searchArchive=true;scrollBeforeSearch=0;query.value='';toggleSearch(false,false);render();scroller.scrollTop=0}
+function visible(t){return t.title.toLowerCase().includes(query.value.trim().toLowerCase())}
+function row(t,completed=false){return `<div class="row"><button type="button" class="check" role="checkbox" aria-checked="${!!t.done}" aria-label="${t.title}" data-check="${t.id}"><span class="box" aria-hidden="true">${t.done?'✓':''}</span></button><button type="button" class="task" data-open="${t.id}"><strong>${t.title}</strong>${t.group==='today'&&!completed?'':`<small>${t.meta}</small>`}</button></div>`}
+function rows(items,completed=false){const size=items.length>=6?'many':items.length>=3?'multi':'single';return `<div class="rows" data-size="${size}">${items.map(t=>row(t,completed)).join('')}</div>`}
+function pace(key,all){const active=all.filter(t=>!t.done);if(!active.length)return 'All done';const hourly=key==='today';const rate=hourly?Math.ceil(active.length/9):Math.ceil(Math.max(...active.map((t,i)=>(i+1)/t.due)));return `${rate} ${rate===1?'task':'tasks'}/${hourly?'hr':'day'}`}
+function render(){
+ const filtering=!!query.value.trim();
+ const sections=groups.map(([key,title])=>{
+  const all=tasks.filter(t=>t.group===key).sort((a,b)=>a.due-b.due), active=all.filter(t=>!t.done), shown=active.filter(visible), done=all.length-active.length, dated=key!=='overdue';
+  if(!shown.length&&(filtering||!dated))return '';
+  return `<section class="bucket ${key}" aria-labelledby="group-${key}"><div class="grouphead"><h2 id="group-${key}" tabindex="-1">${title}</h2><span class="count" aria-label="${dated?`${done} of ${all.length} complete`:`${active.length} remaining`}">${dated?`${done} / ${all.length}`:active.length}</span>${dated?`<span class="pace">${pace(key,all)}</span>`:''}</div>${dated?`<div class="rail" role="progressbar" aria-label="${title} completion" aria-valuemin="0" aria-valuemax="${all.length}" aria-valuenow="${done}"><span style="width:${100*done/all.length}%"></span></div>`:''}${shown.length?rows(shown):'<p class="empty">All tasks complete.</p>'}</section>`;
+ }).join('');
+ const done=tasks.filter(t=>t.done).sort((a,b)=>b.done-a.done), matching=done.filter(visible), open=filtering?searchArchive:archive;
+ layout.innerHTML=(sections+(!matching.length?'':`<details class="archive" ${open?'open':''}><summary><strong>Completed today</strong><span class="count">${done.length}</span><svg aria-hidden="true"><use href="#down"/></svg></summary>${rows(matching,true)}</details>`))||'<p class="empty">No tasks match your search.</p>';
+}
+function toggleSearch(on,focus=true){
+ const wasOn=!$('searchbar').hidden;
+ if(on&&!wasOn)scrollBeforeSearch=scroller.scrollTop;
+ $('searchbar').hidden=!on;search.setAttribute('aria-expanded',String(on));
+ if(!on){query.value='';searchArchive=true;if(wasOn){render();scroller.scrollTop=scrollBeforeSearch}if(focus)search.focus()}
+ else if(focus)query.focus();
+}
+search.onclick=()=>toggleSearch($('searchbar').hidden);$('close-search').onclick=()=>toggleSearch(false);
+query.addEventListener('input',()=>{render();scroller.scrollTop=query.value.trim()?0:scrollBeforeSearch});
+query.addEventListener('keydown',event=>{if(event.key==='Escape'){event.preventDefault();toggleSearch(false)}});
+
+for(const btn of document.querySelectorAll('[data-width]'))btn.onclick=()=>{frame.style.setProperty('--preview',btn.dataset.width==='all'?'100%':`${btn.dataset.width}px`);for(const b of document.querySelectorAll('[data-width]'))b.setAttribute('aria-pressed',String(b===btn))};
+new ResizeObserver(()=>{$('measure').textContent=`${Math.round(frame.getBoundingClientRect().width)} px window · ${Math.round(workspace.getBoundingClientRect().width)} px task pane`}).observe(workspace);
+layout.addEventListener('toggle',e=>{if(e.target.matches('.archive')&&e.target.isConnected){if(query.value.trim())searchArchive=e.target.open;else archive=e.target.open}},true);
+layout.addEventListener('click',e=>{
+ const check=e.target.closest('[data-check]'), open=e.target.closest('[data-open]');
+ if(check){
+  const t=tasks[Number(check.dataset.check)], wasDone=!!t.done;
+  const neighbors=[...check.closest('.rows').querySelectorAll('[data-check]')], oldIndex=neighbors.indexOf(check);
+  const nearby=[neighbors[oldIndex+1],neighbors[oldIndex-1]].filter(Boolean).map(b=>b.dataset.check);
+  t.done=wasDone?0:++tick;render();
+  const origin=wasDone?layout.querySelector('.archive summary'):$(`group-${t.group}`);
+  const next=nearby.map(id=>layout.querySelector(`[data-check="${id}"]`)).find(Boolean);
+  (next||origin||layout.querySelector('.archive summary')||search).focus({preventScroll:true});
+  $('status').textContent=`${t.title} ${wasDone?'restored':'completed'}.`;
+ }
+ if(open){const t=tasks[Number(open.dataset.open)];$('detail-title').textContent=t.title;$('detail-meta').textContent=t.meta;detail.showModal()}
+});
+$('reset').onclick=init;init();
+</script>
+</body>
+</html>

@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="data:,">
+<title>Tasks · Schedule editor studies</title>
+<style>
+:root{color-scheme:dark;--bg:#11191c;--slate:#1e2a2f;--card:#25343a;--line:#42535a;--text:#edf4f1;--muted:#b5c3c4;--mint:#c1e4cc;--soft:#30473f;--amber:#ffd597;font:16px/1.45 system-ui,sans-serif;background:var(--bg);color:var(--text)}
+*{box-sizing:border-box}body{margin:0}main{width:min(100%,1040px);margin:auto;padding:40px 24px;display:grid;grid-template-columns:minmax(230px,340px) minmax(0,505px);gap:clamp(24px,6vw,94px);align-items:start}button,input,select{font:inherit;color:inherit}button,select,label:has(input[type=radio]){cursor:pointer}button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--mint);outline-offset:3px}button{background:var(--card);border:1px solid var(--line);border-radius:10px;min-height:42px;padding:6px 12px}button:hover{border-color:var(--mint)}button[aria-pressed=true]{background:var(--mint);color:#142a20;border-color:var(--mint);font-weight:700}h1,h2,h3,p{margin:0}p{color:var(--muted)}h1{font-size:clamp(2.5rem,6vw,4rem);letter-spacing:-.065em;line-height:1.01;margin:12px 0 14px}.kicker{color:var(--mint);font-size:.72rem;text-transform:uppercase;letter-spacing:.14em;font-weight:750}.intro{padding-top:16px}.intro>p{max-width:32ch}.bench{margin-top:25px;padding:15px;border:1px solid var(--line);border-radius:15px;background:#192428}.bench h2{font-size:.95rem}.switches{display:flex;flex-wrap:wrap;gap:7px;margin:8px 0 13px}.switches button{font-size:.86rem}.bench label,.bench p{font-size:.83rem}.bench select{width:100%;margin:4px 0 10px}.phone{background:var(--slate);border:1px solid #53656a;border-radius:23px;overflow:hidden;box-shadow:0 16px 45px #0005}.apphead,.foot{display:flex;gap:10px;align-items:center;padding:12px 16px;background:#243338}.apphead{border-bottom:1px solid var(--line)}.apphead h2{font-size:1.24rem}.apphead button{font-size:1.25rem;min-width:42px;padding:0;background:none;border-color:transparent}.body{padding:16px;display:grid;gap:14px}.body[hidden], [hidden]{display:none!important}input:not([type=radio]),select{min-width:0;max-width:100%;width:100%;border:1px solid #607078;background:#202c30;border-radius:9px;padding:9px;min-height:43px}select option{background:#202c30}.name,.field{display:grid;gap:5px;font-weight:650}.field{font-size:.87rem}.field input,.field select{font-size:1rem;font-weight:400}.block{border:1px solid var(--line);border-radius:13px;background:var(--card);padding:12px;min-width:0}.block h3,.choices legend{font-size:1rem;font-weight:700}.block p,.hint{font-size:.83rem}.field-grid{display:grid;grid-template-columns:minmax(0,1.13fr) minmax(0,1fr);gap:10px;margin-top:8px}.choices{min-width:0;border:0;margin:0;padding:0;display:grid;gap:6px}.choices legend{margin-bottom:6px;padding:0}.option{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:start;gap:8px;border:1px solid var(--line);padding:8px 9px;border-radius:9px;background:#202c30;font-size:.91rem}.option:has(:checked){border-color:#88b7a0;background:#2b423a}.option input{accent-color:var(--mint);margin:4px 0 0}.option b,.option small{display:block}.option small{color:var(--muted);font-size:.78rem}.option:has(:disabled){opacity:.5;cursor:default}.rule{margin-top:8px}.preview{background:#1b292a;border-color:#526d61}.preview h3{color:var(--mint)}.rail{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin:10px 0;gap:6px}.point{border-top:2px solid #6d9580;padding-top:5px;min-width:0}.point b,.point span{display:block}.point span{color:var(--muted);font-size:.73rem}.point b{font-size:.91rem;overflow-wrap:anywhere}.status{border-top:1px solid var(--line);padding-top:8px}.status strong{font-size:.87rem;color:var(--mint)}.status[data-kind=late] strong{color:var(--amber)}.foot{justify-content:flex-end;border-top:1px solid var(--line)}.primary{background:var(--mint);color:#142a20;border-color:var(--mint);font-weight:750}.primary:disabled{opacity:.5;cursor:default}.week{margin-top:9px}.week div{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;margin-top:5px}.week button{min-height:36px;padding:2px;font-size:.73rem}.week button[aria-pressed=true]::after{content:' ✓'}.outcome-only .preview{grid-row:2}.summary h3{font-size:1.27rem}.summary .block{margin-top:10px}.summary .block p+p{margin-top:5px}.summary>div:last-child{display:flex;gap:8px;flex-wrap:wrap}.draft-note{margin-top:11px}
+@media(max-width:735px){main{grid-template-columns:minmax(0,530px);justify-content:center;gap:17px;padding:16px 10px}.intro{padding:0 4px}.intro>p{max-width:none}.bench{margin-top:12px}.phone{border-radius:15px}}
+@media(max-width:355px){.body{padding:11px}.block{padding:9px}.field-grid{grid-template-columns:1fr}.week button{font-size:.68rem}}
+</style>
+</head>
+<body>
+<main>
+<aside class="intro" aria-labelledby="study"><div class="kicker">Tasks / Android design study</div><h1 id="study">A schedule you can read.</h1><p>See when a task opens, when it’s due, and what happens if you miss it—before you save.</p>
+<div class="bench"><h2>Compare layouts</h2><div class="switches"><button type="button" data-layout="form" aria-pressed="true">A · Guided form</button><button type="button" data-layout="preview" aria-pressed="false">B · Preview first</button></div>
+<h2>Try an editor</h2><div class="switches"><button type="button" data-editor="add" aria-pressed="true">Add new task</button><button type="button" data-editor="edit" aria-pressed="false">Edit existing task</button></div>
+<label for="simulation">Simulated date</label><select id="simulation"><option value="2026-12-10">Dec 10 · during the month</option><option value="2026-12-01">Dec 1 · first day</option><option value="2026-11-30">Nov 30 · before it starts</option><option value="2026-12-31">Dec 31 · last day</option><option value="2027-01-01">Jan 1 · next cycle</option></select><p>Sample tasks only. Saves stay in this preview.</p></div>
+<p class="draft-note" id="study-note">A puts the choices first. The preview below them shows the actual dates and where the task would appear.</p></aside>
+<section class="phone" aria-labelledby="screen-title"><header class="apphead"><button type="button" id="back" aria-label="Back">←</button><h2 id="screen-title">New task</h2></header>
+<form id="editor"><div class="body" id="fields">
+<label class="name" for="name">Task name<input id="name" required maxlength="200" placeholder="e.g. Wash vacuum filter"></label>
+<section class="block" aria-labelledby="repeat-title"><h3 id="repeat-title">Schedule</h3><div class="field-grid"><label class="field" for="start">First scheduled date<input type="date" id="start" required min="1900-01-01" max="9998-12-31"></label><label class="field" for="repeat">Repeat<select id="repeat"><option value="once">Does not repeat</option><option value="daily">Every day</option><option value="weekly">Every week</option><option value="monthly">Every month</option><option value="yearly">Every year</option></select></label></div>
+<div id="week" class="week" hidden><p>Select scheduled weekdays</p><div id="days" role="group" aria-label="Scheduled weekdays"></div></div></section>
+<section class="block"><fieldset class="choices"><legend>When can I finish it?</legend>
+<label class="option"><input type="radio" name="timing" value="fixed" checked><span><b>Due that day</b><small>Finish by the end of the scheduled day.</small></span></label>
+<label class="option"><input type="radio" name="timing" value="window" id="window"><span><b>Any time before it repeats</b><small>Start on the scheduled day; finish by the end of the day before the next repeat.</small></span></label></fieldset><p class="rule" id="rule"></p></section>
+<section class="block preview" aria-labelledby="preview-title" id="preview"><h3 id="preview-title">What’ll happen</h3><div class="rail" id="rail"></div><div class="status" id="status" aria-live="polite"></div></section>
+</div><footer class="foot"><button type="button" id="cancel">Cancel</button><button type="submit" id="save" class="primary">Add task</button></footer></form>
+<div class="body summary" id="summary" hidden><h3 id="summary-name" tabindex="-1"></h3><section class="block" aria-label="Task schedule"><p id="summary-schedule"></p><p id="summary-outcome"></p></section><div><button type="button" id="reopen" class="primary">Edit schedule</button><button type="button" id="new">New task</button></div></div></section>
+</main>
+<script>
+const $=id=>document.getElementById(id),form=$('editor');
+const names=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
+const date=s=>new Date(`${s}T00:00:00Z`), iso=d=>d.toISOString().slice(0,10), add=(d,n)=>new Date(+d+n*86400000), weekday=d=>(d.getUTCDay()+6)%7;
+const label=d=>d ? new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',timeZone:'UTC'}).format(d) : '—';
+let layout='form',mode='add',saved=null,weekdays=new Set();
+const fields=()=>({name:$('name').value.trim(),start:$('start').value,repeat:$('repeat').value,timing:form.elements.timing.value,weekdays:[...weekdays]});
+function cycle(start,mode,i){
+ if(mode==='daily')return add(start,i);
+ const year=start.getUTCFullYear(), month=start.getUTCMonth()+(mode==='monthly'?i:12*i);
+ const max=new Date(Date.UTC(year,month+1,0)).getUTCDate();
+ return new Date(Date.UTC(year,month,Math.min(start.getUTCDate(),max)));
+}
+function schedule(f,today){
+ const requested=date(f.start);if(!Number.isFinite(+requested))return null;
+ if(f.repeat==='once')return {first:requested,current:requested,next:null,window:false};
+ const rolling=f.timing==='window';
+ if(f.repeat==='weekly'){
+  if(!f.weekdays.length)return null;
+  const scan=(from,dir)=>{for(let i=0;i<7;i++){const d=add(from,dir*i);if(f.weekdays.includes(weekday(d)))return d;}};
+  const first=scan(requested,1), current=today<first?first:scan(today,-1);
+  return {first,current,next:scan(add(current,1),1),window:rolling};
+ }
+ const start=requested;
+ const months=(today.getUTCFullYear()-start.getUTCFullYear())*12+today.getUTCMonth()-start.getUTCMonth();
+ let i=Math.max(0,f.repeat==='daily'?Math.round((today-start)/86400000):f.repeat==='yearly'?Math.floor(months/12):months);
+ if(i>0&&cycle(start,f.repeat,i)>today)i--;
+ return {first:start,current:cycle(start,f.repeat,i),next:cycle(start,f.repeat,i+1),window:rolling};
+}
+function forecast(f){
+ const today=date($('simulation').value),s=schedule(f,today);
+ if(!s)return {dates:[],where:'Schedule incomplete',message:'Pick a valid date and, for Weekly, at least one weekday.'};
+ const due=s.window?add(s.next,-1):s.current;
+ const dated=d=>f.repeat==='yearly'?`${label(d)}, ${d.getUTCFullYear()}`:label(d);
+ const dates=[[s.window?'Opens':'Starts',dated(s.current)],['Finish by',`${dated(due)} · end of day`],[s.window?'Resets':'Next occurrence',s.next?dated(s.next):'No repeat']];
+ const days=Math.round((due-today)/86400000);
+ const where=today<s.first?'Not on Today yet':days<0?'Overdue':days===0?'Due today':days<=7?'Next 7 days':days<=30?'Days 8–30':'Open windows';
+ const message=`${today<s.first?`Hidden until ${label(s.first)}.`:`On ${label(today)}, this would appear under ${where}.`} ${s.window?`If unfinished at the end of ${label(due)}, this occurrence expires. A fresh one opens ${label(s.next)}; the missed one doesn’t carry over.`:`If unfinished after ${label(due)}, it can appear in Overdue. ${s.next?`The next scheduled occurrence starts ${label(s.next)}; it replaces the old one on the checklist.`:'It stays there until done or rescheduled.'}`}`;
+ return {dates,where,message,s};
+}
+function render(){
+ const preview=$('preview'),parent=$('fields'),next=layout==='preview'?parent.children[1]:null;
+ if(layout==='preview'&&next!==preview)parent.insertBefore(preview,next);
+ if(layout==='form'&&parent.lastElementChild!==preview)parent.append(preview);
+ $('study-note').textContent=layout==='form'?'A puts the choices first. The preview below them shows the actual dates and where the task would appear.':'B puts the live outcome just below the task name. Change anything below it and see the dates and missed-deadline rule update.';
+ const r=$('repeat').value,allowed=r!=='once';$('window').disabled=!allowed;if(!allowed&&$('window').checked)form.elements.timing.value='fixed';
+ $('week').hidden=r!=='weekly';$('days').querySelectorAll('button').forEach((b,i)=>b.setAttribute('aria-pressed',weekdays.has(i)));
+ const f=fields(),out=forecast(f);$('rule').textContent=f.timing==='window'?'If missed: this occurrence expires at reset.':r==='once'?'If missed: stays in Overdue until done or rescheduled.':'If missed: shows in Overdue until done or the next occurrence starts.';
+ $('rail').replaceChildren(...out.dates.map(([key,value])=>{const div=document.createElement('div'),k=document.createElement('span'),v=document.createElement('b');div.className='point';k.textContent=key;v.textContent=value;div.append(k,v);return div;}));
+ const title=document.createElement('strong'),p=document.createElement('p');title.textContent=out.where;p.textContent=out.message;$('status').dataset.kind=out.where==='Overdue'?'late':'normal';$('status').replaceChildren(title,p);
+ $('save').disabled=!f.name||!out.s;
+ if(saved&&!$('summary').hidden)showSummary(false);
+}
+function load(f){$('name').value=f.name;$('start').value=f.start;$('repeat').value=f.repeat;form.elements.timing.value=f.timing;weekdays=new Set(f.weekdays);render();}
+function openEditor(next,fromSaved=false){mode=next;form.hidden=false;$('summary').hidden=true;$('screen-title').textContent=next==='edit'?'Edit task':'New task';$('save').textContent=next==='edit'?'Save changes':'Add task';document.querySelectorAll('[data-editor]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.editor===next));
+ if(fromSaved&&saved)load(saved);else if(next==='edit'){saved={name:'Wash vacuum filter',start:'2026-12-01',repeat:'monthly',timing:'fixed',weekdays:[1]};load(saved);}else {saved=null;load({name:'Water the plants',start:'2026-12-01',repeat:'monthly',timing:'window',weekdays:[1]});}}
+function showSummary(focus=true){form.hidden=true;$('summary').hidden=false;$('screen-title').textContent=saved?'Task details':'Tasks';$('summary-name').textContent=saved?.name||'No sample task added';$('reopen').hidden=!saved;
+ if(saved){const out=forecast(saved);$('summary-schedule').textContent=out.dates.map(([k,v])=>`${k}: ${v}`).join('  ·  ');$('summary-outcome').textContent=out.message;}else {$('summary-schedule').textContent='';$('summary-outcome').textContent='You can start a fresh example.';}if(focus)$('summary-name').focus();}
+names.forEach((name,i)=>{const b=document.createElement('button');b.type='button';b.textContent=name.slice(0,2);b.setAttribute('aria-label',name);b.addEventListener('click',()=>{if(weekdays.has(i))weekdays.delete(i);else weekdays.add(i);render();});$('days').append(b);});
+form.addEventListener('input',e=>{if(e.target.id==='start'&&$('repeat').value==='weekly'&&Number.isFinite(+date($('start').value)))weekdays=new Set([weekday(date($('start').value))]);if(e.target.id==='repeat'&&$('repeat').value==='weekly'&&Number.isFinite(+date($('start').value)))weekdays=new Set([weekday(date($('start').value))]);render();});
+form.addEventListener('submit',e=>{e.preventDefault();if($('save').disabled)return;saved=fields();showSummary();});
+$('cancel').addEventListener('click',()=>showSummary());$('back').addEventListener('click',()=>{if(!form.hidden)showSummary();else openEditor('add');});$('reopen').addEventListener('click',()=>openEditor('edit',true));$('new').addEventListener('click',()=>openEditor('add'));$('simulation').addEventListener('change',render);
+document.querySelectorAll('[data-layout]').forEach(b=>b.addEventListener('click',()=>{layout=b.dataset.layout;document.querySelectorAll('[data-layout]').forEach(x=>x.setAttribute('aria-pressed',x===b));render();}));document.querySelectorAll('[data-editor]').forEach(b=>b.addEventListener('click',()=>openEditor(b.dataset.editor)));
+openEditor('add');
+</script>
+</body>
+</html>
