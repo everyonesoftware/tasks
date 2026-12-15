@@ -27,12 +27,17 @@ export function baseline(platform, releases, api, root, head) {
     const assets = inventory(api, `releases/${release.id}/assets`);
     if (new Set(assets.map(a => a.name)).size !== assets.length || new Set(assets.map(a => a.id)).size !== assets.length) throw new Error('Duplicate publication asset identity.');
     const androidManifest = assets.some(a => a.name === 'tasks-release.json') ? 'tasks-release.json' : 'daymark-release.json';
-    const version = platform === 'windows' ? `0.1.${number}` : String(number);
-    const versionedSetup = windowsInstallerName(version);
+    const semanticVersion = `0.1.${number}`;
+    const androidApk = `Tasks-${semanticVersion}.apk`;
+    const legacyApk = `Tasks-${number}.apk`;
+    const hasSemanticApk = platform === 'android' && assets.some(a => a.name === androidApk);
+    if (hasSemanticApk && assets.some(a => a.name === legacyApk)) throw new Error('Ambiguous Android APK publication.');
+    const version = platform === 'windows' || hasSemanticApk ? semanticVersion : String(number);
+    const versionedSetup = windowsInstallerName(semanticVersion);
     // Keep historical publications readable, but never mix a new setup with an old sidecar.
     const setup = assets.some(a => a.name === versionedSetup || a.name === `${versionedSetup}.sha256`)
       ? versionedSetup : 'TasksWindows-win-x64-Setup.exe';
-    const names = platform === 'android' ? [`Tasks-${number}.apk`, androidManifest, 'SHA256SUMS'] : [`TasksWindows-${version}-win-x64-full.nupkg`, 'releases.win-x64.json', setup, `${setup}.sha256`];
+    const names = platform === 'android' ? [hasSemanticApk ? androidApk : legacyApk, androidManifest, 'SHA256SUMS'] : [`TasksWindows-${version}-win-x64-full.nupkg`, 'releases.win-x64.json', setup, `${setup}.sha256`];
     if (!names.every(name => assets.filter(a => a.name === name && a.state === 'uploaded' && a.size > 0).length === 1)) continue;
     if (platform === 'windows' && number > 65534) throw new Error('Windows publication version exceeds native range.');
     const manifest = assets.find(a => a.name === names[1]);
@@ -40,7 +45,7 @@ export function baseline(platform, releases, api, root, head) {
     const metadata = api(`releases/assets/${manifest.id}`, { binaryJson: true });
     if (!metadata || JSON.stringify(metadata).length > 65536) throw new Error('Invalid publication metadata.');
     if (platform === 'android') {
-      if (metadata.schemaVersion !== 1 || metadata.packageName !== 'com.everyonesoftware.daymark' || metadata.versionCode !== number || metadata.versionName !== String(number) || metadata.apkAssetName !== names[0] || !/^[a-f0-9]{64}$/.test(metadata.sha256) || !Number.isInteger(metadata.minSdk) || metadata.minSdk < 1 || metadata.minSdk > 1000) throw new Error('Android publication metadata mismatch.');
+      if (metadata.schemaVersion !== 1 || metadata.packageName !== 'com.everyonesoftware.daymark' || metadata.versionCode !== number || metadata.versionName !== version || metadata.apkAssetName !== names[0] || !/^[a-f0-9]{64}$/.test(metadata.sha256) || !Number.isInteger(metadata.minSdk) || metadata.minSdk < 1 || metadata.minSdk > 1000) throw new Error('Android publication metadata mismatch.');
       const checksum = assets.find(a => a.name === 'SHA256SUMS');
       if (checksum.size > 65536) throw new Error('Invalid publication checksum asset.');
       const text = api(`releases/assets/${checksum.id}`, { binaryText: true });
@@ -102,9 +107,9 @@ function affected(path, platform, root, source, head) {
     } catch { return true; }
   }
   // Documentation and the selector itself are control-plane inputs, not binaries.
-  if (path.startsWith('docs/') || path.startsWith('tests/deployment/') || /(?:^|\/)(?:README|AGENTS|CLAUDE)\.md$/.test(path) || /^contracts\/.*\.md$/.test(path) || ['scripts/selective-builds.mjs', 'scripts/current-downloads.mjs'].includes(path)) return false;
+  if (path.startsWith('docs/') || path.startsWith('tests/deployment/') || path.startsWith('tests/release/') || /(?:^|\/)(?:README|AGENTS|CLAUDE)\.md$/.test(path) || /^contracts\/.*\.md$/.test(path) || ['scripts/selective-builds.mjs', 'scripts/current-downloads.mjs'].includes(path)) return false;
   if (path.startsWith('apps/windows/') || path.startsWith('tests/windows/') || /^scripts\/.*windows.*\.(?:mjs|ps1)$/.test(path) || path === '.config/dotnet-tools.json') return platform === 'windows';
-  if (path.startsWith('apps/android/') || path === 'contracts/android-release.schema.json') return platform === 'android';
+  if (path.startsWith('apps/android/') || ['contracts/android-release.schema.json', 'scripts/create_android_release.py'].includes(path)) return platform === 'android';
   // Server/web do not compile into either native client (relative authenticated API).
   if (/^(?:apps\/web|services|cmd|tests\/web)\//.test(path) || ['go.mod', 'go.sum', 'Dockerfile', '.dockerignore', 'docker-compose.yml', 'docker-entrypoint.sh', 'scripts/container-tags.sh', 'scripts/publish-notification.mjs'].includes(path)) return false;
   return true;

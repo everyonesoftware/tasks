@@ -28,11 +28,12 @@ counts, so the container's revision label records the exact source commit.
 
 For count `N`:
 
-- Container tags: `ghcr.io/everyonesoftware/tasks:N` and `:latest`.
-- OCI image version label and unauthenticated server `/health` version: `N`.
-- Android `versionCode`: integer `N`; `versionName`: string `N`.
-- Actions artifact: `Tasks-android-N`, containing `Tasks-N.apk`, `SHA256SUMS`, primary
+- Container tags: `ghcr.io/everyonesoftware/tasks:0.1.N`, numeric compatibility tag `:N`, and `:latest` for the current main build.
+- OCI image version label and unauthenticated server `/health` version: `0.1.N`.
+- Android `versionCode`: integer `N`; `versionName`: `0.1.N`.
+- Actions artifact: `Tasks-android-N`, containing `Tasks-0.1.N.apk`, `SHA256SUMS`, primary
   `tasks-release.json` and its byte-identical `daymark-release.json` compatibility alias.
+  Publication discovery still accepts historical `Tasks-N.apk` releases with numeric version names.
 - Windows executable version: `0.1.N`, file version `0.1.N.0`, with the exact source
   SHA in its informational version. Windows requires `N <= 65534` because .NET
   assembly-version components have a tighter bound than Android version codes.
@@ -42,7 +43,7 @@ For count `N`:
   it does not replace Android's existing `SHA256SUMS`. Publication discovery still
   recognizes historical `TasksWindows-win-x64-Setup.exe` files with their original
   sidecars. The retired `Tasks-Windows-N-Setup.exe` alias is not restored.
-- GitHub Release: tag `vN`, title `Tasks N`, targeting the exact build commit, with
+- GitHub Release: compatibility tag `vN`, title `Tasks 0.1.N`, targeting the exact build commit, with
   the selected platforms' verified files attached, plus generated notes.
 
 Publishers are serialized, and `latest` is added only if the build SHA still matches
@@ -54,7 +55,7 @@ counts local full Git history. An unversioned direct Go or Docker build reports
 `dev`, not a fabricated release version. To build locally with the shared version:
 
 ```sh
-version="$(bash scripts/build-version.sh)"
+version="0.1.$(bash scripts/build-version.sh)"
 CGO_ENABLED=0 go build -trimpath \
   -ldflags="-s -w -X github.com/everyonesoftware/tasks/services/server.Version=$version" \
   -o bin/tasks ./cmd/tasks
@@ -72,7 +73,7 @@ organization/package visibility settings. The image includes both the Go server
 and web assets and retains its existing non-root runtime and private-data exclusions.
 
 The shared Services capture action retains the original container publication
-payload from the pushed digest, selected tags and commit-count version. A capture
+payload from the pushed digest, selected tags and numeric build count `N` required by its protocol. A capture
 failure does not undo the image push. On a successful main-branch container job
 with a retained artifact, the separate shared notifier runs only when
 `SERVICES_PUBLISH_NOTIFICATIONS` is `true`. Rerunning that job sends the retained

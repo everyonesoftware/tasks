@@ -27,7 +27,9 @@ def build_release(apk, badging, out):
     import shutil
     info = parse_badging(badging)
     apk, out = Path(apk), Path(out)
-    name = f"Tasks-{info['versionName']}-{info['versionCode']}.apk"
+    version, code = info['versionName'], info['versionCode']
+    # Current releases already include the build code in the version name.
+    name = f'Tasks-{version}.apk' if version == f'0.1.{code}' else f'Tasks-{version}-{code}.apk'
     with apk.open('rb') as handle:
         checksum = hashlib.file_digest(handle, 'sha256').hexdigest()
     manifest = {'schemaVersion': 1, **info, 'apkAssetName': name, 'sha256': checksum}

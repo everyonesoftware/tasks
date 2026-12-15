@@ -49,6 +49,17 @@ class ReleaseManifestTests(unittest.TestCase):
                              (out / 'tasks-release.json').read_bytes())
             self.assertEqual(result['schemaVersion'], 1)
 
+    def test_uses_release_version_in_current_apk_filename(self):
+        import tempfile
+        tool = load_tool(self)
+        with tempfile.TemporaryDirectory() as root:
+            apk = Path(root) / 'input.apk'
+            apk.write_bytes(b'unit-test APK bytes')
+            badging = "package: name='com.everyonesoftware.daymark' versionCode='84' versionName='0.1.84'\nsdkVersion:'26'\n"
+            result = tool.build_release(apk, badging, Path(root) / 'out')
+            self.assertEqual(result['apkAssetName'], 'Tasks-0.1.84.apk')
+            self.assertEqual(result['versionCode'], 84)
+
     def test_rejects_wrong_package_and_unsafe_release_identifiers(self):
         tool = load_tool(self)
         for package, code, version, sdk in [

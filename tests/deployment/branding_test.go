@@ -22,7 +22,7 @@ func TestTasksContainerAndArtifactsKeepDeploymentIdentity(t *testing.T) {
 		t.Error("container database path changed")
 	}
 	workflow := rootFile(t, ".github/workflows/publish.yml")
-	for _, required := range []string{"name: Publish Tasks", "dist/android/Tasks-$DAYMARK_VERSION.apk", "name: Tasks-android-"} {
+	for _, required := range []string{"name: Publish Tasks", "dist/android/Tasks-$version_name.apk", "name: Tasks-android-"} {
 		if !strings.Contains(workflow, required) {
 			t.Errorf("build branding missing %q", required)
 		}

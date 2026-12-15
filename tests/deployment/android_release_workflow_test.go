@@ -52,7 +52,7 @@ func TestAndroidWorkflowStagesUpdaterManifestFromVerifiedAPK(t *testing.T) {
 			// Only the SDK inspection boundary is stubbed; no real APK is published.
 			write("apps/android/app/build/outputs/apk/release/app-release.apk", "fixture APK bytes", 0600)
 			write("sdk/build-tools/36.0.0/apksigner", "#!/bin/sh\nexit 0\n", 0700)
-			write("sdk/build-tools/36.0.0/aapt2", "#!/bin/sh\nprintf \"package: name='com.everyonesoftware.daymark' versionCode='137' versionName='137'\\n"+sdkKey+":'26'\\n\"\n", 0700)
+			write("sdk/build-tools/36.0.0/aapt2", "#!/bin/sh\nprintf \"package: name='com.everyonesoftware.daymark' versionCode='137' versionName='0.1.137'\\n"+sdkKey+":'26'\\n\"\n", 0700)
 			cmd := exec.Command("bash", "-euo", "pipefail", "-c", workflowRun(t, "Verify and stage APK"))
 			cmd.Dir = dir
 			cmd.Env = append(os.Environ(), "ANDROID_HOME="+filepath.Join(dir, "sdk"), "DAYMARK_VERSION=137", "GITHUB_SHA="+strings.Repeat("a", 40), "GITHUB_STEP_SUMMARY="+filepath.Join(dir, "summary"))
@@ -87,7 +87,7 @@ func TestAndroidWorkflowStagesUpdaterManifestFromVerifiedAPK(t *testing.T) {
 				t.Fatal(err)
 			}
 			digest := sha256.Sum256(apk)
-			if manifest.SchemaVersion != 1 || manifest.PackageName != "com.everyonesoftware.daymark" || manifest.VersionName != "137" || manifest.VersionCode != 137 || manifest.MinSdk != 26 || manifest.ApkAssetName != "Tasks-137.apk" || manifest.Sha256 != hex.EncodeToString(digest[:]) || string(apk) != "fixture APK bytes" {
+			if manifest.SchemaVersion != 1 || manifest.PackageName != "com.everyonesoftware.daymark" || manifest.VersionName != "0.1.137" || manifest.VersionCode != 137 || manifest.MinSdk != 26 || manifest.ApkAssetName != "Tasks-0.1.137.apk" || manifest.Sha256 != hex.EncodeToString(digest[:]) || string(apk) != "fixture APK bytes" {
 				t.Fatalf("incorrect manifest or APK: %+v", manifest)
 			}
 		})

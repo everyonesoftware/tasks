@@ -41,7 +41,7 @@ printf '%s\n' "$*" >> "$CALLS"
 case "$1 $2" in
   'release create') touch "$CREATED" ;;
   'release view')
-    printf 'Tasks-137.apk\nSHA256SUMS\n'
+    printf 'Tasks-0.1.137.apk\nSHA256SUMS\n'
     [[ $FAILURE == missing-primary-manifest ]] || echo tasks-release.json
     [[ $FAILURE == missing ]] || echo daymark-release.json
     [[ $FAILURE == missing-velopack-setup ]] || echo TasksWindows-0.1.137-win-x64-Setup.exe
@@ -83,8 +83,8 @@ func TestSelectivePlatformReleasePreservesUnchangedOutputs(t *testing.T) {
 	for _, tc := range []struct {
 		name, android, windows, required, absent, latest string
 	}{
-		{"Windows only", "false", "true", "dist/windows/releases.win-x64.json", "dist/android/Tasks-137.apk", "false"},
-		{"Android only", "true", "false", "dist/android/Tasks-137.apk", "dist/windows/releases.win-x64.json", "true"},
+		{"Windows only", "false", "true", "dist/windows/releases.win-x64.json", "dist/android/Tasks-0.1.137.apk", "false"},
+		{"Android only", "true", "false", "dist/android/Tasks-0.1.137.apk", "dist/windows/releases.win-x64.json", "true"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			output, err, calls, _, _ := runAndroidReleaseWorkflow(t, run, sha, "", "", sha+"\trefs/tags/v137\n", tc.android, tc.windows)
@@ -210,7 +210,7 @@ func TestAndroidWorkflowPublishesReleaseAfterVerifiedArtifact(t *testing.T) {
 				}
 				return
 			}
-			for _, required := range []string{"release create v137", "--repo fixture/tasks", "--target " + strings.Repeat("a", 40), "--title Tasks 137", "--generate-notes", "--draft=false", "--prerelease=false", "--latest=" + tc.wantLatest, "dist/android/Tasks-137.apk", "dist/android/SHA256SUMS", "dist/android/daymark-release.json", "dist/windows/TasksWindows-0.1.137-win-x64-Setup.exe", "dist/windows/TasksWindows-0.1.137-win-x64-Setup.exe.sha256", "dist/windows/releases.win-x64.json", "dist/windows/TasksWindows-0.1.137-win-x64-full.nupkg"} {
+			for _, required := range []string{"release create v137", "--repo fixture/tasks", "--target " + strings.Repeat("a", 40), "--title Tasks 0.1.137", "--generate-notes", "--draft=false", "--prerelease=false", "--latest=" + tc.wantLatest, "dist/android/Tasks-0.1.137.apk", "dist/android/SHA256SUMS", "dist/android/daymark-release.json", "dist/windows/TasksWindows-0.1.137-win-x64-Setup.exe", "dist/windows/TasksWindows-0.1.137-win-x64-Setup.exe.sha256", "dist/windows/releases.win-x64.json", "dist/windows/TasksWindows-0.1.137-win-x64-full.nupkg"} {
 				if !strings.Contains(log, required) {
 					t.Errorf("release command missing %q: %s", required, log)
 				}

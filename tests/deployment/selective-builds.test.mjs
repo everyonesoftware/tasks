@@ -65,6 +65,23 @@ test('Android publication baselines prefer Tasks metadata while retaining legacy
   assert.throws(() => selectBuilds({ root: f.root, api: publicApi([p], path => path === 'releases/assets/104' ? {} : undefined) }), /metadata/);
 });
 
+test('semantic Android publication supersedes a numeric APK without invalidating history', t => {
+  const f = fixture(t), older = publication(f.base);
+  const next = f.commit('apps/android/new.kt');
+  const newer = publication(next, 2);
+  newer.assets[0].name = newer.metadata.apkAssetName = 'Tasks-0.1.2.apk';
+  newer.metadata.versionName = '0.1.2';
+  const discover = publications => selectBuilds({ root: f.root, api: publicApi(publications) }).android;
+  assert.equal(discover([older, newer]).baseline, next);
+  assert.equal(discover([older, newer]).build, false);
+  assert.equal(discover([older]).baseline, f.base);
+  newer.metadata.versionName = '2';
+  assert.throws(() => discover([older, newer]), /metadata/);
+  newer.metadata.versionName = '0.1.2';
+  newer.assets.push({ ...newer.assets[0], id: 204, name: 'Tasks-2.apk' });
+  assert.throws(() => discover([older, newer]), /ambiguous/i);
+});
+
 test('Windows publication baselines do not require retired installer aliases', t => {
   const f = fixture(t);
   for (const legacyAliases of [false, true]) {
@@ -122,6 +139,8 @@ test('platform classification keeps native inputs separate and treats unknown in
     ['tests/windows/updates.test.mjs', false, true],
     ['.config/dotnet-tools.json', false, true],
     ['contracts/android-release.schema.json', true, false],
+    ['scripts/create_android_release.py', true, false],
+    ['tests/release/test_release_manifest.py', false, false],
     ['scripts/build-version.sh', true, true],
     ['docs/ci-publishing.md', false, false],
     ['contracts/auth-and-updates.md', false, false],

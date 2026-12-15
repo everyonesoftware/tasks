@@ -67,6 +67,18 @@ test('preview resolves split platform releases with verified legacy Android meta
   assert.equal(f.writes.length, 0);
 });
 
+test('preview displays the actual semantic Android version at the retained numeric release tag', async t => {
+  const { refreshDownloads } = await subject(), f = fixture(t);
+  const p = f.publications[0];
+  p.metadata.versionName = '0.1.1';
+  p.assets[0].name = p.metadata.apkAssetName = 'Tasks-0.1.1.apk';
+  p.assets[0].browser_download_url = `https://github.com/${f.repository}/releases/download/v1/${p.assets[0].name}`;
+  const result = refreshDownloads(f);
+  assert.equal(result.inventory.android.version, '0.1.1');
+  assert.match(result.table, /\| Android \| 0\.1\.1 \| .*\/v1\/Tasks-0\.1\.1\.apk\)/);
+  assert.equal(result.inventory.windows.version, '0.1.2');
+});
+
 test('preview links the versioned Windows installer and its checksum at their actual release', async t => {
   const { refreshDownloads } = await subject(), f = fixture(t, { versionedWindows: true });
   const result = refreshDownloads(f);

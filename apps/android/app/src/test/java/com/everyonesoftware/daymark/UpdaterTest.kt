@@ -48,6 +48,25 @@ class UpdaterTest {
   body=release().replace("${base}Tasks.apk","https://evil.test/Tasks.apk")
   assertEquals(UpdateStatus.FAILED,service.check(2).status)
  }
+ @Test fun discoversDottedApkThroughLegacyManifestAndComparesIntegerBuilds() = runBlocking {
+  val apk="Tasks-0.1.3.apk"
+  val releaseBody=release().replace("tasks-release.json","daymark-release.json").replace("Tasks.apk",apk)
+  val manifestBody=manifest.replace("0.3.0","0.1.3").replace("Tasks.apk",apk)
+  val transport=object: UpdateTransport { override suspend fun get(url: String,limit: Long,consume: (ByteArray,Int)->Unit): Int {
+   val bytes=when(url) {
+    RELEASE_URL -> releaseBody
+    base+"daymark-release.json" -> manifestBody
+    else -> error("Unexpected request: $url")
+   }.toByteArray()
+   consume(bytes,bytes.size);return 200
+  } }
+  val service=UpdateService(transport,35)
+  val offer=service.check(2)
+  assertEquals(UpdateStatus.AVAILABLE,offer.status)
+  assertEquals("0.1.3",offer.release?.manifest?.versionName)
+  assertEquals(base+apk,offer.release?.apkUrl)
+  assertEquals(UpdateStatus.CURRENT,service.check(3).status)
+ }
  @Test fun downloadCancellationAndHashFailureRemoveStaging() = runBlocking {
   val dir=Files.createTempDirectory("tasks-update").toFile()
   try {

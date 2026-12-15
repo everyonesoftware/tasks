@@ -41,7 +41,7 @@ android {
   version = release(37) { minorApiLevel = 1 }
  }
  buildToolsVersion = "36.0.0"
- defaultConfig { applicationId = "com.everyonesoftware.daymark"; minSdk = 26; targetSdk = 36; versionCode = daymarkVersionCode; versionName = daymarkVersion; testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner" }
+ defaultConfig { applicationId = "com.everyonesoftware.daymark"; minSdk = 26; targetSdk = 36; versionCode = daymarkVersionCode; versionName = "0.1.$daymarkVersionCode"; testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner" }
  buildFeatures { compose = true; buildConfig = true }
  compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
 

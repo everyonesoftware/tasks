@@ -5,7 +5,7 @@ export async function fetchBuildVersion(fetcher = fetch) {
     if (!response.ok) return 'Unavailable';
     const health = await response.json();
     if (health.status !== 'ok' || typeof health.version !== 'string') return 'Unavailable';
-    return /^(?:dev|[1-9][0-9]*)$/.test(health.version) ? health.version : 'Unavailable';
+    return /^(?:dev|(?:0\.1\.)?[1-9][0-9]*)$/.test(health.version) ? health.version : 'Unavailable';
   } catch {
     return 'Unavailable';
   }

@@ -17,13 +17,13 @@ func TestAndroidVersionUsesValidatedCommitCount(t *testing.T) {
 		`daymarkVersion.matches(Regex("[1-9][0-9]*"))`,
 		`it <= 2100000000`,
 		`versionCode = daymarkVersionCode`,
-		`versionName = daymarkVersion`,
+		`versionName = "0.1.$daymarkVersionCode"`,
 	} {
 		if !strings.Contains(config, required) {
 			t.Errorf("Android version configuration missing %q", required)
 		}
 	}
-	if regexp.MustCompile(`versionCode\s*=\s*\d|versionName\s*=\s*"`).MatchString(config) {
+	if regexp.MustCompile(`versionCode\s*=\s*\d|versionName\s*=\s*"[0-9.]+"`).MatchString(config) {
 		t.Error("Android versions must not be hardcoded")
 	}
 	shallowCheck := strings.Index(config, `require(shallow == "false")`)

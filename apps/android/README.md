@@ -1,6 +1,6 @@
 # Tasks Android
 
-Native Kotlin / Jetpack Compose. Package `com.everyonesoftware.daymark` is retained for upgrade compatibility. Version name/build use the full Git commit count (or CI-provided `DAYMARK_VERSION`). Minimum API 26 and target API 36.
+Native Kotlin / Jetpack Compose. Package `com.everyonesoftware.daymark` is retained for upgrade compatibility. The version name is `0.1.N` and Android's upgrade code is integer `N`, from the full Git commit count (or CI-provided `DAYMARK_VERSION`). Minimum API 26 and target API 36.
 
 ## Build and verification
 

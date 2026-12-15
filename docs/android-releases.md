@@ -2,7 +2,7 @@
 
 The app checks stable releases in `everyonesoftware/tasks`. New releases contain the signed Android APK and primary `tasks-release.json` matching `contracts/android-release.schema.json`, plus a byte-identical `daymark-release.json` compatibility alias for installed clients. New clients prefer the Tasks name and accept legacy-only historical releases only when it is absent; invalid or failed primary metadata is an error.
 
-For the main-branch container/Android workflow, commit-count versioning and required GitHub Actions signing secrets, see `ci-publishing.md`. Successful verified Android builds automatically publish a stable `vN` GitHub Release with `Tasks-N.apk`, `tasks-release.json`, its legacy alias, and `SHA256SUMS`. The manual packaging examples below describe the historical feature build, not the current commit-count build.
+For the main-branch container/Android workflow, commit-count versioning and required GitHub Actions signing secrets, see `ci-publishing.md`. Successful verified Android builds publish a stable `vN` GitHub Release with `Tasks-0.1.N.apk`, `tasks-release.json`, its legacy alias, and `SHA256SUMS`. The manual packaging examples below describe the historical feature build, not the current commit-count build.
 
 Query GitHub for actual published releases. Do not substitute an illustrative mockup version or pretend a new release is available.
 

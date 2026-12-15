@@ -16,7 +16,7 @@ test('capture preserves the actual published digest, tags, and version without f
   assert.ok(container.includes('services_artifact: ${{ steps.services_capture.outputs.artifact }}'));
   assert.ok(push.includes('push: true'));
   assert.ok(push.includes('tags: ${{ steps.tags.outputs.tags }}'));
-  assert.ok(push.includes('VERSION=${{ needs.validate.outputs.version }}'));
+  assert.ok(push.includes('VERSION=0.1.${{ needs.validate.outputs.version }}'));
   assert.ok(container.includes('bash scripts/container-tags.sh "$DAYMARK_VERSION" "$GITHUB_SHA"'));
   assert.ok(container.indexOf(push) < container.indexOf(capture));
   assert.doesNotMatch(capture, /\n        if:|\n        env:|\n        run:/);

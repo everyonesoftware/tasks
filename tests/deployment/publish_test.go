@@ -11,7 +11,7 @@ func TestPublishWorkflowUsesOneCommitCountForBothDeliverables(t *testing.T) {
 		"branches: [main]", "workflow_dispatch:", "fetch-depth: 0",
 		"bash scripts/build-version.sh", "packages: write",
 		`bash scripts/container-tags.sh "$DAYMARK_VERSION" "$GITHUB_SHA"`,
-		"tags: ${{ steps.tags.outputs.tags }}", "VERSION=${{ needs.validate.outputs.version }}",
+		"tags: ${{ steps.tags.outputs.tags }}", "VERSION=0.1.${{ needs.validate.outputs.version }}",
 		"DAYMARK_VERSION: ${{ needs.validate.outputs.version }}",
 		"secrets.GITHUB_TOKEN", "secrets.DAYMARK_KEYSTORE_BASE64",
 		"secrets.DAYMARK_KEYSTORE_PASSWORD", "secrets.DAYMARK_KEY_ALIAS", "secrets.DAYMARK_KEY_PASSWORD",

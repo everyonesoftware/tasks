@@ -32,8 +32,8 @@ func TestContainerTagsOnlyPromoteCurrentMainHead(t *testing.T) {
 	current := git("rev-parse", "HEAD")
 	git("remote", "add", "origin", repo)
 	for _, tc := range []struct{ version, sha, want string }{
-		{"1", old, "ghcr.io/everyonesoftware/tasks:1\n"},
-		{"2", current, "ghcr.io/everyonesoftware/tasks:2\nghcr.io/everyonesoftware/tasks:latest\n"},
+		{"1", old, "ghcr.io/everyonesoftware/tasks:0.1.1\nghcr.io/everyonesoftware/tasks:1\n"},
+		{"2", current, "ghcr.io/everyonesoftware/tasks:0.1.2\nghcr.io/everyonesoftware/tasks:2\nghcr.io/everyonesoftware/tasks:latest\n"},
 	} {
 		cmd := exec.Command("bash", script, tc.version, tc.sha)
 		cmd.Dir = repo
