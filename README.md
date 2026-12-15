@@ -10,7 +10,7 @@ Each platform keeps its newest verified manifest-backed publication; versions ma
 | Platform | Version | Download | Status |
 | --- | --- | --- | --- |
 | Windows x64 | 0.1.82 | [Installer (.exe)](https://github.com/everyonesoftware/tasks/releases/download/v82/TasksWindows-0.1.82-win-x64-Setup.exe) · [SHA-256](https://github.com/everyonesoftware/tasks/releases/download/v82/TasksWindows-0.1.82-win-x64-Setup.exe.sha256) | Unsigned; Windows may show an unknown-publisher/SmartScreen warning. |
-| Android | 82 | [APK](https://github.com/everyonesoftware/tasks/releases/download/v82/Tasks-82.apk) · [SHA-256](https://github.com/everyonesoftware/tasks/releases/download/v82/SHA256SUMS) | Signed with the Tasks release key. |
+| Android | 0.1.84 | [APK](https://github.com/everyonesoftware/tasks/releases/download/v84/Tasks-0.1.84.apk) · [SHA-256](https://github.com/everyonesoftware/tasks/releases/download/v84/SHA256SUMS) | Signed with the Tasks release key. |
 | Web / server | — | [Deployment documentation](https://github.com/everyonesoftware/tasks/blob/main/docs/docker-deployment.md) | Self-hosted together; no standalone web installer. |
 
 Verify SHA-256 checksums before installation. Unchanged platforms retain their original release, version and source identity. This table is not an in-app update feed.
