@@ -379,7 +379,7 @@ function updateScheduleDraft() {
     for (const box of weekdayBoxes) box.checked=Number(box.value)===day;
   }
   const draft=editorValues();
-  const timeline=scheduleTimeline(draft,localDate(),state?.calendar===undefined);
+  const timeline=scheduleTimeline(draft,localDate());
   if ($('#timeline').innerHTML!==timeline) $('#timeline').innerHTML=timeline;
   if (!weekly || draft.weekdays.length) setWeekdayError(false);
   if (!weekly) return;

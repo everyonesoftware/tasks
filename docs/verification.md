@@ -1,3 +1,12 @@
+# Later checklist parity
+
+- Web and Android follow the existing Windows rule: Later starts on day 8 with no cutoff. Completion windows use the day before reset, and undated active windows sort last without contributing to required pace. The older-server `today` fallback and schedule previews follow the same window rules.
+- The real Chromium smoke against a disposable Go API/SQLite database passed, including a day-31 row's completion and Undo, rail counts, and the older-server fallback. The Node suites passed 147 tests with two skips; Windows Core passed 194 tests without any Windows code changes.
+- Android passed 72 JVM tests, assembled both debug APKs, and passed lint. Six focused API 29 emulator checks passed after updating the pace and stale-snapshot fixtures. A broader run before those fixture corrections also hit an editor layout assertion; that test passed when rerun alone on both the final code and pristine HEAD. A complete green device suite was not established in this run.
+- The Windows-hosted Go server suite passed with `TestSetupKeyLifecycle` excluded; its timestamp assertion also failed on pristine HEAD. No release, deployment, or live data change was made.
+
+---
+
 # Android Today date groups and completion undo
 
 - Today, Soon, and Later use the approved abbreviated dates. The rail tracks completed / total independently of the rounded required-pace label. No server, Windows, or web code changed.

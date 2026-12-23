@@ -73,11 +73,13 @@ export function checklistMarkup(state,{query,groupOpen,archiveOpen,writable,now}
     const open=groupOpen(key);
     let pace='', rail='';
     if (paced) {
-      const hourly=key==='today', dates=unfinished.map(({due})=>due);
-      const info=pacePresentation(now,dates,hourly);
-      pace=`<span class="pace ${info.tone}" data-pace="${key}">${info.text}</span>`;
+      const hourly=key==='today', dates=unfinished.map(({due})=>due).filter(due=>due!==null);
+      if (dates.length || !unfinished.length) {
+        const info=pacePresentation(now,dates,hourly);
+        pace=`<span class="pace ${info.tone}" data-pace="${key}">${info.text}</span>`;
+        paces.push({key,dates,hourly});
+      }
       rail=`<progress class="completion-rail" max="${total}" value="${count}" aria-label="${esc(title)} completion"></progress>`;
-      paces.push({key,dates,hourly});
     }
     return `<section class="due-group" data-group="${key}" aria-labelledby="heading-${key}"><div class="group-head"><h2 id="heading-${key}"><button type="button" class="group-toggle" data-group-toggle="${key}" data-focus-key="group-${key}" aria-expanded="${open}" aria-controls="group-${key}">${esc(title)}${icon('down')}</button></h2><span class="count" aria-label="${paced?`${count} of ${total} complete`:`${unfinished.length} remaining`}">${paced?`${count} / ${total}`:unfinished.length}</span>${pace}</div>${rail}<div id="group-${key}" ${open?'':'hidden'}>${visible.join('')}</div></section>`;
   }).join('');
@@ -110,13 +112,13 @@ export function detailSchedule(task,row) {
     ...(next ? [['Next occurrence',time(next)]] : []),
   ]);
 }
-export function scheduleTimeline(draft,date,legacy) {
+export function scheduleTimeline(draft,date) {
   const around=scheduleAround(draft,date), opening=around.current ?? around.next;
   if (!opening) return '<p class="muted">Enter a valid date and repeat schedule.</p>';
   const next=around.current ? around.next : scheduleAround(draft,opening).next;
   const window=draft.completionWindow===true;
   const due=effectiveDue({dueDate:opening,deadline:window?next:undefined},window);
-  const placement=opening>date ? 'Not shown until its first occurrence opens.' : groupHeading(rollingGroup(date,due,window,legacy),date);
+  const placement=opening>date ? 'Not shown until its first occurrence opens.' : groupHeading(rollingGroup(date,due,window),date);
   return scheduleList([
     ['Opens',time(opening)],
     [window?'Finish by':'Due',due ? `${time(due)} · End of day` : 'No scheduled reset'],

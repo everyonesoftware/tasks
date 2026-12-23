@@ -176,7 +176,7 @@ private val SystemDueTodayClock = DueTodayClock(ZonedDateTime::now) {delay(it.co
   val currentOccurrenceIds=remember(data) {
    // Legacy history can omit a newer completed cycle. Only offer inline Undo when
    // the row is known to return: it cannot recur, opens today, or is in an active window.
-   val current=data?.calendar ?: data?.today.orEmpty().filter {it.repeat=="once" || it.dueDate==day || it.deadline!=null}
+   val current=data?.run {calendar ?: today.filter {it.isCurrentLegacyRow(date)}}.orEmpty()
    current.mapTo(hashSetOf()) {it.occurrenceId}
   }
   fun canAct(item: Occurrence)=data!=null && item.isOpenOn(data.date) && item.taskId in taskIds
@@ -328,7 +328,9 @@ private val SystemDueTodayClock = DueTodayClock(ZonedDateTime::now) {delay(it.co
        val rows=waitingRows[group].orEmpty()
        if(searching && rows.isEmpty()) continue
        item(key="due-group:${group.name}") {
-        val deadlines=remember(all,group) {if(group.paceTag==null) emptyList() else all.filterNot {it.completed}.map {it.calendarDueDate()}}
+        val deadlines=remember(all,group,windowTaskIds) {
+         if(group.paceTag==null) emptyList() else all.filterNot {it.completed}.mapNotNull {it.calendarDueDate(it.taskId in windowTaskIds)}
+        }
         DueGroupHeader(group.heading(checkNotNull(checklistDate)),all.count {it.completed},all.size,paceDate=data.date,paceGroup=group,deadlines=deadlines,paceClock=paceClock)
        }
        items(rows,key={it.first.occurrenceId}) {(item,highlights) ->
@@ -461,7 +463,7 @@ private fun deviceClockChanges(context: Context): Flow<Unit> = callbackFlow {
 @Composable private fun DueGroupHeader(label: String, completed: Int, total: Int, expanded: Boolean=false, paceDate: String?=null, paceGroup: DueGroup?=null, deadlines: List<LocalDate> = emptyList(), paceClock: DueTodayClock=SystemDueTodayClock, onToggle: (()->Unit)?=null) {
  val hourly=paceGroup==DueGroup.TODAY
  val tag=paceGroup?.paceTag
- val pace=if(paceDate!=null && tag!=null) rememberDeadlinePace(paceDate,hourly,deadlines,paceClock) else null
+ val pace=if(paceDate!=null && tag!=null && (deadlines.isNotEmpty() || completed==total)) rememberDeadlinePace(paceDate,hourly,deadlines,paceClock) else null
  Column(if(tag!=null) Modifier.testTag("$tag-group") else Modifier) {
   val disclosure=if(onToggle==null) Modifier else Modifier.clickable(role=Role.Button,onClickLabel=if(expanded) "Collapse $label" else "Expand $label",onClick=onToggle)
    .semantics {stateDescription=if(expanded) "Expanded" else "Collapsed"}
@@ -518,8 +520,7 @@ private fun deadlinePaceColor(rate: Long,hourly: Boolean): Color = when {
 private fun shortChecklistDate(value: String) = runCatching {LocalDate.parse(value).format(ChecklistDateFormat)}.getOrDefault(value)
 
 private fun Occurrence.relativeDueSubtitle(snapshotDate: LocalDate, completionWindow: Boolean): String {
- if(completionWindow && deadline==null) return "No due date"
- val due=runCatching {calendarDueDate()}.getOrNull() ?: return "No due date"
+ val due=runCatching {calendarDueDate(completionWindow)}.getOrNull() ?: return "No due date"
  val days=due.toEpochDay()-snapshotDate.toEpochDay()
  val relative=when {
   days==0L -> "today"

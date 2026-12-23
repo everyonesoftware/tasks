@@ -23,27 +23,29 @@ export const formatDay = date => shortDate.format(new Date(`${date}T00:00:00Z`))
 const range = (a,b) => `${formatDay(a)} - ${a.slice(0,7)===b.slice(0,7) ? Number(b.slice(8)) : formatDay(b)}`;
 export function groupHeading(key,date) {
   if (key === 'today') return `Today: ${formatDay(date)}`;
-  if (key === 'soon' || key === 'later') {
-    const [name, first, last] = key === 'soon' ? ['Soon',1,7] : ['Later',8,30];
-    const a=plusDays(date,first), b=plusDays(date,last) ?? '9999-12-31';
-    return a ? `${name}: ${range(a,b)}` : name;
+  if (key === 'soon') {
+    const a=plusDays(date,1), b=plusDays(date,7) ?? '9999-12-31';
+    return a ? `Soon: ${range(a,b)}` : 'Soon';
   }
-  return key === 'overdue' ? 'Overdue' : 'Open windows';
+  if (key === 'later') return `Later: ${formatDay(plusDays(date,8) ?? '9999-12-31')} onward`;
+  return 'Overdue';
 }
 const isOpen = (row,date) => row.dueDate <= date && (!row.deadline || date < row.deadline);
+// Legacy Today may contain an older completion without the latest cycle.
+const isCurrentLegacyRow = (row,date) => row.repeat==='once' || row.dueDate===date || Boolean(row.deadline);
 export const effectiveDue = (row,window) => row.deadline ? plusDays(row.deadline,-1) : window ? null : row.dueDate;
-export function rollingGroup(day,due,window,legacy=false) {
-  if (legacy && window) return 'windows';
+export function rollingGroup(day,due,window) {
+  if (due===null) return window ? 'later' : null;
   const offset=calendarDaysBetween(day,due);
   if (offset === 0) return 'today';
   if (offset > 0 && offset <= 7) return 'soon';
-  if (offset > 7 && offset <= 30) return 'later';
-  return window ? 'windows' : 'overdue';
+  if (offset > 7) return 'later';
+  return window ? null : 'overdue';
 }
 export function checklistGroups(state) {
   const {date,calendar,today}=state;
   const windows=new Set(state.tasks?.filter(t=>t.completionWindow).map(t=>t.id));
-  const keys=['overdue','today','soon','later','windows'];
+  const keys=['overdue','today','soon','later'];
   const buckets=Object.fromEntries(keys.map(key=>[key,[]]));
   const seen=new Set();
   for (const row of calendar ?? today) {
@@ -51,8 +53,8 @@ export function checklistGroups(state) {
     seen.add(row.occurrenceId);
     const window=Boolean(row.deadline || windows.has(row.taskId));
     const due=effectiveDue(row,window);
-    const key=rollingGroup(date,due,window,calendar===undefined);
-    if (row.completed && ['windows','overdue'].includes(key)) continue;
+    const key=rollingGroup(date,due,window);
+    if (!key || (row.completed && (key==='overdue' || (!calendar && !isCurrentLegacyRow(row,date))))) continue;
     buckets[key].push({row,due});
   }
   return keys.filter(key=>buckets[key].length).map(key=>({key,rows:buckets[key].sort((a,b)=>(a.due ?? '9999-12-32').localeCompare(b.due ?? '9999-12-32'))}));
@@ -64,7 +66,7 @@ export function actionableOccurrence(state,id,date) {
   const entry=(state.calendar ?? state.today).find(row=>row.occurrenceId===id && isOpen(row,date));
   if (!entry?.completed) return entry ?? null;
   if (!state.today.some(row=>row.occurrenceId===id && row.completed)) return null;
-  if (state.calendar || entry.repeat==='once' || entry.dueDate===date || entry.deadline) return entry;
+  if (state.calendar || isCurrentLegacyRow(entry,date)) return entry;
   return null;
 }
 export function occurrenceActions(state,id,connected,pending,date) {

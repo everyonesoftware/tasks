@@ -206,10 +206,10 @@ class TasksScreenTest {
  @Test fun dueTodayShowsRoundedRequiredPaceAndCoolsAfterConfirmedCompletion() {
   val due=(1..4).map {task("due$it","Task $it")}
   val late=task("late","Overdue task")
-  val active=task("active","Window task")
+  val active=task("active","Window task").copy(completionWindow=true)
   val today=LocalDate.parse(date)
   val rows=due.mapIndexed {index,item -> occurrence(item,done=index<2)}+
-   listOf(occurrence(late,due=today.minusDays(1).toString()),occurrence(active).copy(deadline=today.plusDays(1).toString()))
+   listOf(occurrence(late,due=today.minusDays(1).toString()),occurrence(active))
   val data=mutableStateOf(ui(fixture(due+late+active,rows)))
   var now=today.atTime(22,0)
   val scheduled=AtomicReference<Pair<LocalDateTime,Long>>()
@@ -261,7 +261,7 @@ class TasksScreenTest {
   }
   val daily=row("a","Daily example","2026-12-09",null,true)
   val weekly=row("b","Clean p-traps","2026-12-07","2026-12-14",false)
-  val monthly=row("c","Wash blankets","2026-12-01","2027-01-01",false)
+  val monthly=row("c","Wash blankets","2026-12-01","2027-01-15",false)
   val earlier=row("d","Checked earlier","2026-12-07","2026-12-14",true)
   val future=row("e","Not started yet","2026-12-10","2026-12-11",false)
   fun payload(done: Boolean) = org.json.JSONObject().apply {
@@ -282,10 +282,11 @@ class TasksScreenTest {
   compose.onNodeWithText("1 / 2").assertIsDisplayed()
   compose.onNodeWithText("Due in 4 days - Dec 13").assertIsDisplayed()
   compose.onNodeWithText("Checked earlier").assertDoesNotExist()
-  compose.onNode(hasScrollAction()).performScrollToNode(hasText("Due in 22 days - Dec 31"))
-  compose.onNodeWithText("Later: Dec 17 - Jan 8").assertIsDisplayed()
-  compose.onNodeWithTag("days-8-30-pace").assertIsDisplayed()
-  compose.onNodeWithText("Due in 22 days - Dec 31").assertIsDisplayed()
+  compose.onNode(hasScrollAction()).performScrollToNode(hasTestTag("later-pace-group"))
+  compose.onNodeWithText("Later: Dec 17 onward").assertIsDisplayed()
+  compose.onNodeWithTag("later-pace").assertIsDisplayed()
+  compose.onNode(hasScrollAction()).performScrollToNode(hasText("Due in 36 days - Jan 14"))
+  compose.onNodeWithText("Due in 36 days - Jan 14").assertIsDisplayed()
   compose.onNodeWithText("Not started yet").assertDoesNotExist()
   compose.onNodeWithText("Open windows").assertDoesNotExist()
   compose.runOnIdle {data.value=ui(parseState(payload(true).toString()))}
@@ -293,6 +294,19 @@ class TasksScreenTest {
   compose.onNodeWithText("2 / 2").assertIsDisplayed()
   compose.onNode(hasText("All done") and nextSeven).assertIsDisplayed()
   compose.onNodeWithText("Clean p-traps").assertDoesNotExist()
+ }
+ @Test fun undatedLaterWindowKeepsItsRailWithoutClaimingAllDone() {
+  val open=task("open","Undated window").copy(completionWindow=true)
+  val dated=task("dated","Dated window").copy(completionWindow=true)
+  val reset=LocalDate.parse(date).plusDays(40).toString()
+  val rows=listOf(occurrence(open),occurrence(dated,done=true).copy(deadline=reset))
+  val data=fixture(listOf(open,dated),rows).copy(calendar=rows)
+  compose.setContent {TasksTheme {TasksScreen(ui(data),Actions())}}
+  compose.onNodeWithTag("later-pace").assertIsDisplayed()
+  compose.onNodeWithText("1 / 2").assertIsDisplayed()
+  compose.onNodeWithText("No due date").assertIsDisplayed()
+  compose.onNodeWithText("All done").assertDoesNotExist()
+  compose.onNodeWithText("Open windows").assertDoesNotExist()
  }
  @Test fun todayGroupsShowCompletionFractionsAndStayExpanded() {
   val late=task("late","Wash mirrors");val due=task("due","Wash bedding")
@@ -386,14 +400,14 @@ class TasksScreenTest {
   settings.performClick()
   compose.runOnIdle {assertTrue(opened)}
  }
- @Test fun expiredWindowStaysInHistoryWithoutInflatingOpenWindowProgress() {
+ @Test fun expiredWindowStaysInHistoryWithoutInflatingDueTodayProgress() {
   val routine=task(title="Daily window")
   val yesterday=LocalDate.now().minusDays(1).toString()
   val tomorrow=LocalDate.now().plusDays(1).toString()
   val expired=occurrence(routine,done=true,due=yesterday).copy(deadline=date)
   val active=occurrence(routine).copy(deadline=tomorrow)
   compose.setContent {TasksTheme {TasksScreen(ui(fixture(listOf(routine),listOf(active,expired))),Actions())}}
-  compose.onNodeWithText("Open windows").assertIsDisplayed()
+  compose.onNodeWithText("Today: ",substring=true).assertIsDisplayed()
   compose.onNodeWithText("0 / 1").assertIsDisplayed()
   val dateFormat=DateTimeFormatter.ofPattern("MMM d",Locale.US)
   compose.onNodeWithText("Due today - ${LocalDate.parse(date).format(dateFormat)}",substring=true).assertIsDisplayed()
@@ -869,7 +883,7 @@ class TasksScreenTest {
   compose.onNodeWithText("Due that day").performScrollTo().assertIsSelected()
   compose.onNodeWithText("Any time before it repeats").performScrollTo().performClick().assertIsSelected()
   finishBy(start.plusMonths(1).minusDays(1).toString()).performScrollTo().assertIsDisplayed()
-  compose.onNodeWithText("Open windows").performScrollTo().assertIsDisplayed()
+  compose.onNodeWithText("Later").performScrollTo().assertIsDisplayed()
   compose.onNodeWithText("Save changes").performClick()
   compose.runOnIdle {assertEquals(true,saved?.completionWindow)}
  }
@@ -1046,7 +1060,8 @@ class TasksScreenTest {
  }
 
  @Test fun staleSnapshotAndOfflineListsCannotSubmitMutations() {
-  val task=task();val data=fixture(listOf(task),listOf(occurrence(task))).copy(date=LocalDate.now().minusDays(1).toString())
+  val task=task();val staleDate=LocalDate.now().minusDays(1).toString()
+  val data=fixture(listOf(task),listOf(occurrence(task,due=staleDate))).copy(date=staleDate)
   val state=mutableStateOf(ui(data))
   compose.setContent {TasksTheme {TasksScreen(state.value,Actions())}}
   addTask().assertIsNotEnabled()

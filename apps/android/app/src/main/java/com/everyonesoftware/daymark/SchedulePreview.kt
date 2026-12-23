@@ -37,7 +37,7 @@ internal fun TaskDraft.schedulePreview(today: LocalDate, calendarAvailable: Bool
  val finish=if(window) next?.minusDays(1) else opens
  val placement=when {
   today<opens -> "Not on Today yet"
-  !calendarAvailable -> legacyDueGroup(window && next!=null,!window && opens<today).label
+  !calendarAvailable && !window -> legacyFixedDueGroup(opens<today).label
   else -> checkNotNull(rollingDueGroup(today,finish,window,completed=false)).label
  }
  return SchedulePreview(opens,finish,next,placement,window)

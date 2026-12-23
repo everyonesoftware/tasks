@@ -16,15 +16,15 @@ class SchedulePreviewTest {
   assertEquals("Not on Today yet",task.schedulePreview(today.minusDays(10),calendarAvailable=true)?.placement)
  }
 
- @Test fun previewUsesTheLegacyOpenWindowsGroupWhenCalendarIsUnavailable() {
+ @Test fun previewUsesTheSameFinishByGroupingWhenCalendarIsUnavailable() {
   val today=LocalDate.parse("2026-12-10")
   val draft=TaskDraft(title="Filter",repeat="monthly",startDate="2026-12-01",completionWindow=true)
   val window=draft.schedulePreview(today,calendarAvailable=false)!!
-  assertEquals("Open windows",window.placement)
+  assertEquals("Later",window.placement)
   assertEquals(LocalDate.parse("2026-12-01"),window.opens)
   assertEquals(LocalDate.parse("2026-12-31"),window.finishBy)
   assertEquals(LocalDate.parse("2027-01-01"),window.next)
-  assertEquals("Open windows",draft.schedulePreview(window.finishBy!!,calendarAvailable=false)?.placement)
+  assertEquals("Today",draft.schedulePreview(window.finishBy!!,calendarAvailable=false)?.placement)
   assertEquals("Today",draft.schedulePreview(window.finishBy,calendarAvailable=true)?.placement)
   val fixed=draft.copy(completionWindow=false)
   assertEquals("Not on Today yet",fixed.schedulePreview(window.opens.minusDays(1),calendarAvailable=false)?.placement)

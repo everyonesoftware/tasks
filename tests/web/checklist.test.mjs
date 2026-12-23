@@ -22,13 +22,40 @@ const state={date:day,tasks:[{id:'unbounded',completionWindow:true}],calendar:[t
 
 test('rolling checklist uses started calendar occurrences and inclusive final days',()=>{
   const groups=checklist.checklistGroups?.(state)?.map(g=>[g.key,g.rows.map(({row,due})=>[row.taskId,due])]);
-  assert.deepEqual(groups,[['overdue',[['old','2026-11-01']]],['today',[['today',day],['early',day]]],['soon',[['seven','2026-12-20']]],['later',[['eight','2026-12-21'],['thirty','2027-01-12']]],['windows',[['thirty-one','2027-01-13'],['unbounded',null]]]]);
+  assert.deepEqual(groups,[['overdue',[['old','2026-11-01']]],['today',[['today',day],['early',day]]],['soon',[['seven','2026-12-20']]],['later',[['eight','2026-12-21'],['thirty','2027-01-12'],['thirty-one','2027-01-13'],['unbounded',null]]]]);
 });
 
 test('legacy fallback is used only when calendar is omitted',()=>{
   assert.deepEqual(checklist.checklistGroups?.({...state,calendar:[]}),[]);
-  const groups=checklist.checklistGroups?.({...state,calendar:undefined,today:[today,expired,seven,overdue,doneOld]});
-  assert.deepEqual(groups?.map(g=>[g.key,g.rows.map(({row})=>row.taskId)]),[['overdue',['old']],['today',['today']],['windows',['seven']]]);
+  const groups=checklist.checklistGroups?.({...state,calendar:undefined,today:[today,expired,seven,overdue,doneOld,noReset,thirtyOne,early]});
+  assert.deepEqual(groups?.map(g=>[g.key,g.rows.map(({row})=>row.taskId)]),[['overdue',['old']],['today',['today','early']],['soon',['seven']],['later',['thirty-one','unbounded']]]);
+});
+
+test('Later keeps its rail but shows no pace when only undated work remains',()=>{
+  const snapshot={...state,calendar:[noReset,{...thirtyOne,completed:true}]};
+  const {html,paces}=display.checklistMarkup(snapshot,{query:'',groupOpen:()=>true,archiveOpen:false,writable:true,now:new Date(2026,11,13,12)});
+  assert.match(html,/Later: Dec 21 onward/);
+  assert.match(html,/<progress class="completion-rail" max="2" value="1"/);
+  assert.match(html,/unbounded/);
+  assert.doesNotMatch(html,/All done|data-pace="later"/);
+  assert.deepEqual(paces,[]);
+});
+
+test('yearly window preview matches Later',()=>{
+  const draft={repeat:'yearly',interval:1,startDate:day,completionWindow:true};
+  assert.match(display.scheduleTimeline(draft,day),/<dt>On Today<\/dt><dd>Later: Dec 21 onward<\/dd>/);
+});
+
+test('a legacy undated window that opens today keeps its Later rail on completion and Undo',()=>{
+  const current={...row('unbounded',day),repeat:'yearly'};
+  const older={...noReset,completed:true,repeat:'yearly'};
+  const options={query:'',groupOpen:()=>true,archiveOpen:true,writable:true,now:new Date(2026,11,13,12)};
+  for (const completed of [false,true,false]) {
+    const snapshot={...state,calendar:undefined,today:[older,{...current,completed}]};
+    const {html}=display.checklistMarkup(snapshot,options);
+    assert.match(html,new RegExp(`<progress class="completion-rail" max="1" value="${Number(completed)}"`));
+    assert.equal(checklist.occurrenceActions(snapshot,current.occurrenceId,true,false,day).undo,completed);
+  }
 });
 
 test('historical completion without a current destination cannot be undone',()=>{

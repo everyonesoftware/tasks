@@ -187,8 +187,9 @@ try {
   await complete(superseded,dateAt(-1));
   const [near,seven,eight,thirty,far]=windows;
   await refreshBrowser();
-  assert.deepEqual(await js("[...document.querySelectorAll('[data-group]')].map(g=>g.dataset.group)"),['overdue','today','soon','later','windows']);
-  for (const [task,offset,group] of [[near,1,'soon'],[seven,7,'soon'],[eight,8,'later'],[thirty,30,'later'],[far,31,'windows']]) {
+  assert.deepEqual(await js("[...document.querySelectorAll('[data-group]')].map(g=>g.dataset.group)"),['overdue','today','soon','later']);
+  assert.match(await js("document.querySelector('#heading-later').textContent"),/^Later: .* onward$/);
+  for (const [task,offset,group] of [[near,1,'soon'],[seven,7,'soon'],[eight,8,'later'],[thirty,30,'later'],[far,31,'later']]) {
     assert.ok(await exists(`[data-group=${group}] ${pick(`${task.id}@${today}`)} time[datetime="${dateAt(offset)}"]`));
   }
   assert.equal(await exists(pick(`${future.id}@${dateAt(1)}`)),false);
@@ -197,8 +198,8 @@ try {
   assert.equal(await js("document.querySelector('#completed').open"),false);
   assert.equal(await exists(pick(`${early.id}@${dateAt(-1)}`)),false,'prior-day window counts but stays outside Completed today');
   const rails=()=>js("[...document.querySelectorAll('progress')].map(p=>[p.closest('[data-group]').dataset.group,p.value,p.max])");
-  assert.deepEqual(await rails(),[['today',0,4],['soon',1,3],['later',0,2]]);
-  checks.push('real calendar cohort, overdue first, due-date boundaries 7/8 and 30/31, prior-day completion denominator, no future expansion');
+  assert.deepEqual(await rails(),[['today',0,4],['soon',1,3],['later',0,3]]);
+  checks.push('real calendar cohort, overdue first, day 7/8 boundary and no 30-day cutoff, prior-day completion denominator, no future expansion');
 
   const captureDetails=[];
   for (const [width,height] of [[320,540],[1440,850]]) {
@@ -243,18 +244,18 @@ try {
   }
   checks.push('19px row and centered 28px details checkbox at 320/1440px; pointer and Space toggle exact occurrences with focus and API readback');
   const firstRail=await rails();
-  for (const task of [near,seven,eight,thirty]) {
+  for (const task of [near,seven,eight,thirty,far]) {
     await pointer(check(`${task.id}@${today}`));
     await waitForSelector(restore(`${task.id}@${today}`));
   }
-  assert.deepEqual(await rails(),[firstRail[0],['soon',3,3],['later',2,2]]);
+  assert.deepEqual(await rails(),[firstRail[0],['soon',3,3],['later',3,3]]);
   assert.deepEqual(await js("[...document.querySelectorAll('[data-pace=soon],[data-pace=later]')].map(e=>e.textContent)"),['All done','All done']);
   assert.equal(await exists('#completed [data-menu-trigger]'),false);
   await click('#completed summary');
-  assert.equal(await js("document.querySelector('#completed [data-row]').dataset.row"),`${thirty.id}@${today}`);
+  assert.equal(await js("document.querySelector('#completed [data-row]').dataset.row"),`${far.id}@${today}`);
   assert.equal(await exists(`#completed ${restore(`${superseded.id}@${dateAt(-1)}`)}`),false);
   assert.ok(await exists(`#completed .done-row:has(${pick(`${superseded.id}@${dateAt(-1)}`)}) .readonly`));
-  for (const [task,group] of [[near,'soon'],[thirty,'later']]) {
+  for (const [task,group] of [[near,'soon'],[far,'later']]) {
     const id=`${task.id}@${today}`;
     await enterOn(restore(id),' ');
     await waitForSelector(`[data-group=${group}] ${check(id)}`);
@@ -623,8 +624,9 @@ try {
   omitCalendar=true;
   await cdp('Fetch.enable',{patterns:[{urlPattern:'*/api/state*',requestStage:'Response'}]});
   await click('[data-view=today]'); await refreshBrowser();
-  assert.deepEqual(await js("[...document.querySelectorAll('[data-group]')].map(g=>g.dataset.group)"),['overdue','today','windows']);
-  assert.ok(await exists(`[data-group=windows] ${pick(`${near.id}@${today}`)}`));
+  assert.deepEqual(await js("[...document.querySelectorAll('[data-group]')].map(g=>g.dataset.group)"),['overdue','today','soon','later']);
+  assert.ok(await exists(`[data-group=soon] ${pick(`${near.id}@${today}`)}`));
+  assert.ok(await exists(`[data-group=later] ${pick(`${far.id}@${today}`)}`));
   assert.equal(await exists(`#completed ${restore(`${superseded.id}@${dateAt(-1)}`)}`),false);
   omitCalendar=false; await cdp('Fetch.disable'); await refreshBrowser();
   checks.push('legacy state response without calendar still shows started windows and keeps superseded history read-only');

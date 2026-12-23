@@ -22,16 +22,38 @@ class CalendarChecklistTest {
   val groups=state.checklistGroups()
   assertEquals(listOf("today","endsToday"),groups.getValue(DueGroup.TODAY).map {it.taskId})
   assertEquals(listOf("tomorrow","daySeven"),groups.getValue(DueGroup.WEEK).map {it.taskId})
-  assertEquals(listOf("dayEight","dayThirty"),groups.getValue(DueGroup.MONTH).map {it.taskId})
+  assertEquals(listOf("dayEight","dayThirty","dayThirtyOne"),groups.getValue(DueGroup.LATER).map {it.taskId})
   assertEquals(listOf("overdueThisWeek","priorMonth"),groups.getValue(DueGroup.OVERDUE).map {it.taskId})
-  assertEquals(listOf("dayThirtyOne"),groups.getValue(DueGroup.OPEN_WINDOW).map {it.taskId})
   assertEquals(1,groups.getValue(DueGroup.WEEK).count {it.completed})
+ }
+
+ @Test fun legacyWindowsUseFinishByDatesAndUnboundedWindowsSortLast() {
+  val undated=entry("undated","2026-12-01")
+  val far=entry("far","2026-12-02","2027-12-03")
+  val near=entry("near","2026-12-03","2026-12-12")
+  val doneToday=entry("doneToday","2026-12-04","2026-12-10",done=true)
+  val old=entry("old","2026-12-05",done=true).copy(overdue=true)
+  val window=Task("undated","undated","","Personal","yearly",1,"2026-12-01",0,completionWindow=true)
+  val state=DayState(date.toString(),listOf(window),listOf(undated,far,near,doneToday,old),emptyList(),0,0)
+  val groups=state.checklistGroups()
+  assertEquals(mapOf(DueGroup.TODAY to listOf(doneToday),DueGroup.WEEK to listOf(near),DueGroup.LATER to listOf(far,undated)),groups)
+  assertEquals("Later: Dec 17 onward",DueGroup.LATER.heading(date))
+ }
+
+ @Test fun currentLegacyUndatedWindowStaysInLaterWhenCompletedOrUndone() {
+  val window=Task("undated","undated","","Personal","yearly",1,date.toString(),0,completionWindow=true)
+  val older=entry(window.id,date.minusDays(1).toString(),done=true).copy(repeat="yearly")
+  for(completed in listOf(false,true,false)) {
+   val current=entry(window.id,date.toString(),done=completed).copy(repeat="yearly")
+   val state=DayState(date.toString(),listOf(window),listOf(older,current),emptyList(),0,0)
+   assertEquals(listOf(current),state.checklistGroups()[DueGroup.LATER])
+  }
  }
 
  @Test fun aStartedWindowMovesFromLaterToNextSevenAndThenToday() {
   val window=entry("window","2026-12-01","2026-12-18")
   fun groups(on: LocalDate)=DayState(on.toString(),emptyList(),emptyList(),emptyList(),0,0,calendar=listOf(window)).checklistGroups()
-  assertEquals(mapOf(DueGroup.MONTH to listOf(window)),groups(date))
+  assertEquals(mapOf(DueGroup.LATER to listOf(window)),groups(date))
   assertEquals(mapOf(DueGroup.WEEK to listOf(window)),groups(date.plusDays(1)))
   assertEquals(mapOf(DueGroup.TODAY to listOf(window)),groups(date.plusDays(8)))
   assertTrue(groups(date.plusDays(9)).isEmpty())
