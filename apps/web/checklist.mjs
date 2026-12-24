@@ -95,6 +95,49 @@ export function checklistMarkup(state,{query,groupOpen,archiveOpen,writable,now}
   return {html:`<section id="checklist" aria-label="Today">${pending}${archive}${empty}</section>`,paces};
 }
 
+// Reuse rendered groups and rows by key, not snapshot object
+// identity. Markup remains the source of truth for labels and action eligibility.
+function nodeKey(node) {
+  return node.nodeType===1
+    ? `${node.localName}:${node.id || node.getAttribute('data-group') || node.getAttribute('data-row') || ''}`
+    : node.nodeType;
+}
+export function reconcileChildren(parent,next) {
+  const available=new Map();
+  for (const child of parent.childNodes) {
+    const key=nodeKey(child);
+    if (!available.has(key)) available.set(key,[]);
+    available.get(key).push(child);
+  }
+  const pairs=[...next.childNodes].map(child=>[available.get(nodeKey(child))?.shift(),child]);
+  // Remove obsolete nodes before ordering survivors, so a deletion before a
+  // focused row does not require detaching or moving the focused row itself.
+  for (const unused of available.values()) for (const child of unused) child.remove();
+  let at=parent.firstChild;
+  for (const [current,nextChild] of pairs) {
+    const child=current ?? nextChild;
+    if (child!==at) {
+      if (current && parent.moveBefore) parent.moveBefore(child,at);
+      else parent.insertBefore(child,at);
+    }
+    if (current && !child.isEqualNode(nextChild)) {
+      if (child.nodeType!==1) child.nodeValue=nextChild.nodeValue;
+      else {
+        for (const {name} of [...child.attributes]) if (!nextChild.hasAttribute(name)) child.removeAttribute(name);
+        for (const {name,value} of nextChild.attributes) if (child.getAttribute(name)!==value) child.setAttribute(name,value);
+        reconcileChildren(child,nextChild);
+      }
+    }
+    at=child.nextSibling;
+  }
+}
+export function reconcileChecklist(view,html) {
+  if (view.firstElementChild?.id!=='checklist') { view.innerHTML=html; return; }
+  const template=document.createElement('template');
+  template.innerHTML=html;
+  reconcileChildren(view,template.content);
+}
+
 function scheduleList(items) {
   return `<dl>${items.map(([label,value])=>`<div><dt>${label}</dt><dd>${value}</dd></div>`).join('')}</dl>`;
 }

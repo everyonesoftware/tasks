@@ -83,6 +83,11 @@ class NativeConnectionFlowTest {
   @Volatile var chartAvailable=8
   @Volatile var snapshotDate=LocalDate.now().toString()
   @Volatile var chartGate: CountDownLatch?=null
+  @Volatile var stateGate: CountDownLatch?=null
+  @Volatile var checklistTask=false
+  @Volatile var taskTitle="Fixture task"
+  @Volatile var archived=false
+  @Volatile var completed=false
   private val baseline=System.currentTimeMillis()-3600000
   private val worker=thread(isDaemon=true,name="tasks-test-fixture") {
    while(!socket.isClosed) {try {socket.accept().use(::respond)} catch(_: Exception) {if(socket.isClosed) break} }
@@ -100,7 +105,9 @@ class NativeConnectionFlowTest {
     path=="/api/auth/login" -> 401 to "{}"
     !authenticated -> 401 to "{}"
     path=="/api/auth/session" -> 200 to """{"username":"fixture","expiresAt":"2099-01-01T00:00:00Z"}"""
-    path.startsWith("/api/state") -> 200 to state()
+    path.startsWith("/api/state") -> {check(stateGate?.await(10,TimeUnit.SECONDS)!=false);200 to state()}
+    lines.firstOrNull()=="DELETE /api/tasks/fixture HTTP/1.1" && checklistTask && !archived -> {archived=true;204 to ""}
+    path=="/api/occurrences/complete" && checklistTask -> {completed=true;200 to state()}
     path.startsWith("/api/burndown?") -> {
      check(chartGate?.await(10,TimeUnit.SECONDS)!=false)
      if(chartExpired) 401 to "{}" else 200 to burndown()
@@ -110,7 +117,13 @@ class NativeConnectionFlowTest {
    }
    val bytes=response.toByteArray();client.getOutputStream().apply {write("HTTP/1.1 $code OK\r\nContent-Type: application/json\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray());write(bytes);flush()}
   }
-  private fun state(): String {val date=snapshotDate;return """{"date":"$date","tasks":[],"today":[{"occurrenceId":"fixture@$date","taskId":"fixture","title":"Fixture task","notes":"","category":"Test","repeat":"once","interval":1,"priority":0,"dueDate":"$date","completed":false,"completedAt":null,"overdue":false}],"upcoming":[],"progress":{"completed":0,"total":1}}"""}
+  private fun state(): String {
+   val date=snapshotDate
+   val title=org.json.JSONObject.quote(taskTitle)
+   val tasks=if(checklistTask && !archived) """[{"id":"fixture","title":$title,"notes":"","category":"Test","repeat":"once","interval":1,"priority":0,"startDate":"$date","createdAt":"${date}T00:00:00Z"}]""" else "[]"
+   val today=if(archived) "[]" else """[{"occurrenceId":"fixture@$date","taskId":"fixture","title":$title,"notes":"","category":"Test","repeat":"once","interval":1,"priority":0,"dueDate":"$date","completed":$completed,"completedAt":null,"overdue":false}]"""
+   return """{"date":"$date","tasks":$tasks,"today":$today,"upcoming":[],"progress":{"completed":${if(completed) 1 else 0},"total":${if(archived) 0 else 1}}}"""
+  }
   private fun burndown(): String {
    val now=System.currentTimeMillis()
    return """{"from":${now-604800000},"to":$now,"recordedFrom":$baseline,"points":[{"at":$baseline,"available":9,"reason":"baseline"},{"at":$now,"available":$chartAvailable,"reason":"completed"}]}"""

@@ -101,6 +101,12 @@ internal sealed partial class ParityApplication : Application, IXamlMetadataProv
                 return;
             }
             await Wait(() => queue.ActualWidth > 0 && queue.Children.Count == 4, "overdue and three dated groups, no Open windows");
+            if (Environment.GetEnvironmentVariable("TASKS_PARITY_REFRESH_ONLY") == "1")
+            {
+                await CheckStableRefresh();
+                Environment.ExitCode = 0;
+                return;
+            }
             if (Environment.GetEnvironmentVariable("TASKS_PARITY_TOOLBAR_ONLY") == "1")
             {
                 await CheckToolbarRefresh();
@@ -349,6 +355,103 @@ internal sealed partial class ParityApplication : Application, IXamlMetadataProv
             Console.WriteLine("PASS: native WinUI one- and two-column reflow and focus, calendar groups, history, search, completion/undo/edit/archive, deadlines, toolbar refresh and confirmation dialogs with independent Go readback; automation peers, not physical gestures.");
             Environment.ExitCode = 0;
 
+            async Task CheckStableRefresh()
+            {
+                var timer = (DispatcherQueueTimer)typeof(MainWindow).GetField("refreshTimer",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(window)!;
+                timer.Stop();
+                Button Row(string title) => Tree(queue).OfType<Button>().Single(button => AutomationProperties.GetName(button) == title);
+                var row = Row("Due filler 10");
+                var spinner = Find<ProgressRing>("RefreshTasksProgress");
+                var refresh = Find<Button>("RefreshTasks");
+                var busyProgress = Find<ProgressBar>("BusyProgress");
+                await Wait(() => refresh.IsEnabled && Visible(refresh), "refresh is ready after session restore");
+                Check(row.Focus(FocusState.Keyboard), "focus an existing row");
+                await Wait(() => ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), row) && scroll.ScrollableHeight > 64, "focused row and scroll extent are ready");
+                scroll.ChangeView(null, 64, null, disableAnimation: true);
+                await Wait(() => Math.Abs(scroll.VerticalOffset - 64) < 1, "scroll the checklist to a known nonzero offset");
+                var offset = scroll.VerticalOffset;
+                var release = wire.HoldNextState();
+                var snapshot = client.State;
+                try
+                {
+                    Invoke(refresh);
+                    await Wait(() => wire.IsWaiting && spinner.IsActive && spinner.Visibility == Visibility.Visible, "manual state refresh pending with inline spinner");
+                    await Wait(() => Visible(spinner), "inline spinner receives a layout slot");
+                    Check(row.IsEnabled && refresh.IsEnabled && !Visible(busyProgress), "manual refresh does not disable the checklist or toolbar");
+                    Check(ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), row), "manual refresh does not displace keyboard focus");
+                }
+                catch
+                {
+                    Console.Error.WriteLine($"Refresh snapshot: held={wire.IsWaiting}, active={spinner.IsActive}, visibility={spinner.Visibility}, toolbar={refresh.IsEnabled}, connected={client.IsConnected}, notice={Find<TextBlock>("Notice").Text}");
+                    throw;
+                }
+                finally { release.TrySetResult(); }
+                await Wait(() => !spinner.IsActive && !ReferenceEquals(snapshot, client.State), "manual refresh settled");
+                Check(ReferenceEquals(row, Row("Due filler 10")) && ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), row)
+                    && Math.Abs(offset - scroll.VerticalOffset) < 1, "unchanged refresh preserves row identity, keyboard focus and scroll");
+
+                await seed.EditTaskAsync(overdueId, new("Renamed on another client", "fixture note", "Work", "once", 1,
+                    date.AddDays(-1).ToString("yyyy-MM-dd"), 1), date);
+                snapshot = client.State;
+                release = wire.HoldNextState();
+                try
+                {
+                    Invoke(refresh);
+                    await Wait(() => wire.IsWaiting && spinner.IsActive, "second manual refresh pending");
+                    Check(Row("Spare keys unique").IsEnabled, "stale checklist remains live while refreshing");
+                }
+                finally { release.TrySetResult(); }
+                await Wait(() => !spinner.IsActive && !ReferenceEquals(snapshot, client.State) && Tree(queue).OfType<Button>()
+                    .Any(button => AutomationProperties.GetName(button) == "Renamed on another client"), "changed row renders from server state");
+                Check(ReferenceEquals(row, Row("Due filler 10")) && ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), row)
+                    && Math.Abs(offset - scroll.VerticalOffset) < 1, "changed refresh preserves unrelated row identity, keyboard focus and scroll");
+
+                var check = Tree(queue).OfType<CheckBox>().Single(box => AutomationProperties.GetName(box) == "Complete Due fixture");
+                release = wire.HoldNextState();
+                try
+                {
+                    timer.Stop();
+                    timer.Interval = TimeSpan.FromMilliseconds(50);
+                    timer.Start();
+                    await Wait(() => wire.IsWaiting, "periodic refresh reaches real state request");
+                    timer.Stop();
+                    Check(check.IsEnabled && !spinner.IsActive && !Visible(busyProgress), "periodic refresh leaves both progress indicators hidden and completion available");
+                    Toggle(check);
+                    await Wait(() => !check.IsEnabled, "completion is accepted while refresh is still held");
+                    Check(wire.CompletionWrites == 0, "completion waits for authoritative refresh");
+                }
+                finally { timer.Stop(); release.TrySetResult(); }
+                await Wait(() => client.State?.Today.Any(item => item.Title == "Due fixture" && item.Completed) == true,
+                    "completion sent after pending refresh");
+                await seed.RefreshAsync(date);
+                Check(wire.CompletionWrites == 1 && seed.State!.Today.Any(item => item.Title == "Due fixture" && item.Completed),
+                    "exactly one queued completion persists in Go");
+
+                await Wait(() => refresh.IsEnabled && Visible(refresh), "foreground completion finished");
+                var stale = Tree(queue).OfType<CheckBox>().Single(box => AutomationProperties.GetName(box) == "Complete Due filler 09");
+                await seed.CompleteAsync(seed.State!.Today.Single(item => item.Title == "Due filler 09"), date);
+                release = wire.HoldNextState();
+                try
+                {
+                    Invoke(refresh);
+                    await Wait(() => wire.IsWaiting && spinner.IsActive, "refresh is pending before a stale click");
+                    Toggle(stale);
+                    await Wait(() => !stale.IsEnabled, "stale click queues before new snapshot is available");
+                }
+                finally { release.TrySetResult(); }
+                await Wait(() => !spinner.IsActive && refresh.IsEnabled && Find<TextBlock>("Notice").Text.Contains("occurrence changed"),
+                    "stale click rejects after authoritative refresh");
+                Check(client.IsConnected && wire.CompletionWrites == 1, "stale click sends no write and preserves connected state");
+
+                wire.NextStateStatus = 503;
+                Invoke(refresh);
+                await Wait(() => !client.IsConnected && Find<Grid>("ConnectionPanel").Visibility == Visibility.Visible && !spinner.IsActive,
+                    "refresh failure shows connection view and settles spinner");
+                Check(queue.Children.Count == 0 && archive.Children.Count == 0, "refresh failure removes private task controls");
+                Console.WriteLine("PASS: native manual and periodic task refresh preserve controls, row identity, focus and scroll; queued and stale clicks serialize; failure hides private UI.");
+            }
+
             async Task CheckToolbarRefresh()
             {
                 var toolbar = new[] { "SearchToggle", "AddTask", "BurndownLaunch", "RefreshTasks", "SettingsNav" }.Select(Find<Button>).ToArray();
@@ -370,7 +473,7 @@ internal sealed partial class ParityApplication : Application, IXamlMetadataProv
                 {
                     Invoke(refresh);
                     await Wait(() => spinner.IsActive && wire.IsWaiting && Visible(spinner), "manual refresh waits on the actual state request with a visible spinner");
-                    Check(!refresh.IsEnabled && Visible(upcoming), "pending refresh keeps existing content visible and blocks duplicate invocations");
+                    Check(refresh.IsEnabled && Visible(upcoming), "pending refresh keeps the toolbar and existing content usable");
                     Check(!HasUpcomingSubtitle("Added on another client", refreshedSubtitle), "held request leaves the existing snapshot in place");
                 }
                 finally { release.TrySetResult(); }
@@ -537,6 +640,8 @@ internal sealed partial class ParityApplication : Application, IXamlMetadataProv
         private int cancelledHeldBurndown;
         private int nextBurndownStatus;
         private int nextStateStatus;
+        private int completionWrites;
+        public int CompletionWrites => Volatile.Read(ref completionWrites);
         public bool IsBurndownHeld => Volatile.Read(ref burndownHeld) != 0;
         public int CancelledHeldBurndown => Volatile.Read(ref cancelledHeldBurndown);
         public int NextBurndownStatus { set => Interlocked.Exchange(ref nextBurndownStatus, value); }
@@ -558,6 +663,8 @@ internal sealed partial class ParityApplication : Application, IXamlMetadataProv
         }
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            if (request.RequestUri?.AbsolutePath == "/api/occurrences/complete" && request.Method == HttpMethod.Post)
+                Interlocked.Increment(ref completionWrites);
             if (request.RequestUri?.AbsolutePath == "/api/burndown")
             {
                 LastBurndownQuery = request.RequestUri.Query;

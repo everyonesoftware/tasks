@@ -24,14 +24,17 @@ test('list commands target the exact task and occurrence from the opening snapsh
   assert.match(menu, /if \(IsMenuTargetLive\(\)\) OpenDetails\(taskId, occurrence\?\.OccurrenceId\)/);
   assert.match(menu, /if \(IsMenuTargetLive\(\)\) await EditAsync\(taskId, occurrence\?\.OccurrenceId\)/);
   assert.match(menu, /if \(IsMenuTargetLive\(\)\) await ArchiveAsync\(taskId\)/);
-  assert.match(menu, /ReferenceEquals\(state, client.State\).*options.Flyout == menu/);
+  assert.match(menu, /ReferenceEquals\(session, client.Session\).*task.Id == taskId\)[^\r\n]*\s*&& button.IsLoaded && options.IsLoaded && options.Flyout == menu/);
 });
 test('Mark Done only completes the eligible occurrence that opened a live context menu', () => {
   const menu = code.slice(code.indexOf('private void AttachTaskMenu'), code.indexOf('private Task EditAsync'));
   assert.match(menu, /Text = "Mark Done", IsEnabled = CanMarkDone\(\)/);
   assert.match(menu, /bool CanMarkDone\(\) => occurrence is not null\s*&& TaskActions.CanComplete\(client.State, occurrence, date\)/);
   assert.match(menu, /Today == date/);
-  assert.match(menu, /if \(!IsMenuTargetLive\(\) \|\| !CanMarkDone\(\)\) return;\s*await RunAsync\(ct => client.CompleteAsync\(occurrence!, date, ct\), "Task completed\."\)/);
+  assert.match(menu, /if \(!IsMenuTargetLive\(\) \|\| occurrence is null\) return;\s*await RunAsync\(ct => ChangeCompletionAsync\(session, occurrence, date, undo: false, ct\), "Task completed\."\)/);
+  assert.match(code, /if \(!proceedAfterRefreshFailure && activeRefresh is \{ \} pending && !await pending.Task\) return;[\s\S]*?await action\(lifetime.Token\)/);
+  assert.match(code, /item.OccurrenceId == invoked.OccurrenceId\s*&&\s*item.TaskId == invoked.TaskId && item.DueDate == invoked.DueDate && item.Deadline == invoked.Deadline/);
+  assert.match(code, /TaskActions.CanComplete\(state, occurrence, date\)\)\)[\s\S]*?client.CompleteAsync\(occurrence, date, ct\)/);
   assert.match(menu, /menu.Items.Add\(markDone\)/);
 });
 test('the task context menu displays actions in order, with Delete last', () => {
@@ -45,7 +48,7 @@ test('Delete from the menu or details archives only after explicit dialog approv
   assert.match(code, /delete\.Click \+= async[\s\S]*?await ArchiveAsync\(task\.Id\)/);
   assert.match(archive, /PrimaryButtonText = "Delete", CloseButtonText = "Cancel", DefaultButton = ContentDialogButton\.Close/);
   assert.match(archive, /Its completion history will be kept/);
-  assert.match(archive, /if \(await dialog\.ShowAsync\(\) == ContentDialogResult\.Primary && !closed && dialog\.IsPrimaryButtonEnabled\)\s*\{[\s\S]*?await RunAsync\(ct => client\.ArchiveTaskAsync\(taskId, date, ct\), "Task deleted\.", editorSubmission: true\)/);
+  assert.match(archive, /if \(await dialog\.ShowAsync\(\) == ContentDialogResult\.Primary && !closed && dialog\.IsPrimaryButtonEnabled\)\s*\{[\s\S]*?await RunAsync\(ct =>\s*\{\s*if \(Today != date \|\| !ReferenceEquals\(session, client.Session\) \|\|[\s\S]*?item.Id == taskId && item.Title == task.Title[\s\S]*?return client\.ArchiveTaskAsync\(taskId, date, ct\);\s*\}, "Task deleted\.", editorSubmission: true\)/);
   assert.equal(Array.from(code.matchAll(/client\.ArchiveTaskAsync\(/g)).length, 1);
 });
 test('Edit uses the guarded draft editor', () => {

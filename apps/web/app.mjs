@@ -1,6 +1,6 @@
 import {readCachedState, canMutate, isCurrentRefresh, weekdayOf, nextWeeklyDates, escapeHTML as esc} from './state.mjs';
 import {actionableOccurrence, createCompletedDisclosure, deadlinePace, checklistGroups} from './interactions.mjs';
-import {checklistMarkup, pacePresentation, detailSchedule, taskCheck, scheduleTimeline, icon, schedule, time, upcomingTiming} from './checklist.mjs';
+import {checklistMarkup, reconcileChecklist, reconcileChildren, pacePresentation, detailSchedule, taskCheck, scheduleTimeline, icon, schedule, time, upcomingTiming} from './checklist.mjs';
 import {createConnection, signedOutKey, withCookieWrite} from './auth.mjs';
 import {fetchBuildVersion} from './version.mjs';
 import {welcomeMarkup} from './welcome.mjs';
@@ -18,6 +18,7 @@ const groupClosed=new Set(), searchClosed=new Set();
 let searchOn=false, searchPosition=0, searchArchive=true, disclosureDate='', paceTimer;
 let automaticWeekday=true, previousRepeat='once';
 let state=null, connected=false, pending=false, refreshing=false, mutationVersion=0;
+let renderedPage=null;
 let view='today', detail=null, editor=null, origin=null, archiveId=null, returnFocus=null, discardAction=null;
 let checking=true, authBusy=false, editingConnection=false, signedOut=false, setupRequired=null;
 let connectionMessage='', authError='', buildVersion='Checking…';
@@ -42,7 +43,7 @@ function publishSessionChange(change) {
   try { sessionChannel?.postMessage(message); } catch { /* Storage and server checks still apply. */ }
 }
 const connection=createConnection({storage:browserStorage,onSessionChange:publishSessionChange,onClear:()=>{
-  state=null; connected=false; mutationVersion++;
+  state=null; renderedPage=null; connected=false; mutationVersion++;
   burndown.reset(connection.session ? 'Reconnect to view burndown.' : '');
   resetSearch();
   if (!connection.session) {
@@ -100,7 +101,7 @@ function focusKey(key, scrollTo=false) {
 }
 const writable=()=>canMutate(state,connected,pending,localDate());
 const disabled=()=>writable() ? '' : 'disabled';
-function render() {
+function render({preservePage=false}={}) {
   const focused=document.activeElement;
   const key=focused?.closest('.task-menu')?.querySelector('.menu-trigger')?.dataset.focusKey ?? focused?.dataset?.focusKey;
   clearTimeout(paceTimer);
@@ -108,7 +109,16 @@ function render() {
   const list=!welcomeScreen && !detail && !editor && !editingConnection;
   document.body.classList.toggle('welcome-screen',welcomeScreen);
   $('.app-top').hidden=welcomeScreen;
-  $('#navigation').innerHTML=welcomeScreen ? '' : ['today','upcoming','routines'].map(name=>`<button type="button" data-view="${name}" data-focus-key="nav-${name}" ${view===name?'aria-current="page"':''}>${icon(name)}${name[0].toUpperCase()+name.slice(1)}</button>`).join('');
+  const navigation=$('#navigation');
+  if (welcomeScreen) { if (navigation.firstChild) navigation.replaceChildren(); }
+  else {
+    if (!navigation.firstChild) navigation.innerHTML=['today','upcoming','routines'].map(name=>`<button type="button" data-view="${name}" data-focus-key="nav-${name}">${icon(name)}${name[0].toUpperCase()+name.slice(1)}</button>`).join('');
+    for (const button of navigation.children) {
+      if (button.dataset.view===view) {
+        if (button.getAttribute('aria-current')!=='page') button.setAttribute('aria-current','page');
+      } else button.removeAttribute('aria-current');
+    }
+  }
   $('#settings').toggleAttribute('aria-current',view==='settings' && !welcomeScreen);
   if (view==='settings') $('#settings').setAttribute('aria-current','page');
   $('#add-task').hidden=!list || view==='settings';
@@ -137,11 +147,12 @@ function render() {
   else if (!connection.session || editingConnection) renderSignIn();
   else if (editor) { $('#view').replaceChildren(); updateScheduleDraft(); }
   else if (view==='burndown') $('#view').replaceChildren();
-  else if (view==='settings') renderSettings();
+  else if (view==='settings') renderTaskPage(settingsMarkup(),preservePage);
   else if (!state) $('#view').innerHTML=`<p class="checklist-empty">${refreshing?'Loading your tasks…':'Your tasks are out of reach.'}</p>`;
-  else if (detail) renderDetail();
+  else if (detail) renderTaskPage(detailMarkup(),preservePage);
   else if (view==='today') renderToday();
-  else renderTaskList();
+  else renderTaskPage(taskListMarkup(),preservePage);
+  if (renderedPage?.root!==$('#view').firstElementChild) renderedPage=null;
   if (key && !document.querySelector('dialog[open]') && focused!==document.activeElement) focusKey(key);
   for (const dialog of document.querySelectorAll('dialog')) {
     for (const button of dialog.querySelectorAll('button')) button.disabled=pending || (button.id==='confirm-archive' && !writable());
@@ -153,6 +164,28 @@ function clearAuthSecrets() {
 function replaceView(markup) {
   clearAuthSecrets();
   $('#view').innerHTML=markup;
+}
+function renderTaskPage(markup,preservePage) {
+  const target=$('#view'), root=target.firstElementChild;
+  // Compare against the last rendered markup, not the live menu's open state.
+  if (preservePage && root && renderedPage?.root===root) {
+    if (renderedPage.markup===markup) return;
+    if (!detail && (view==='routines' || view==='upcoming') && root.id===`${view}-page`) {
+      const template=document.createElement('template');
+      template.innerHTML=markup;
+      const openMenu=root.querySelector('.menu-dropdown:not([hidden])');
+      const nextMenu=openMenu && template.content.getElementById(openMenu.id);
+      if (nextMenu && !nextMenu.previousElementSibling.disabled) {
+        nextMenu.hidden=false;
+        nextMenu.previousElementSibling.setAttribute('aria-expanded','true');
+      }
+      const focused=document.activeElement;
+      reconcileChildren(target,template.content);
+      // insertBefore on browsers without moveBefore can drop focus on reorder.
+      if (focused!==document.activeElement && root.contains(focused) && !focused.disabled && !focused.closest('[hidden]')) focused.focus({preventScroll:true});
+    } else target.innerHTML=markup;
+  } else target.innerHTML=markup;
+  renderedPage={root:target.firstElementChild,markup};
 }
 async function initialize() {
   if (refreshing || authBusy) return;
@@ -218,7 +251,7 @@ async function refresh() {
       connectionMessage=error.message;
     }
   } finally {
-    checking=false; refreshing=false; render();
+    checking=false; refreshing=false; render({preservePage:true});
     if (restoreChangedSession) void refresh();
     else if (view==='burndown' && connected) burndown.refresh(!wasConnected);
   }
@@ -247,11 +280,11 @@ function renderSignIn() {
   setError('#auth-error',authError);
   for (const control of $('#auth-form').querySelectorAll('button,input:not([readonly])')) control.disabled = authBusy;
 }
-function renderSettings() {
-  $('#view').innerHTML = `<h1>Settings.</h1><p class="page-sub">Your connection and app.</p><section class="settings-panel" aria-labelledby="connection-heading"><h2 id="connection-heading">Connection</h2><dl><dt>Server</dt><dd>${esc(location.origin)}</dd><dt>Account</dt><dd>${esc(connection.session.username)}</dd><dt>Session</dt><dd>${connected ? 'Connected' : 'Connection required'}${connection.session.expiresAt ? ` · Expires ${esc(connection.session.expiresAt)}` : ''}</dd></dl><p class="muted">Tasks and history stay on your server. Nothing is available offline.</p><div class="settings-actions"><button id="edit-connection" ${authBusy || pending || refreshing ? 'disabled' : ''}>Edit connection</button><button id="test-session" ${authBusy || pending || refreshing ? 'disabled' : ''}>Test session</button><button id="sign-out" ${authBusy || pending ? 'disabled' : ''}>Sign out</button></div></section><section class="version-panel" aria-labelledby="current-version-heading" aria-live="polite"><h2 id="current-version-heading">Current Version: ${esc(buildVersion)}</h2><div class="version-card"><h3>Web app</h3><p>This version is served by your Tasks server.</p></div></section>`;
+function settingsMarkup() {
+  return `<h1>Settings.</h1><p class="page-sub">Your connection and app.</p><section class="settings-panel" aria-labelledby="connection-heading"><h2 id="connection-heading">Connection</h2><dl><dt>Server</dt><dd>${esc(location.origin)}</dd><dt>Account</dt><dd>${esc(connection.session.username)}</dd><dt>Session</dt><dd>${connected ? 'Connected' : 'Connection required'}${connection.session.expiresAt ? ` · Expires ${esc(connection.session.expiresAt)}` : ''}</dd></dl><p class="muted">Tasks and history stay on your server. Nothing is available offline.</p><div class="settings-actions"><button id="edit-connection" ${authBusy || pending || refreshing ? 'disabled' : ''}>Edit connection</button><button id="test-session" ${authBusy || pending || refreshing ? 'disabled' : ''}>Test session</button><button id="sign-out" ${authBusy || pending ? 'disabled' : ''}>Sign out</button></div></section><section class="version-panel" aria-labelledby="current-version-heading" aria-live="polite"><h2 id="current-version-heading">Current Version: ${esc(buildVersion)}</h2><div class="version-card"><h3>Web app</h3><p>This version is served by your Tasks server.</p></div></section>`;
 }
-function taskMenu(taskId,title,details=false) {
-  const key=`options-${taskId}`;
+function taskMenu(taskId,title,details=false,rowId=taskId) {
+  const key=`options-${rowId}`;
   return `<div class="task-menu"><button type="button" class="menu-trigger" data-menu-trigger aria-label="${details?'Task actions':`Options for ${esc(title)}`}" aria-expanded="false" aria-controls="${esc(key)}" data-focus-key="${esc(key)}" ${disabled()}>${icon('more')}</button><div id="${esc(key)}" class="menu-dropdown" hidden>${details?'':`<button data-edit="${esc(taskId)}">Edit task</button>`}<button class="danger-item" data-archive="${esc(taskId)}">${details?'Delete task':'Archive task'}</button></div></div>`;
 }
 function renderToday() {
@@ -259,8 +292,7 @@ function renderToday() {
   const {html,paces}=checklistMarkup(state,{query,writable:writable(),now,
     archiveOpen:searching?searchArchive:completedDisclosure.read(state.date),
     groupOpen:key=>!(searching?searchClosed:groupClosed).has(key)});
-  $('#view').innerHTML=html;
-  $('#completed')?.addEventListener('toggle',event=>{ if (event.target.isConnected) readDisclosure(); });
+  reconcileChecklist($('#view'),html);
   if (paces.length) tickPace(paces,state.date);
 }
 function tickPace(paces,day) {
@@ -269,7 +301,11 @@ function tickPace(paces,day) {
   let wait=deadlinePace(now,[],true).wait;
   for (const {key,dates,hourly} of paces) {
     const node=$(`[data-pace="${key}"]`), info=pacePresentation(now,dates,hourly);
-    if (node) { node.textContent=info.text; node.className=`pace ${info.tone}`; }
+    if (node) {
+      if (node.textContent!==info.text) node.textContent=info.text;
+      const className=`pace ${info.tone}`;
+      if (node.className!==className) node.className=className;
+    }
     wait=Math.min(wait,info.wait);
   }
   paceTimer=setTimeout(()=>{
@@ -277,7 +313,7 @@ function tickPace(paces,day) {
     else tickPace(paces,day);
   },Math.max(1,wait));
 }
-function renderTaskList() {
+function taskListMarkup() {
   const upcoming=view==='upcoming';
   let date='';
   const list=(upcoming?state.upcoming:state.tasks).map(row=>{
@@ -285,9 +321,10 @@ function renderTaskList() {
     if (upcoming && date!==row.dueDate) { date=row.dueDate; heading=`<h2 class="list-heading">${esc(dateLabel(date))}</h2>`; }
     const id=upcoming?row.taskId:row.id, attr=upcoming?'pick':'task-open', key=upcoming?`pick-${row.occurrenceId}`:`task-${id}`;
     const summary=upcoming?upcomingTiming(row,Boolean(row.deadline || taskFor(id)?.completionWindow),state.date):esc(schedule(row));
-    return `${heading}<article class="task-row"><button type="button" class="row-copy row-open" data-${attr}="${esc(upcoming?row.occurrenceId:id)}" data-focus-key="${esc(key)}"><strong>${esc(row.title)}</strong><small>${summary}</small></button>${taskMenu(id,row.title)}</article>`;
+    const rowId=upcoming?row.occurrenceId:id;
+    return `${heading}<article class="task-row" data-row="${esc(rowId)}"><button type="button" class="row-copy row-open" data-${attr}="${esc(rowId)}" data-focus-key="${esc(key)}"><strong>${esc(row.title)}</strong><small>${summary}</small></button>${taskMenu(id,row.title,false,rowId)}</article>`;
   }).join('');
-  $('#view').innerHTML=`<section class="task-page"><h1 tabindex="-1" data-focus-key="heading">${upcoming?'Upcoming':'Routines'}</h1>${list || `<p class="checklist-empty">${upcoming?'Nothing scheduled ahead.':'No routines yet.'}</p>`}</section>`;
+  return `<section class="task-page" id="${upcoming?'upcoming':'routines'}-page"><h1 tabindex="-1" data-focus-key="heading">${upcoming?'Upcoming':'Routines'}</h1>${list || `<p class="checklist-empty">${upcoming?'Nothing scheduled ahead.':'No routines yet.'}</p>`}</section>`;
 }
 const taskFor=id=>state?.tasks.find(t=>t.id===id);
 const currentRows=()=>state?.calendar ?? state?.today ?? [];
@@ -296,10 +333,10 @@ function selectedRow(selection) {
   if (selection.exact) return [...currentRows(),...state.today,...state.upcoming].find(row=>row.occurrenceId===selection.exact) ?? null;
   return (selection.preferUpcoming?state.upcoming.find(row=>row.taskId===selection.id):null) ?? currentRows().find(row=>row.taskId===selection.id && row.dueDate<=state.date && (!row.deadline || row.deadline>state.date)) ?? state.upcoming.find(row=>row.taskId===selection.id) ?? null;
 }
-function renderDetail() {
+function detailMarkup() {
   const row=selectedRow(detail), task=taskFor(detail.id), title=task?.title ?? row?.title;
   const actions=task ? `<div class="detail-actions"><button type="button" class="icon-button" aria-label="Edit task" title="Edit task" data-edit="${esc(task.id)}" data-focus-key="edit" ${disabled()}>${icon('edit')}</button>${taskMenu(task.id,task.title,true)}</div>` : '';
-  $('#view').innerHTML=`<section id="task-details" class="task-page"><div class="page-top"><button type="button" class="task-back" data-task-back>${icon('back')} Back</button>${actions}</div>${title ? `<div class="detail-title${row?.completed?' done-row':''}">${row?taskCheck(row,state,writable()):''}<h1 tabindex="-1" data-focus-key="heading">${esc(title)}</h1></div><section class="schedule-card"><h2>Schedule</h2>${detailSchedule(task,row)}</section>` : '<h1 tabindex="-1" data-focus-key="heading">Task no longer available</h1>'}</section>`;
+  return `<section id="task-details" class="task-page"><div class="page-top"><button type="button" class="task-back" data-task-back>${icon('back')} Back</button>${actions}</div>${title ? `<div class="detail-title${row?.completed?' done-row':''}">${row?taskCheck(row,state,writable()):''}<h1 tabindex="-1" data-focus-key="heading">${esc(title)}</h1></div><section class="schedule-card"><h2>Schedule</h2>${detailSchedule(task,row)}</section>` : '<h1 tabindex="-1" data-focus-key="heading">Task no longer available</h1>'}</section>`;
 }
 function captureOrigin(button,key=button?.dataset.focusKey) {
   readDisclosure();
@@ -471,7 +508,7 @@ function confirmEditorSave() {
   notify(updated?'Task updated.':'Task added.');
   return true;
 }
-async function mutate(path,method,body,afterSuccess,errorTarget,acknowledge) {
+async function mutate(path,method,body,afterSuccess,errorTarget,acknowledge,prepareEdit) {
   if (!connected || pending) return;
   if (!writable()) { refresh(); return; }
   readDisclosure(); mutationVersion++; pending=true; notify(''); render();
@@ -486,14 +523,17 @@ async function mutate(path,method,body,afterSuccess,errorTarget,acknowledge) {
       inspectSessionRevision();
       if (started!==mutationVersion) throw new Error('Connection changed. Verify your tasks before making more changes.');
       await verifyAccount();
-      if (body?.weekdays || typeof body?.completionWindow==='boolean') {
+      if (prepareEdit || body?.weekdays || typeof body?.completionWindow==='boolean') {
         const next=await request(`/api/state?date=${localDate()}`);
         await verifyAccount();
         acceptState(next);
-        if (body.weekdays && state?.supportsWeekdays!==true) throw new Error('This server does not support weekday schedules. Update your Tasks server before saving a weekly schedule.');
-        if (typeof body.completionWindow==='boolean' && state?.supportsCompletionWindows!==true) throw new Error('Update your Tasks server before saving a completion window.');
-        if (body.completionWindow===true && body.repeat==='yearly' && state?.supportsYearlyCompletionWindows!==true) throw new Error('Update your Tasks server before saving a yearly completion window.');
       }
+      // The refresh ahead of this write can be stale or discarded. Build the
+      // edit only after reading the current task under the same cookie lock.
+      if (prepareEdit) prepareEdit(body);
+      if (body?.weekdays && state?.supportsWeekdays!==true) throw new Error('This server does not support weekday schedules. Update your Tasks server before saving a weekly schedule.');
+      if (typeof body?.completionWindow==='boolean' && state?.supportsCompletionWindows!==true) throw new Error('Update your Tasks server before saving a completion window.');
+      if (body?.completionWindow===true && body.repeat==='yearly' && state?.supportsYearlyCompletionWindows!==true) throw new Error('Update your Tasks server before saving a yearly completion window.');
       const result=await request(path,{method,...(body?{body:JSON.stringify(body)}:{})});
       acknowledge?.(result);
       let next=result;
@@ -661,30 +701,30 @@ document.addEventListener('submit', async event => {
 $('#task-form').addEventListener('submit',async event=>{
   event.preventDefault();
   if (!editor || !writable() || editor.acknowledged) return;
-  const body=editorValues(), saved=editor.id && taskFor(editor.id);
-  if (editor.id && !saved) { setError('#form-error','This task no longer exists.'); return; }
-  const window=body.completionWindow===true;
-  delete body.completionWindow;
-  if (body.repeat!=='once' && (window!==Boolean(saved?.completionWindow) || window && body.repeat==='yearly' && saved?.repeat!=='yearly')) body.completionWindow=window;
+  const active=editor, body=editorValues();
   body.title=body.title.trim();
   if (!body.title) { setError('#form-error','Enter a task name.'); $('#title').focus(); return; }
-  if (body.repeat==='weekly') {
-    if (!body.weekdays.length) { setWeekdayError(true); weekdayBoxes[0].focus(); return; }
-    if (saved?.repeat==='weekly' && body.weekdays.join()===(saved.weekdays ?? [weekdayOf(saved.startDate)]).join() && (saved.weekdays || weekdayOf(body.startDate)===weekdayOf(saved.startDate))) delete body.weekdays;
-  }
-  if (saved) for (const key of ['notes','category','priority']) body[key]=saved[key];
-  const active=editor;
+  if (body.repeat==='weekly' && !body.weekdays.length) { setWeekdayError(true); weekdayBoxes[0].focus(); return; }
+  if (!active.id && body.completionWindow===false) delete body.completionWindow;
   setError('#form-error','');
   const ok=await mutate(active.id?`/api/tasks/${encodeURIComponent(active.id)}`:'/api/tasks',active.id?'PUT':'POST',body,()=>{
     if (!confirmEditorSave()) throw new Error('Change received, but the server did not confirm the saved task. Refresh to verify it.');
   },'#form-error',result=>{
     // Use the server's canonical title, but still require the requested schedule on readback.
     if (editor===active && result?.id) editor.acknowledged={id:result.id,body:{...body,title:result.title}};
-  });
+  },active.id ? payload=>{
+    if (editor!==active) throw new Error('The edit is no longer active.');
+    const saved=taskFor(active.id);
+    if (!saved) throw new Error('This task no longer exists.');
+    if (payload.completionWindow===Boolean(saved.completionWindow) && !(payload.completionWindow && payload.repeat==='yearly' && saved.repeat!=='yearly')) delete payload.completionWindow;
+    if (payload.repeat==='weekly' && saved.repeat==='weekly' && payload.weekdays.join()===(saved.weekdays ?? [weekdayOf(saved.startDate)]).join() && (saved.weekdays || weekdayOf(payload.startDate)===weekdayOf(saved.startDate))) delete payload.weekdays;
+    for (const key of ['notes','category','priority']) payload[key]=saved[key];
+  } : undefined);
   if (ok) { scroll.scrollTop=0; focusKey('heading'); }
   else if (!$('#form-error').hidden && editor) $('#form-error').scrollIntoView({block:'nearest'});
 });
 $('#query').addEventListener('input',searchInput);
+$('#view').addEventListener('toggle',event=>{ if (event.target.id==='completed') readDisclosure(); },true);
 $('#repeat').addEventListener('change',updateScheduleDraft);
 $('#completionWindow').addEventListener('change',updateScheduleDraft);
 for (const id of ['#startDate','#interval']) $(id).addEventListener('input',updateScheduleDraft);

@@ -98,6 +98,82 @@ class NativeBurndownRefreshTest {
   assertTrue(fixture.requests.last {it.startsWith("GET /api/burndown?")}.startsWith("GET /api/burndown?range=day&zone="))
  }
 
+ @Test fun heldPollKeepsTodayControlsSteadyAndQueuesCompletion() {
+  fixture.checklistTask=true
+  val records=TestRecords()
+  ProtectedSessionVault(records,KeystoreTokenCipher()).save(Session(fixture.endpoint,"fixture","fixture-token"))
+  lateinit var model: TasksViewModel
+  compose.runOnUiThread {model=TasksViewModel(compose.activity.application,records);model.refresh()}
+  compose.setContent {val state by model.state.collectAsState();TasksTheme {TasksApp(state,model.actions)}}
+  await {model.state.value.snapshot.online}
+  val box=compose.onNodeWithContentDescription("Mark Fixture task done")
+  val add=compose.onNodeWithContentDescription("Add task")
+  val position=box.getUnclippedBoundsInRoot()
+  val gate=CountDownLatch(1)
+  fixture.stateGate=gate
+  compose.runOnIdle {model.refresh()}
+  try {
+   await {fixture.requests.count {it.startsWith("GET /api/state?")}==2}
+   box.assertIsEnabled().assertIsOff()
+   add.assertIsEnabled()
+   assertEquals(position,box.getUnclippedBoundsInRoot())
+   compose.onNodeWithContentDescription("Refreshing tasks").assertDoesNotExist()
+   box.performTouchInput {click()}
+   assertTrue(fixture.requests.none {it.startsWith("POST /api/occurrences/complete")})
+  } finally {gate.countDown();fixture.stateGate=null}
+  await {model.state.value.snapshot.data?.today?.single()?.completed==true}
+  assertEquals(1,fixture.requests.count {it.startsWith("POST /api/occurrences/complete")})
+ }
+
+ @Test fun queuedArchiveDoesNotDeleteTaskRenamedDuringRefresh() {
+  val model=confirmArchiveDuringRefresh {fixture.taskTitle="Renamed fixture task"}
+  assertEquals("No DELETE may use a stale title confirmation",0,archiveRequests())
+  assertFalse(fixture.archived)
+  assertEquals("fixture",model.state.value.snapshot.data?.tasks?.single()?.id)
+  assertEquals("Renamed fixture task",model.state.value.snapshot.data?.tasks?.single()?.title)
+  compose.onNodeWithText("The task was renamed. Cancel and confirm its current title to archive it.").assertIsDisplayed()
+  compose.onNodeWithText("Archive").assertIsNotEnabled()
+  compose.onNodeWithText("Cancel").performClick()
+  compose.onNodeWithText("Renamed fixture task").assertIsDisplayed()
+ }
+
+ @Test fun queuedArchiveStillDeletesTaskWithConfirmedTitle() {
+  val model=confirmArchiveDuringRefresh {}
+  assertEquals(1,archiveRequests())
+  assertTrue(fixture.archived)
+  assertTrue(model.state.value.snapshot.data?.tasks?.isEmpty()==true)
+  compose.onNodeWithText("Archive task?").assertDoesNotExist()
+  compose.onNodeWithContentDescription("Open search").assertIsDisplayed()
+ }
+
+ private fun confirmArchiveDuringRefresh(beforeRelease: ()->Unit): TasksViewModel {
+  fixture.checklistTask=true
+  val records=TestRecords()
+  ProtectedSessionVault(records,KeystoreTokenCipher()).save(Session(fixture.endpoint,"fixture","fixture-token"))
+  lateinit var model: TasksViewModel
+  compose.runOnUiThread {model=TasksViewModel(compose.activity.application,records);model.refresh()}
+  compose.setContent {val state by model.state.collectAsState();TasksTheme {TasksApp(state,model.actions)}}
+  await {model.state.value.snapshot.online}
+  compose.onNodeWithText("Fixture task").performClick()
+  compose.onNodeWithContentDescription("Task actions").performClick()
+  compose.onNodeWithText("Archive task").performClick()
+  val gate=CountDownLatch(1)
+  fixture.stateGate=gate
+  compose.runOnIdle {model.refresh()}
+  try {
+   await {fixture.requests.count {it.startsWith("GET /api/state?")}==2}
+   compose.onNodeWithText("“Fixture task” will leave your active lists. Completion history is retained.").assertIsDisplayed()
+   compose.onNodeWithText("Archive").performClick()
+   await {model.state.value.busy}
+   assertEquals(0,archiveRequests())
+   beforeRelease()
+  } finally {gate.countDown();fixture.stateGate=null}
+  await {!model.state.value.busy}
+  return model
+ }
+
+ private fun archiveRequests()=fixture.requests.count {it.startsWith("DELETE /api/tasks/")}
+
  private fun await(condition: ()->Boolean)=compose.waitUntil(7000,condition)
  private fun metricMatcher(value: Int)=hasText(value.toString()) and hasAnyAncestor(hasTestTag("burndown-metric"))
  private fun metric(value: Int)=compose.onNode(metricMatcher(value))

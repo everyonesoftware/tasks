@@ -215,9 +215,9 @@ private val SystemDueTodayClock = DueTodayClock(ZonedDateTime::now) {delay(it.co
    }
   }
   if(editor || selectedId!=null) {
-   TaskPage(page,editor,editor && original==null,state.busy,writable && task!=null,onBack=::back,
+   TaskPage(page,editor,editor && original==null,state.busy,writable && task!=null,state.refreshing,onBack=::back,
     onEdit={task?.let {edit(it)}},onArchive={archiving=task}) {
-    if(editor) TaskEditor(original,draft,{draft=it},state.busy,state.editorBusy,writable && !pendingCreate && (original==null || task!=null),state.snapshot.error,pendingCreate,data?.supportsWeekdays,data?.supportsCompletionWindows==true,data?.supportsYearlyCompletionWindows==true,data?.date?.let(LocalDate::parse) ?: LocalDate.now(),calendarAvailable=data?.calendar!=null,onRefresh=actions.onRefresh,onDismiss=::back,onSave={ value ->
+    if(editor) TaskEditor(original,draft,{draft=it},state.busy,writable && !pendingCreate && (original==null || task!=null),state.snapshot.error,pendingCreate,data?.supportsWeekdays,data?.supportsCompletionWindows==true,data?.supportsYearlyCompletionWindows==true,data?.date?.let(LocalDate::parse) ?: LocalDate.now(),calendarAvailable=data?.calendar!=null,onRefresh=actions.onRefresh,onDismiss=::back,onSave={ value ->
      val editingTask=original
      if(editingTask==null) createSubmitted=true
      actions.onSave(editingTask,value) {
@@ -235,7 +235,7 @@ private val SystemDueTodayClock = DueTodayClock(ZonedDateTime::now) {delay(it.co
   val activeListState=if(searching) searchState else listState
   val isToday=page=="Today"
   val pullState=rememberPullToRefreshState()
-  val canRefresh=state.session!=null && !state.busy
+  val canRefresh=state.session!=null && !state.busy && !state.refreshing
   val footer: @Composable () -> Unit = {
    NavigationBar(containerColor=Color(0xFF192328)) {
      listOf("Today" to "◉","Upcoming" to "▦","Routines" to "↻").forEach { (label,symbol) ->
@@ -283,10 +283,10 @@ private val SystemDueTodayClock = DueTodayClock(ZonedDateTime::now) {delay(it.co
       TextButton(onClick={edit(null)},enabled=writable) {Text("Add task")}
      }
     }
-    if(state.busy && !(isToday && state.refreshing)) LinearProgressIndicator(Modifier.fillMaxWidth())
+    if(state.busy && !state.refreshing) LinearProgressIndicator(Modifier.fillMaxWidth())
     if(!writable && !state.busy || state.snapshot.error!=null) Row(Modifier.fillMaxWidth().padding(horizontal=16.dp),verticalAlignment=Alignment.CenterVertically) {
      val message=state.snapshot.error ?: "Connection required"
-     Text(if(isToday && canRefresh) "$message\nPull down to retry." else message,color=Mint,modifier=Modifier.weight(1f))
+     Text(if(isToday && state.session!=null) "$message\nPull down to retry." else message,color=Mint,modifier=Modifier.weight(1f))
      if(!isToday) TextButton(onClick=actions.onRefresh,enabled=!state.busy) {Text("Refresh")}
     }
     fun matching(items: List<Occurrence>)=items.mapNotNull {item ->
@@ -384,7 +384,7 @@ private val SystemDueTodayClock = DueTodayClock(ZonedDateTime::now) {delay(it.co
      item(key=CompactNavigationKey) {footer()}
     }
     }
-    if(isToday) PullToRefreshDefaults.Indicator(state=pullState,isRefreshing=state.refreshing,
+    if(isToday || state.refreshing) PullToRefreshDefaults.Indicator(state=pullState,isRefreshing=state.refreshing,
      modifier=Modifier.align(Alignment.TopCenter).semantics {if(state.refreshing) contentDescription="Refreshing tasks"},
      containerColor=Panel,color=Mint)
     }
@@ -405,8 +405,14 @@ private val SystemDueTodayClock = DueTodayClock(ZonedDateTime::now) {delay(it.co
   }
   }
   archiving?.let { value ->
-   AlertDialog(onDismissRequest={if(!state.busy) archiving=null},title={Text("Archive task?")},text={Column {Text("“${value.title}” will leave your active lists. Completion history is retained.");state.snapshot.error?.let {Text(it,color=MaterialTheme.colorScheme.error)}}},
-    confirmButton={TextButton(onClick={actions.onArchive(value) {archiving=null;selectedId=null}},enabled=writable && task!=null) {Text("Archive")}},
+   val archiveError=state.snapshot.error ?: when {
+    data==null -> null
+    task?.id!=value.id -> "This task is no longer available to archive."
+    task.title!=value.title -> "The task was renamed. Cancel and confirm its current title to archive it."
+    else -> null
+   }
+   AlertDialog(onDismissRequest={if(!state.busy) archiving=null},title={Text("Archive task?")},text={Column {Text("“${value.title}” will leave your active lists. Completion history is retained.");archiveError?.let {Text(it,color=MaterialTheme.colorScheme.error)}}},
+    confirmButton={TextButton(onClick={actions.onArchive(value) {archiving=null;selectedId=null}},enabled=writable && task?.id==value.id && task.title==value.title) {Text("Archive")}},
     dismissButton={TextButton(onClick={archiving=null},enabled=!state.busy) {Text("Cancel")}})
   }
  }
@@ -578,7 +584,7 @@ private fun Occurrence.relativeDueSubtitle(snapshotDate: LocalDate, completionWi
  }
 }
 
-@Composable private fun TaskPage(origin: String, editing: Boolean, creating: Boolean, busy: Boolean, canEdit: Boolean, onBack: ()->Unit, onEdit: ()->Unit, onArchive: ()->Unit, content: @Composable ()->Unit) {
+@Composable private fun TaskPage(origin: String, editing: Boolean, creating: Boolean, busy: Boolean, canEdit: Boolean, refreshing: Boolean, onBack: ()->Unit, onEdit: ()->Unit, onArchive: ()->Unit, content: @Composable ()->Unit) {
  var menuOpen by remember {mutableStateOf(false)}
  var restorePencilFocus by remember {mutableStateOf(false)}
  val pencilFocus=remember {FocusRequester()}
@@ -610,7 +616,10 @@ private fun Occurrence.relativeDueSubtitle(snapshotDate: LocalDate, completionWi
     }
    }
    HorizontalDivider(color=ChecklistTrack)
-   content()
+   Box {
+    content()
+    if(refreshing) LinearProgressIndicator(Modifier.align(Alignment.TopCenter).fillMaxWidth().semantics {contentDescription="Refreshing tasks"})
+   }
   }
  }
 }
@@ -670,9 +679,9 @@ private fun Occurrence.relativeDueSubtitle(snapshotDate: LocalDate, completionWi
  }
 }
 
-@Composable private fun TaskEditor(task: Task?, draft: TaskDraft, update: (TaskDraft)->Unit, busy: Boolean, fieldBusy: Boolean, writable: Boolean, networkError: String?, pendingCreate: Boolean, supportsWeekdays: Boolean?, supportsCompletionWindows: Boolean, supportsYearly: Boolean, today: LocalDate, calendarAvailable: Boolean, onRefresh: ()->Unit, onDismiss: ()->Unit, onSave: (TaskDraft)->Unit) {
+@Composable private fun TaskEditor(task: Task?, draft: TaskDraft, update: (TaskDraft)->Unit, busy: Boolean, writable: Boolean, networkError: String?, pendingCreate: Boolean, supportsWeekdays: Boolean?, supportsCompletionWindows: Boolean, supportsYearly: Boolean, today: LocalDate, calendarAvailable: Boolean, onRefresh: ()->Unit, onDismiss: ()->Unit, onSave: (TaskDraft)->Unit) {
  var submitted by remember {mutableStateOf(false)}
- val fieldsEnabled=!fieldBusy && !pendingCreate
+ val fieldsEnabled=!busy && !pendingCreate
  val window=draft.canUseCompletionWindow && draft.completionWindow==true
  val error=draft.error(supportsWeekdays==true,supportsCompletionWindows,supportsYearly)
  val preview=remember(draft,today,calendarAvailable) {draft.schedulePreview(today,calendarAvailable)}

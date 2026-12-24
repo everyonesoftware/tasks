@@ -4,11 +4,6 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TaskActionTest {
- @Test fun idleRefreshKeepsEditorEnabledWhileMutationStillLocksFields() {
-  assertFalse(UiState(busy=true,refreshing=true).editorBusy)
-  assertTrue(UiState(busy=true).editorBusy)
-  assertFalse(UiState().editorBusy)
- }
  @Test fun refreshedDetailsReplaceRemovedOccurrenceWithActualOriginsSchedule() {
   val data=parseState(RepositoryTest.FIXTURE);val old=data.today.single()
   val today=old.copy(occurrenceId="new-today",dueDate="2026-11-13",overdue=true)

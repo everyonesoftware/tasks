@@ -25,12 +25,14 @@ test('new and edit submit actions keep distinct labels', () => {
  assert.match(screen, /Text\(if\(.+\) "Add task" else "Save changes"\)/);
  assert.ok(!screen.includes('"Save task"'));
 });
-test('idle refresh keeps editor fields enabled without bypassing write gate', () => {
+test('task refresh does not mark the workspace busy and queued writes wait for readback', () => {
  const model=readFileSync(new URL('../../apps/android/app/src/main/java/com/everyonesoftware/daymark/MainActivity.kt', import.meta.url), 'utf8');
- assert.ok(model.includes('copy(busy=true,refreshing=true)'), 'refresh remains busy but is classified');
- assert.ok(model.includes('if(mutable.value.busy || !repo.snapshot.online) return'), 'write gate still includes refresh');
- assert.ok(screen.includes('state.editorBusy'), 'editor uses mutation busy for fields');
- assert.ok(screen.includes('state.snapshot.online && !state.busy'), 'save gate still includes refresh');
+ const refresh=model.slice(model.indexOf(' fun refresh('),model.indexOf(' private fun write('));
+ const write=model.slice(model.indexOf(' private fun write('),model.indexOf(' private fun occurrence('));
+ assert.doesNotMatch(refresh,/busy\s*=\s*true/,'read-only refresh must not disable task controls');
+ assert.match(refresh,/manual.*copy\(refreshing=true\)/,'only an explicit refresh shows feedback');
+ assert.match(write,/join\(\)[\s\S]*repo\.write\(/,'queued mutations wait for the readback');
+ assert.ok(screen.includes('state.snapshot.online && !state.busy'), 'task controls stay gated during mutations');
 });
 test('task activation opens a dedicated page, never a task dialog', () => {
  assert.ok(screen.includes('TaskPage('));

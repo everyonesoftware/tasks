@@ -64,7 +64,7 @@ class TasksScreenTest {
   var refreshes=0
   compose.setContent {TasksTheme {TasksScreen(state.value,Actions(onRefresh={
    refreshes++
-   state.value=state.value.copy(busy=true,refreshing=true)
+   state.value=state.value.copy(refreshing=true)
   }))}}
   val list=compose.onNode(hasScrollAction())
   compose.onNodeWithText("Refresh").assertDoesNotExist()
@@ -794,15 +794,15 @@ class TasksScreenTest {
   compose.onNodeWithText("Task name").assertTextContains("Unsaved draft")
   compose.runOnIdle {assertEquals(1,saves)}
  }
- @Test fun focusedEditorKeepsFocusAndDraftThroughIdleRefreshButCannotWrite() {
+ @Test fun focusedEditorKeepsFocusAndDraftThroughRefresh() {
   val task=task();val online=ui(fixture(listOf(task),listOf(occurrence(task))));val state=mutableStateOf(online);var saves=0
   compose.setContent {TasksTheme {TasksScreen(state.value,Actions(onSave={_,_,_ ->saves++}))}}
   compose.onNodeWithText(task.title).performScrollTo().performClick();openEdit()
   compose.onNodeWithText("Task name").performClick().performTextReplacement("Typing")
   compose.onNodeWithText("Task name").assertIsFocused()
-  compose.runOnIdle {state.value=online.copy(busy=true,refreshing=true)}
+  compose.runOnIdle {state.value=online.copy(refreshing=true)}
   compose.onNodeWithText("Task name").assertIsEnabled().assertIsFocused().performTextInput(" during refresh")
-  compose.onNodeWithText("Save changes").assertIsNotEnabled()
+  compose.onNodeWithText("Save changes").assertIsEnabled()
   compose.runOnIdle {state.value=online}
   compose.onNodeWithText("Task name").assertIsFocused().assertTextContains("Typing during refresh")
   compose.runOnIdle {assertEquals(0,saves);state.value=online.copy(busy=true)}

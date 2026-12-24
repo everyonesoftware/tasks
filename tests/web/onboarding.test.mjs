@@ -17,9 +17,13 @@ async function browser(fetcher) {
   const nodes=new Map(), events=new Map(), windowEvents=new Map();
   const dynamic=new Set();
   class Element {
-    constructor(id='',tag='div') { this.id=id;this.tag=tag;this.value='';this.hidden=false;this.disabled=false;this.dataset={};this._html='';this.textContent='';this.classList={toggle(){}}; }
+    constructor(id='',tag='div') { this.id=id;this.tag=tag;this.value='';this.hidden=false;this.disabled=false;this.dataset={};this._html='';this.children=[];this.textContent='';this.classList={toggle(){}}; }
+    get firstChild(){return this.children[0] ?? null;}
     set innerHTML(html) {
       this._html=html;
+      if(this.id==='navigation') this.children=[...html.matchAll(/data-view="([^"]+)"/g)].map(([,view])=>{
+        const button=new Element('','button');button.dataset.view=view;return button;
+      });
       if(this.id!=='view') return;
       for(const id of dynamic) nodes.delete(id);dynamic.clear();
       for(const match of html.matchAll(/<(\w+)\b([^>]*\bid="([^"]+)"[^>]*)>/g)) {
@@ -31,6 +35,7 @@ async function browser(fetcher) {
     get innerHTML(){return this._html;}
     replaceChildren(){this.innerHTML='';}
     removeAttribute(name){delete this[name];}
+    getAttribute(name){return this[name] ?? null;}
     setAttribute(name,value){this[name]=value;}
     toggleAttribute(name,yes){if(yes)this[name]='';else delete this[name];}
     querySelectorAll(){return this.id==='burndown'?[]:[...dynamic].map(id=>nodes.get(id)).filter(node=>['input','button'].includes(node.tag));}

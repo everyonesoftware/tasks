@@ -91,7 +91,7 @@
           <Button x:Name="RefreshTasks" Style="{StaticResource HeaderButton}" AutomationProperties.Name="Refresh tasks" ToolTipService.ToolTip="Refresh tasks">
             <Grid>
               <FontIcon x:Name="RefreshTasksIcon" FontFamily="Segoe MDL2 Assets" Glyph="&#xE72C;" FontSize="18" />
-              <ProgressRing x:Name="RefreshTasksProgress" Visibility="Collapsed" Width="18" Height="18" Foreground="{StaticResource Mint}" AutomationProperties.AccessibilityView="Raw" />
+              <ProgressRing x:Name="RefreshTasksProgress" IsActive="False" Visibility="Collapsed" Width="18" Height="18" Foreground="{StaticResource Mint}" AutomationProperties.AccessibilityView="Raw" />
             </Grid>
           </Button>
           <Button x:Name="SettingsNav" Style="{StaticResource HeaderButton}" AutomationProperties.Name="Settings" ToolTipService.ToolTip="Settings"><FontIcon FontFamily="Segoe MDL2 Assets" Glyph="&#xE713;" FontSize="18" /></Button>

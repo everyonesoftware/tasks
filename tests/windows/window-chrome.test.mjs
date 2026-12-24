@@ -81,9 +81,11 @@ test('header has matching icon-only commands with Burndown immediately after Add
 
 test('toolbar refresh uses the guarded task refresh without a success banner', () => {
   const code = read('Tasks.App/MainWindow.cs');
+  assert.match(read('Tasks.App/Shell.xaml'), /x:Name="RefreshTasksProgress"[^>]*IsActive="False"[^>]*Visibility="Collapsed"/);
   assert.match(code, /Find<Button>\("RefreshTasks"\)\.Click \+= async \(_, _\) => await RefreshTasksAsync\(\)/);
   const handler = code.match(/private async Task RefreshTasksAsync\(\)\s*\{([\s\S]*?)\r?\n    }/)?.[1] ?? '';
   assert.match(handler, /if \(!CanAct \|\| workspace.Mode != "list" \|\| page == "settings"\) return;/);
-  assert.match(handler, /await RunAsync\(ct => client.RefreshAsync\(Today, ct\)\);/);
+  assert.doesNotMatch(handler, /RunAsync|SetBusy|\.Focus\(/);
+  assert.match(handler, /RefreshStateAsync\(/);
   assert.match(handler, /finally/);
 });

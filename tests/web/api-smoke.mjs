@@ -19,7 +19,7 @@ for (const username of ['acceptance', 'second']) {
   const result = spawnSync(binary, ['create-user', '--db', db, '--username', username, '--password-stdin'], {input:password+'\n', encoding:'utf8'});
   assert.equal(result.status, 0, result.stderr);
 }
-try {
+acceptance: try {
   apiProcess = spawn(binary, ['serve', '--port', '0', '--db', db, '--web-root', resolve('apps/web')], {stdio:['ignore','pipe','pipe']});
   let startup = '', apiErrors = '';
   apiProcess.stdout.on('data', chunk => startup += chunk);
@@ -103,15 +103,28 @@ try {
   const wait=(expression)=>waitFor(()=>js(expression),expression);
   async function navigate() {
     await cdp('Page.navigate',{url:origin});
-    await wait("document.readyState==='complete' && !!document.querySelector('#auth-form,#checklist')");
+    try { await wait("document.readyState==='complete' && !!document.querySelector('#auth-form,#checklist')"); }
+    catch (error) {
+      const diagnostics=await js("({ready:document.readyState,actions:!!document.querySelector('#add-task'),busy:document.querySelector('#view')?.getAttribute('aria-busy'),retry:!!document.querySelector('#retry'),checking:!!document.querySelector('.welcome-screen'),chartRound:window.chartTestRound})");
+      throw new Error(`${error.message}; browser=${JSON.stringify(diagnostics)}; runtime=${JSON.stringify(runtimeErrors)}`,{cause:error});
+    }
   }
   async function login(username,passphrase=password,sessionId) {
     await js(`document.querySelector('#username').value=${JSON.stringify(username)};document.querySelector('#password').value=${JSON.stringify(passphrase)};document.querySelector('#auth-form').requestSubmit()`,sessionId);
   }
   await cdp('Page.bringToFront');
-  await cdp('Network.enable');await cdp('Runtime.enable');
+  await cdp('Page.enable');await cdp('Network.enable');await cdp('Runtime.enable');
   await cdp('Fetch.enable',{patterns:[{urlPattern:'*/health',requestStage:'Request'}]});
+  const {identifier:pollScript}=await cdp('Page.addScriptToEvaluateOnNewDocument',{source:`(() => {
+    const originalSetInterval=window.setInterval.bind(window);
+    window.setInterval=(callback,ms,...args)=>{
+      if (ms===30000) window.advanceChecklistPoll=()=>window.setTimeout(callback,0,...args);
+      return originalSetInterval(callback,ms,...args);
+    };
+  })()`});
   await navigate();
+  assert.equal(await js('typeof window.advanceChecklistPoll'),'function','production poll was registered');
+  await cdp('Page.removeScriptToEvaluateOnNewDocument',{identifier:pollScript});
   assert.equal(await js('document.title'), 'Tasks');
   assert.deepEqual(await js(`(async () => ({
     installMetadata: !!document.querySelector('link[rel~=manifest], link[rel^=apple-touch-icon], meta[name^=apple-mobile-web-app-], meta[name=mobile-web-app-capable], meta[name=theme-color]'),
@@ -225,6 +238,169 @@ try {
   assert.deepEqual(await rails(),[['today',0,4],['soon',1,3],['later',0,3]]);
   checks.push('real calendar cohort, overdue first, day 7/8 boundary and no 30-day cutoff, prior-day completion denominator, no future expansion');
 
+  await cdp('Emulation.setDeviceMetricsOverride',{width:390,height:420,deviceScaleFactor:1,mobile:true});
+  await cdp('Fetch.enable',{patterns:[{urlPattern:'*/api/state?*',requestStage:'Response'}]});
+  const stableCheck=check(`${overdue.id}@${dateAt(-35)}`), changedRow=pick(`${near.id}@${today}`);
+  const refreshHeld=async (during,{poll=false}={})=>{
+    heldAccountRead=null; holdAccountRead=true;
+    try {
+      await js(poll?"window.advanceChecklistPoll()":"window.dispatchEvent(new Event('focus'))");
+      await waitFor(()=>heldAccountRead,`held real ${poll?'periodic':'focus'} state response`);
+      await during();
+    } finally {
+      holdAccountRead=false;
+      if (heldAccountRead) await cdp('Fetch.continueRequest',{requestId:heldAccountRead});
+    }
+    await wait("document.querySelector('#view').getAttribute('aria-busy')==='false'");
+  };
+  try {
+    await click('#completed summary');
+    await click('[data-group-toggle=later]');
+    const captureRefreshNodes=`window.refreshNodes={
+      checklist:document.querySelector('#checklist'),
+      nav:document.querySelector('[data-view=today]'),
+      checkbox:document.querySelector(${JSON.stringify(stableCheck)}),
+      changed:document.querySelector(${JSON.stringify(changedRow)}),
+      rail:document.querySelector('[data-group=soon] progress'),
+      archive:document.querySelector('#completed'),
+      group:document.querySelector('#group-later')
+    };`;
+    await js(`${captureRefreshNodes}
+      const scroller=document.querySelector('#scroll');
+      refreshNodes.checkbox.focus({preventScroll:true});
+      scroller.scrollTop=80; refreshNodes.top=scroller.scrollTop;
+      window.refreshMutations=0;
+      window.refreshObserver=new MutationObserver(records=>refreshMutations+=records.length);
+      refreshObserver.observe(refreshNodes.checklist,{subtree:true,childList:true,attributes:true,characterData:true});`);
+    assert.ok(await js('refreshNodes.top>0'));
+    const assertStable=async label=>assert.deepEqual(await js(`({
+      live:Object.values(refreshNodes).filter(value=>value instanceof Node).every(node=>node.isConnected),
+      focus:document.activeElement===refreshNodes.checkbox,
+      scroll:document.querySelector('#scroll').scrollTop===refreshNodes.top,
+      active:!refreshNodes.checkbox.disabled && !document.querySelector('#add-task').disabled,
+      disclosure:refreshNodes.archive.open && refreshNodes.group.hidden
+    })`),{live:true,focus:true,scroll:true,active:true,disclosure:true},label);
+    await refreshHeld(async()=>{
+      assert.equal(await js("document.querySelector('#view').getAttribute('aria-busy')"),'true');
+      await assertStable('while real state response is held');
+    });
+    await assertStable('after identical state response');
+    assert.equal(await js('refreshMutations'),0,'identical refresh makes no checklist DOM writes');
+    await js('refreshObserver.disconnect()');
+
+    const changedTitle='Window 1 (changed remotely)';
+    const {title:oldTitle,notes,category,repeat,interval,startDate,priority}=near;
+    await api(`/api/tasks/${near.id}`,{title:changedTitle,notes,category,repeat,interval,startDate,priority,completionWindow:true},token,'PUT');
+    await refreshHeld(async()=>{
+      await assertStable('while changed state response is held');
+      assert.equal(await js("refreshNodes.changed.querySelector('strong').textContent"),oldTitle);
+    },{poll:true});
+    await assertStable('after changed state response');
+    assert.equal(await js("refreshNodes.changed.querySelector('strong').textContent"),changedTitle);
+    assert.deepEqual(await rails(),[['today',0,4],['soon',1,3],['later',0,3]],'remote rename leaves pace rails unchanged');
+    await api(`/api/tasks/${near.id}`,{title:oldTitle,notes,category,repeat,interval,startDate,priority,completionWindow:true},token,'PUT');
+    await refreshBrowser();
+    await click('#completed summary');
+    await click('[data-group-toggle=later]');
+    await js("document.querySelector('#scroll').scrollTop=0");
+    checks.push('held focus and periodic refreshes preserve checklist nodes, focus, scroll, disclosure and controls; identical refresh makes no checklist writes and remote rename updates in place');
+
+    const stablePage=async (selector,label)=>{
+      await js(`window.refreshControl=document.querySelector(${JSON.stringify(selector)});refreshControl.focus()`);
+      await refreshHeld(async()=>{
+        assert.ok(await js('refreshControl.isConnected && document.activeElement===refreshControl && !refreshControl.disabled'),`${label} control while held`);
+      });
+      assert.ok(await js('refreshControl.isConnected && document.activeElement===refreshControl && !refreshControl.disabled'),`${label} control after identical refresh`);
+    };
+    await click('[data-view=upcoming]');
+    const upcoming=pick(`${future.id}@${dateAt(1)}`);
+    await stablePage(upcoming,'Upcoming');
+    const upcomingTrigger=`${upcoming} + .task-menu [data-menu-trigger]`;
+    await enterOn(upcomingTrigger,'Enter');
+    await js(`{
+      const trigger=document.querySelector(${JSON.stringify(upcomingTrigger)});
+      window.upcomingRefresh={trigger,menu:trigger.nextElementSibling,action:document.activeElement};
+    }`);
+    const upcomingMenuIsStable=()=>js("upcomingRefresh.trigger.isConnected && !upcomingRefresh.menu.hidden && upcomingRefresh.action.isConnected && upcomingRefresh.action.matches('[data-edit]') && document.activeElement===upcomingRefresh.action");
+    const remoteUpcomingTitle='Future window (changed remotely)';
+    const {title:originalUpcomingTitle, notes:upcomingNotes, category:upcomingCategory, repeat:upcomingRepeat, interval:upcomingInterval, startDate:upcomingStart, priority:upcomingPriority}=futureWindow;
+    const upcomingFields={notes:upcomingNotes,category:upcomingCategory,repeat:upcomingRepeat,interval:upcomingInterval,startDate:upcomingStart,priority:upcomingPriority,completionWindow:true};
+    await api(`/api/tasks/${futureWindow.id}`,{...upcomingFields,title:remoteUpcomingTitle},token,'PUT');
+    await refreshHeld(async()=>assert.ok(await upcomingMenuIsStable(),'Upcoming menu and action stay active while changed refresh is held'));
+    const otherUpcoming=pick(`${futureWindow.id}@${dateAt(1)}`);
+    assert.equal(await js(`document.querySelector(${JSON.stringify(otherUpcoming)}).querySelector('strong').textContent`),remoteUpcomingTitle);
+    assert.ok(await upcomingMenuIsStable(),'changed refresh retains unaffected Upcoming menu and focused action');
+    await key('Escape');
+    await api(`/api/tasks/${futureWindow.id}`,{...upcomingFields,title:originalUpcomingTitle},token,'PUT');
+    await refreshBrowser();
+    checks.push('changed Upcoming refresh preserves an unaffected menu and its focused keyboard action');
+    await click('[data-view=routines]');
+    const routine=select('task-open',overdue.id);
+    await stablePage(routine,'Routines');
+    const routineTrigger=`${routine} + .task-menu [data-menu-trigger]`;
+    await enterOn(routineTrigger,'Enter');
+    await js(`{
+      const trigger=document.querySelector(${JSON.stringify(routineTrigger)});
+      window.routineRefresh={trigger,row:trigger.closest('article'),menu:trigger.nextElementSibling,action:document.activeElement};
+    }`);
+    const routineState=()=>js(`({
+      same: [routineRefresh.row,routineRefresh.trigger,routineRefresh.menu,routineRefresh.action].every(node=>node.isConnected),
+      open: !routineRefresh.menu.hidden && routineRefresh.trigger.getAttribute('aria-expanded')==='true',
+      focused: document.activeElement===routineRefresh.action && routineRefresh.action.matches('[data-edit]')
+    })`);
+    const expectedRoutine={same:true,open:true,focused:true};
+    assert.deepEqual(await routineState(),expectedRoutine,'keyboard opens the original Routine menu and focuses Edit');
+    await api(`/api/tasks/${near.id}`,{title:changedTitle,notes,category,repeat,interval,startDate,priority,completionWindow:true},token,'PUT');
+    await refreshHeld(async()=>assert.deepEqual(await routineState(),expectedRoutine,'Routine menu and action stay active while changed refresh is held'));
+    const otherRoutine=select('task-open',near.id);
+    assert.equal(await js(`document.querySelector(${JSON.stringify(otherRoutine)}).querySelector('strong').textContent`),changedTitle,'unrelated Routine actually refreshes');
+    assert.deepEqual(await routineState(),expectedRoutine,'changed refresh retains unaffected Routine row, open menu and focused action');
+    await key('Enter');
+    assert.equal(await js("document.querySelector('#task-editor').hidden ? null : document.querySelector('#title').value"),overdue.title,'focused menu action still edits the original task');
+    await key('Escape');
+    await click('#task-details [data-task-back]');
+    await api(`/api/tasks/${near.id}`,{title:oldTitle,notes,category,repeat,interval,startDate,priority,completionWindow:true},token,'PUT');
+    await refreshBrowser();
+    checks.push('changed Routines refresh preserves an unaffected menu and its focused keyboard action');
+    await click(routine);
+    await click('#task-details [data-menu-trigger]');
+    await stablePage('#task-details [data-archive]','details overflow');
+    await key('Escape');
+    await click('#settings');
+    await stablePage('#test-session','Settings');
+    await click('[data-view=today]');
+    checks.push('identical responses keep active controls in Upcoming, Routines, task details overflow and Settings');
+
+    // The old response is already on the wire when another client changes hidden fields.
+    await click(pick(`${overdue.id}@${dateAt(-35)}`));
+    await click('#task-details [data-edit]');
+    const draftTitle='Return spare key (edited locally)';
+    const remoteFields={notes:'Changed remotely',category:'Concurrent edit',priority:2};
+    await js(`document.querySelector('#title').value=${JSON.stringify(draftTitle)}`);
+    await refreshHeld(async()=>{
+      await api(`/api/tasks/${overdue.id}`,{title:overdue.title,repeat:overdue.repeat,interval:overdue.interval,startDate:overdue.startDate,...remoteFields},token,'PUT');
+      await enterOn('#save-task','Enter');
+      await wait("navigator.locks.query().then(({pending})=>pending.some(lock=>lock.name==='tasks-cookie-write'))");
+      assert.equal((await todayState()).tasks.find(task=>task.id===overdue.id).title,overdue.title,'Save waits behind the held refresh');
+    });
+    const edited=(await todayState()).tasks.find(task=>task.id===overdue.id);
+    const savedFields=({title,notes,category,priority})=>({title,notes,category,priority});
+    assert.deepEqual(savedFields(edited),{title:draftTitle,...remoteFields},'queued Save must preserve the latest hidden fields');
+    assert.equal(await js("document.querySelector('#task-details h1')?.textContent"),draftTitle);
+    await api(`/api/tasks/${overdue.id}`,{title:overdue.title,repeat:overdue.repeat,interval:overdue.interval,startDate:overdue.startDate,notes:overdue.notes,category:overdue.category,priority:overdue.priority},token,'PUT');
+    await click('#task-details [data-task-back]');
+    await refreshBrowser();
+    checks.push('keyboard Save queued behind refresh preserves remotely changed hidden fields on exact API readback');
+  } finally {
+    await cdp('Fetch.disable');
+    await cdp('Emulation.clearDeviceMetricsOverride');
+  }
+
+  if (process.argv.includes('--refresh-only')) {
+    assert.deepEqual(runtimeErrors,[]);
+    console.log(JSON.stringify({passed:true,scope:'Refresh checks against actual Go API and Chromium',checks},null,2));
+    break acceptance;
+  }
   const captureDetails=[];
   for (const [width,height] of [[320,540],[1440,850]]) {
     await cdp('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:width<620});
@@ -527,8 +703,8 @@ try {
       await js("document.querySelector('#edit-connection').click()",sessionId);
       await waitInTab("!!document.querySelector('#auth-form')",'second-tab sign-in form');
     };
-    const holdRefresh=async draft=>{
-      await click('#add-task');
+    const holdRefresh=async (draft,openEditor=()=>click('#add-task'))=>{
+      await openEditor();
       heldAccountRead=null; holdAccountRead=true;
       await js(`document.querySelector('#title').value=${JSON.stringify(draft)};window.dispatchEvent(new Event('focus'))`);
       await waitFor(()=>heldAccountRead,'held state response in original tab');
@@ -544,12 +720,22 @@ try {
     await waitInTab("document.querySelector('#view')?.textContent.includes('Weekly acceptance')",'second tab loaded original account');
     await prepareSwitch();
     await cdp('Fetch.enable',{patterns:[{urlPattern:'*/api/state?*',requestStage:'Response'}]});
-    await holdRefresh('Private unsaved draft');
+    const weeklyBeforeSwitch=(await todayState()).tasks.find(task=>task.title==='Weekly acceptance');
+    await holdRefresh('Private unsaved edit',async()=>{
+      await click('[data-view=routines]');
+      await click(select('task-open',weeklyBeforeSwitch.id));
+      await click('#task-details [data-edit]');
+    });
     await queueSwitch('second','acceptance');
+    weeklyWrites=[];
+    await enterOn('#save-task','Enter');
+    await waitFor(()=>js("navigator.locks.query().then(({pending})=>pending.filter(lock=>lock.name==='tasks-cookie-write').length===2)"),'stale edit queued behind the account switch');
     await cdp('Fetch.continueRequest',{requestId:heldAccountRead});
     await waitForSwitch('Second account only');
     await wait("document.querySelector('#view').textContent.includes('Second account only') && document.querySelector('#view').getAttribute('aria-busy')==='false'");
     assert.ok(await js("document.querySelector('#task-editor').hidden && document.querySelector('#title').value===''"),'the replaced account must not retain the private draft');
+    assert.deepEqual(weeklyWrites,[],'a stale edit sends no PUT');
+    assert.deepEqual((await todayState()).tasks.find(task=>task.id===weeklyBeforeSwitch.id),weeklyBeforeSwitch);
 
     await prepareSwitch();
     await holdRefresh('Wrong account draft');
@@ -569,7 +755,7 @@ try {
     await cdp('Fetch.disable');
     await cdp('Target.closeTarget',{targetId:switchTarget});
   }
-  checks.push('held refresh serializes real second-tab cookie changes; account replacement clears drafts and rejects a queued stale create');
+  checks.push('held refresh serializes real second-tab cookie changes; account replacement clears drafts and rejects queued stale edits and creates');
   const dayNames=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
   const weekdaySelector='#weekdays input[type=checkbox]';
   const selectedDays=()=>js(`Array.from(document.querySelectorAll('${weekdaySelector}:checked'), box=>box.getAttribute('aria-label'))`);

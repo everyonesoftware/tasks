@@ -77,7 +77,10 @@ test('idle editor is separate from network operations and both monitor triggers 
     'An idle workspace draft must not hold the network operation gate');
   const timer = code.slice(code.indexOf('refreshTimer.Tick'), code.indexOf('root.Loaded'));
   const activation = code.slice(code.indexOf('Activated +='), code.indexOf('Closed +='));
-  for (const monitor of [timer, activation]) assert.match(monitor, /allowDuringEditor: true/);
+  for (const monitor of [timer, activation]) assert.match(monitor, /RefreshInBackgroundAsync\(\)/);
+  const refresh = code.slice(code.indexOf('private async Task RefreshInBackgroundAsync'), code.indexOf('private static bool SameState'));
+  assert.match(refresh, /await client\.RefreshAsync\(date, lifetime.Token\)/);
+  assert.doesNotMatch(refresh, /RunAsync\(|SetBusy\(|operations.IsEditorOpen|RefreshTasksProgress/);
   assert.match(code, /operations\.SetConnected\(connected\)/);
   assert.match(code, /editorSubmission: true/);
   assert.match(code, /if \(!saved\)\s*\{[\s\S]*?return;/);

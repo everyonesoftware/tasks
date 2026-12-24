@@ -6,7 +6,7 @@ const code = app('MainWindow.cs');
 const xaml = app('Shell.xaml');
 
 test('Today puts the effective due label below the title, including tasks due today', () => {
-  assert.match(code, /rows\.Children\.Add\(OccurrenceRow\(occurrence, ChecklistMetadata\(state, occurrence\)/);
+  assert.match(code, /var metadata = ChecklistMetadata\(state, occurrence\);[\s\S]*?OccurrenceRow\(occurrence, metadata, checklist: true/);
   const row = code.slice(code.indexOf('private static Button Row('));
   assert.match(row, /new StackPanel \{[^\n]*Children = \{ titleText \} \}/);
   assert.match(row, /body\.Children\.Add\(label\)/);
@@ -14,9 +14,10 @@ test('Today puts the effective due label below the title, including tasks due to
 });
 
 test('Today pending and history and Upcoming use the snapshot-relative effective due subtitle', () => {
-  assert.match(code, /history\.Children\.Add\(OccurrenceRow\(occurrence, ChecklistMetadata\(state, occurrence\)/);
-  const upcoming = code.slice(code.indexOf('if (page == "upcoming")'), code.indexOf('if (page == "routines")'));
-  assert.match(upcoming, /OccurrenceRow\(occurrence, ChecklistMetadata\(state, occurrence\)/);
+  assert.match(code, /SyncChildren\(history\.Children, Rows\(showCompleted \? shownCompleted : \[\]\)\)/);
+  assert.match(code, /SyncChildren\(view\.Rows\.Children, Rows\(pending, group.Kind\)\)/);
+  const upcoming = code.slice(code.indexOf('if (listing && page == "upcoming")'), code.indexOf('if (listing && page == "routines")'));
+  assert.match(upcoming, /ChecklistMetadata\(state, occurrence\)[\s\S]*?OccurrenceRow\(view.Occurrence!, view.Metadata\)/);
   assert.match(code, /CalendarChecklist\.FormatDue\(state\.Date, due\)/);
 });
 
