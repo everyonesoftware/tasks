@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Tasks — Burndown mockup</title>
+<style>
+:root{color-scheme:dark;font:14px/1.45 'Segoe UI',sans-serif;background:#141d21;color:#edf2ed;--slate:#202b30;--nav:#192328;--panel:#243238;--line:#3b4b50;--mint:#bedfc7;--muted:#b2c0c0;--amber:#ffd18e;--scale:.5;--phone-w:195px;--phone-h:433.333px}
+*{box-sizing:border-box}body,h1,h2,h3,p,figure{margin:0}button,input{font:inherit;color:inherit}button{border:0;background:none;cursor:pointer}button:disabled{cursor:default}button:enabled:hover{background:#ffffff10}button:focus-visible,input:focus-visible{outline:2px solid var(--mint);outline-offset:-2px}[hidden]{display:none!important}.defs{position:absolute;width:0;height:0;overflow:hidden}.glyph{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}.logo{fill:var(--mint);stroke:none;width:23px;height:23px}
+.viewer{max-width:1360px;margin:auto;padding:25px clamp(12px,3vw,42px) 30px}.review{display:flex;align-items:end;justify-content:space-between;flex-wrap:wrap;gap:13px;margin-bottom:20px}.review h1{font-size:24px;font-weight:650}.review p{color:var(--muted);margin-top:3px}.mode,.ranges{display:flex;flex-wrap:wrap;gap:2px;background:var(--nav);border:1px solid var(--line);padding:3px;border-radius:8px;width:fit-content}.mode button,.ranges button{border-radius:5px;color:var(--muted);padding:5px 10px;white-space:nowrap}.mode button[aria-pressed=true],.ranges button[aria-pressed=true]{color:var(--mint);background:#344b41;font-weight:600}.board{display:grid;grid-template-columns:minmax(0,1fr) max-content;align-items:start;gap:22px}.board[data-mode=desktop],.board[data-mode=phone]{grid-template-columns:minmax(0,1fr)}.board[data-mode=phone] .android-demo{justify-self:center}.board:not([data-mode]) .android-demo,.board[data-mode=both] .android-demo{width:max-content;min-width:195px}.label{font-size:13px;font-weight:600;color:var(--muted);margin-bottom:7px;letter-spacing:.035em}.demo{min-width:0}.windows{border:1px solid #46595e;border-radius:9px;height:666px}.app{background:var(--slate);overflow:hidden;display:flex;flex-direction:column}.caption{height:26px;display:flex;justify-content:flex-end;align-items:center;color:var(--muted);font-size:13px}.caption span{width:43px;text-align:center}.head{display:flex;align-items:center;gap:9px;min-height:47px;padding:4px 12px;border-bottom:1px solid var(--line);flex:none}.head b{margin-right:auto;font-size:19px;font-weight:650}.tools{display:flex;align-items:center;gap:5px}.icon{display:grid;place-items:center;width:34px;height:34px;padding:0;border-radius:5px;color:var(--mint)}.icon[aria-pressed=true]{background:#344b41}.head .icon[aria-pressed=true]:hover{background:#40594e}.body{display:flex;flex:1;min-height:0}.side{flex:0 0 145px;background:var(--nav);padding:9px 6px}.navitem{display:flex;align-items:center;gap:8px;width:100%;padding:6px 8px;min-height:35px;text-align:left;border-radius:5px;color:var(--muted);white-space:nowrap}.navitem[aria-current]{background:#344b41;color:var(--mint)}.navitem .glyph{width:18px;height:18px}.pages{min-width:0;flex:1;display:grid;grid-template-rows:minmax(0,1fr)}.page{min-height:0;overflow:auto;scrollbar-color:#55686d transparent}.content{padding:17px clamp(14px,2vw,27px) 20px;max-width:1080px;margin:auto}.subnav{display:inline-flex;align-items:center;gap:7px;min-height:30px;color:var(--mint);border-radius:5px;padding:0 7px 0 2px;margin-bottom:5px}.subnav .glyph{width:17px;height:17px}.page h2{font:400 36px/1.14 Georgia,serif}.intro{margin-top:6px;color:var(--muted)}.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:15px 17px 13px;margin-top:15px}.card-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}.metric{display:flex;align-items:baseline;gap:9px;color:var(--muted)}.metric strong{font-size:34px;line-height:1.1;font-weight:650;color:var(--mint);font-variant-numeric:tabular-nums}.unit{font-size:12px;color:var(--muted);margin-top:14px}.chart{margin-top:4px}.plot-row{display:grid;grid-template-columns:23px minmax(0,1fr);gap:5px}.y{display:flex;flex-direction:column;justify-content:space-between;align-items:flex-end;color:var(--muted);font-size:12px;line-height:1;transform:translateY(-6px);height:calc(100% + 12px);padding-right:2px}.y span:last-child{margin-bottom:0}.plot{position:relative;height:190px;cursor:crosshair;background:repeating-linear-gradient(to bottom,var(--line) 0 1px,transparent 1px 25%);border-bottom:1px solid var(--line);border-left:1px solid var(--line);touch-action:pan-y}.graph{display:block;width:100%;height:100%;overflow:visible;pointer-events:none}.graph-fill{fill:#bedfc712}.graph-line{stroke:var(--mint);stroke-width:2.4;stroke-linejoin:round;fill:none;vector-effect:non-scaling-stroke}.probe{position:absolute;inset-block:0;left:var(--px,100%);border-left:1px dashed #a4b4b4;pointer-events:none}.dot{position:absolute;top:var(--py,66.6667%);left:var(--px,100%);transform:translate(-50%,-50%);width:10px;height:10px;border-radius:50%;background:var(--mint);border:2px solid var(--panel);box-shadow:0 0 0 1px var(--mint);pointer-events:none}.x{margin:8px 0 0 28px;display:flex;justify-content:space-between;color:var(--muted);font-size:12px}.x span.is-now{color:var(--mint);font-weight:600}.selection{display:flex;gap:10px;justify-content:space-between;align-items:center;padding-top:10px;margin-top:11px;border-top:1px solid var(--line);min-height:54px}.selection p{color:var(--muted);font-size:13px;margin-top:2px}.selection strong{font-size:14px;font-weight:650}.selection .moves{white-space:normal}.selection .icon:disabled{color:#a4b4b4;opacity:.45}.steps{display:flex;gap:1px}.notes{margin:10px 1px 0;color:var(--muted);font-size:13px}.today .content{padding-top:11px}.checkgroup{margin-top:13px;border:1px solid var(--line);border-radius:8px;padding:8px 12px 2px}.checkgroup h3{font-size:15px;margin:0 0 7px}.count{display:inline-block;color:var(--mint);background:#344a4d;border-radius:12px;padding:0 7px;font-size:12px;margin-left:4px}.rail{height:4px;background:var(--line);border-radius:4px;overflow:hidden}.rail::before{content:'';display:block;background:var(--mint);height:100%;width:var(--done,0%)}.rows{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:16px}.row{min-height:50px;padding:6px 0;display:flex;align-items:center;gap:10px}.row+.row{border-top:1px solid var(--line)}.rows.two .row:nth-child(2){border-top:0}.box{width:19px;height:19px;border:1.5px solid var(--muted);border-radius:3px;flex:none}.row span{display:block}.row small{display:block;color:var(--muted);font-size:12px}.overdue small{color:var(--amber)}.archive{margin-top:13px;color:var(--muted);padding:7px 2px}.archive summary{cursor:pointer}
+.phone-wrap{width:var(--phone-w);height:var(--phone-h)}.phone{width:390px;height:calc(390px * 20 / 9);transform:scale(var(--scale));transform-origin:top left;border:1px solid #536365;border-radius:29px;font:16px/1.37 Roboto,'Segoe UI',sans-serif}.status{display:flex;justify-content:space-between;align-items:center;padding:11px 24px 4px;flex:none;font-size:14px;font-weight:600}.status svg{width:44px;height:13px;fill:none;stroke:currentColor;stroke-width:1.5}.phone .head{padding:0 12px 2px 16px;min-height:54px;gap:9px}.phone .head b{font-size:24px}.phone .logo{width:27px;height:27px}.phone .tools{gap:0}.phone .icon{width:44px;height:44px;border-radius:22px}.phone .content{padding:12px 16px 16px}.phone .subnav{min-height:44px;margin-bottom:1px}.phone .page h2{font-size:32px}.phone .intro{margin-top:7px}.phone .card{margin-top:14px;padding:13px 13px 10px;border-radius:14px}.phone .metric strong{font-size:32px}.phone .ranges button{min-height:44px;padding-inline:9px;font-size:14px}.phone .unit,.phone .x,.phone .y{font-size:14px}.phone .y{transform:translateY(-7px);height:calc(100% + 14px)}.phone .plot{height:178px}.phone .selection strong,.phone .selection p,.phone .notes{font-size:14px}.phone .selection{gap:4px}.phone .selection p{max-width:220px}.phone .rows{grid-template-columns:1fr}.phone .rows.two .row:nth-child(2){border-top:1px solid var(--line)}.phone .row{min-height:54px;font-size:18px}.phone .row small,.phone .count{font-size:14px}.phone .checkgroup h3{font-size:16px}.bottom{display:flex;background:var(--nav);padding:5px 0 2px}.bottom .navitem{flex:1;display:grid;justify-items:center;gap:2px;font-size:14px;padding:3px 0;border-radius:0}.bottom .navitem[aria-current]{background:none}.bottom .navitem[aria-current] .glyph{background:#344b41;border-radius:16px}.bottom .glyph{padding:3px;width:49px;height:29px}.system-foot{display:grid;place-items:center;height:19px;background:var(--nav);flex:none}.system-foot span{width:90px;height:3px;background:var(--ink,#edf2ed);border-radius:3px}.calibration{display:grid;gap:3px;margin-top:9px;width:195px;font-size:12px;color:var(--muted)}.calibration span{display:flex;justify-content:space-between}.calibration input{width:100%;margin:0;accent-color:var(--mint)}
+@media(max-width:1030px){.board[data-mode=both],.board:not([data-mode]){grid-template-columns:minmax(0,1fr)}.android-demo{max-width:100%}}
+@media(max-width:620px){.side{flex-basis:38px;padding:7px 2px}.side .navitem{justify-content:center;padding:4px}.side .navitem span{position:absolute;clip-path:inset(50%)}.windows{height:650px}.windows .card{padding-inline:9px}.windows .content{padding-inline:10px}.windows .head{gap:6px;padding-inline:7px}.windows .tools{gap:1px}.windows .rows{grid-template-columns:1fr}.windows .rows.two .row:nth-child(2){border-top:1px solid var(--line)}}
+.board[data-mode=both][data-enlarged]{grid-template-columns:minmax(0,1fr)}.android-demo{max-width:100%;min-width:0!important}.phone-stage{max-width:100%;overflow-x:auto}.phone-wrap{overflow:hidden}
+.x{position:relative;height:1.45em}.x span{position:absolute;transform:translateX(-50%)}.x span:first-child{left:0;transform:none}.x span:nth-child(2){left:33.3333%}.x span:nth-child(3){left:66.6667%}.x span:last-child{left:100%;transform:translateX(-100%)}
+.unit{margin-bottom:10px}
+</style>
+</head>
+<body>
+<svg class="defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+<symbol id="i-mark" viewBox="33 33 126 126"><path d="M96 38a58 58 0 1 0 58 58H96Z M112 38v42h42a58 58 0 0 0-42-42Z"/></symbol>
+<symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 4v16h16M7 7h3l3 6h4l3 4"/></symbol>
+<symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+<symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.2 15.2 5.5 5.5"/></symbol>
+<symbol id="i-gear" viewBox="0 0 24 24"><path d="M10 3h4l.7 2.5 1.8 1 2.5-.6 2 3.5-1.8 1.9v2l1.8 1.9-2 3.5-2.5-.6-1.8 1L14 21h-4l-.7-2.5-1.8-1-2.5.6-2-3.5 1.8-1.9v-2L3 9.4l2-3.5 2.5.6 1.8-1z"/><circle cx="12" cy="12" r="3"/></symbol>
+<symbol id="i-today" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/></symbol>
+<symbol id="i-calendar" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M8 3v4m8-4v4"/></symbol>
+<symbol id="i-repeat" viewBox="0 0 24 24"><path d="M5 9a8 8 0 1 1 1 8M5 4v5h5"/></symbol>
+<symbol id="i-back" viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></symbol>
+<symbol id="i-prev" viewBox="0 0 24 24"><path d="m14 6-6 6 6 6"/></symbol>
+<symbol id="i-next" viewBox="0 0 24 24"><path d="m10 6 6 6-6 6"/></symbol>
+<path id="week-line" vector-effect="non-scaling-stroke" d="M0 45H33.93V0H67.56V15H100V30H119.64V15H147.62V30H154.76V45H169.05V60H191.67V75H205.36V0H234.23V15H250.6V30H264.88V45H320.83V60H333.33V75H355.36V90H376.79V30H409.82V45H433.04V60H462.5V30H491.67V45H506.25V60H525.6V75H548.21V45H576.19V60H577.68V75H587.2V90H588.69V105H597.02V120H600"/>
+<path id="week-fill" d="M0 45H33.93V0H67.56V15H100V30H119.64V15H147.62V30H154.76V45H169.05V60H191.67V75H205.36V0H234.23V15H250.6V30H264.88V45H320.83V60H333.33V75H355.36V90H376.79V30H409.82V45H433.04V60H462.5V30H491.67V45H506.25V60H525.6V75H548.21V45H576.19V60H577.68V75H587.2V90H588.69V105H597.02V120H600V180H0Z"/>
+</svg>
+<main class="viewer">
+<header class="review"><div><h1>Tasks · Burndown</h1><p>Windows and Android design study · Sample data only</p></div>
+<div class="mode" role="group" aria-label="Mockup view"><button data-view="both" aria-pressed="true">Desktop + phone</button><button data-view="desktop" aria-pressed="false">Desktop only</button><button data-view="phone" aria-pressed="false">Phone only</button></div></header>
+<div class="board" data-mode="both">
+<section class="demo windows-demo" aria-labelledby="windows-label">
+<h2 class="label" id="windows-label">Windows</h2>
+<div class="app windows" data-app="windows">
+<div class="caption" aria-hidden="true"><span>−</span><span>□</span><span>×</span></div>
+<header class="head"><svg class="glyph logo" aria-hidden="true"><use href="#i-mark"/></svg><b>Tasks</b><div class="tools">
+<button class="icon" disabled aria-label="Find a task" title="Find a task"><svg class="glyph" aria-hidden="true"><use href="#i-search"/></svg></button><button class="icon" disabled aria-label="Add task" title="Add task"><svg class="glyph" aria-hidden="true"><use href="#i-plus"/></svg></button><button class="icon launch" aria-label="Burndown" title="Burndown" aria-pressed="true" aria-controls="windows-burndown"><svg class="glyph" aria-hidden="true"><use href="#i-chart"/></svg></button><button class="icon" disabled aria-label="Refresh tasks" title="Refresh tasks"><svg class="glyph" aria-hidden="true"><use href="#i-repeat"/></svg></button><button class="icon" disabled aria-label="Settings" title="Settings"><svg class="glyph" aria-hidden="true"><use href="#i-gear"/></svg></button>
+</div></header>
+<div class="body"><nav class="side" aria-label="Windows Tasks pages"><button class="navitem today-nav" aria-label="Today"><svg class="glyph" aria-hidden="true"><use href="#i-today"/></svg><span>Today</span></button><button class="navitem" disabled aria-label="Upcoming"><svg class="glyph" aria-hidden="true"><use href="#i-calendar"/></svg><span>Upcoming</span></button><button class="navitem" disabled aria-label="Routines"><svg class="glyph" aria-hidden="true"><use href="#i-repeat"/></svg><span>Routines</span></button></nav>
+<div class="pages">
+<section class="page burndown" id="windows-burndown" aria-labelledby="windows-title"><div class="content">
+<button class="subnav back"><svg class="glyph" aria-hidden="true"><use href="#i-back"/></svg>Today</button>
+<h2 id="windows-title" tabindex="-1">Burndown</h2><p class="intro">How many tasks could you complete at any given time?</p>
+<div class="card"><div class="card-head"><p class="metric"><strong>4</strong> available now</p><div class="ranges" role="group" aria-label="Time range"><button data-range="day" aria-pressed="false">Today</button><button data-range="week" aria-pressed="true">7 days</button></div></div>
+<figure class="chart" aria-label="Available tasks over the last seven days. Use the earlier and later point buttons to inspect changes."><figcaption class="unit">Tasks available</figcaption><div class="plot-row" aria-hidden="true"><div class="y"><span>12</span><span>9</span><span>6</span><span>3</span><span>0</span></div><div class="plot"><svg class="graph" viewBox="0 0 600 180" preserveAspectRatio="none"><use class="graph-fill" href="#week-fill"/><use class="graph-line" href="#week-line"/></svg><span class="probe"></span><span class="dot"></span></div></div><div class="x" aria-hidden="true"><span>Jan 11</span><span style="left:34.2262%">Jan 14</span><span style="left:62.7976%">Jan 16</span><span class="is-now">Now</span></div></figure>
+<div class="selection"><div role="status" aria-live="polite"><strong class="point">Mon, Jan 18 · Now · 4 available</strong><p class="moves">2 opened · 5 completed today</p></div><div class="steps"><button class="icon prev" aria-label="Earlier point" title="Earlier point"><svg class="glyph" aria-hidden="true"><use href="#i-prev"/></svg></button><button class="icon next" aria-label="Later point" title="Later point" disabled><svg class="glyph" aria-hidden="true"><use href="#i-next"/></svg></button></div></div></div>
+<p class="notes">Counts unfinished tasks you can check off, including overdue tasks and open windows. Each step marks a change in availability.</p>
+</div></section>
+<section class="page today" hidden aria-label="Today checklist"><div class="content">
+<section class="checkgroup overdue"><h3>Overdue</h3><div class="rows"><div class="row"><i class="box"></i><span>Renew library books<small>Due Jan 16</small></span></div></div></section>
+<section class="checkgroup"><h3>Today <span class="count">3 / 5</span></h3><div class="rail" style="--done:60%"></div><div class="rows two"><div class="row"><i class="box"></i><span>Water the plants<small>Due today</small></span></div><div class="row"><i class="box"></i><span>Read for 20 minutes<small>Due today · Daily</small></span></div></div></section>
+<section class="checkgroup"><h3>Soon <span class="count">0 / 1</span></h3><div class="rail"></div><div class="rows"><div class="row"><i class="box"></i><span>Clean the desk<small>Finish by Jan 21</small></span></div></div></section>
+<details class="archive"><summary>Completed today <span class="count">5</span></summary><p>Open the blinds, feed the dog, make the bed, start the laundry, take out recycling.</p></details>
+</div></section></div></div></div></section>
+<section class="demo android-demo" aria-labelledby="android-label">
+<h2 class="label" id="android-label">Android</h2><div class="phone-stage"><div class="phone-wrap">
+<div class="app phone" data-app="android">
+<div class="status" aria-hidden="true"><span>2:30</span><svg viewBox="0 0 44 13"><path d="M1 11v-2m3 2V7m3 4V5m3 6V3m5 3q6-5 12 0m-9 2q3-3 6 0m-4 3h2"/><rect x="31" y="3" width="10" height="7" rx="1"/><path d="M43 5v3"/></svg></div>
+<header class="head"><svg class="glyph logo" aria-hidden="true"><use href="#i-mark"/></svg><b>Tasks</b><div class="tools">
+<button class="icon" disabled aria-label="Add task" title="Add task"><svg class="glyph" aria-hidden="true"><use href="#i-plus"/></svg></button><button class="icon launch" aria-label="Burndown" title="Burndown" aria-pressed="true" aria-controls="android-burndown"><svg class="glyph" aria-hidden="true"><use href="#i-chart"/></svg></button><button class="icon" disabled aria-label="Find a task" title="Find a task"><svg class="glyph" aria-hidden="true"><use href="#i-search"/></svg></button><button class="icon" disabled aria-label="Settings" title="Settings"><svg class="glyph" aria-hidden="true"><use href="#i-gear"/></svg></button>
+</div></header>
+<div class="body"><div class="pages">
+<section class="page burndown" id="android-burndown" aria-labelledby="android-title"><div class="content">
+<button class="subnav back"><svg class="glyph" aria-hidden="true"><use href="#i-back"/></svg>Today</button>
+<h2 id="android-title" tabindex="-1">Burndown</h2><p class="intro">How many tasks could you complete at any given time?</p>
+<div class="card"><div class="card-head"><p class="metric"><strong>4</strong> available now</p><div class="ranges" role="group" aria-label="Time range"><button data-range="day" aria-pressed="false">Today</button><button data-range="week" aria-pressed="true">7 days</button></div></div>
+<figure class="chart" aria-label="Available tasks over the last seven days. Use the earlier and later point buttons to inspect changes."><figcaption class="unit">Tasks available</figcaption><div class="plot-row" aria-hidden="true"><div class="y"><span>12</span><span>9</span><span>6</span><span>3</span><span>0</span></div><div class="plot"><svg class="graph" viewBox="0 0 600 180" preserveAspectRatio="none"><use class="graph-fill" href="#week-fill"/><use class="graph-line" href="#week-line"/></svg><span class="probe"></span><span class="dot"></span></div></div><div class="x" aria-hidden="true"><span>Jan 11</span><span style="left:34.2262%">Jan 14</span><span style="left:62.7976%">Jan 16</span><span class="is-now">Now</span></div></figure>
+<div class="selection"><div role="status" aria-live="polite"><strong class="point">Mon, Jan 18 · Now · 4 available</strong><p class="moves">2 opened · 5 completed today</p></div><div class="steps"><button class="icon prev" aria-label="Earlier point" title="Earlier point"><svg class="glyph" aria-hidden="true"><use href="#i-prev"/></svg></button><button class="icon next" aria-label="Later point" title="Later point" disabled><svg class="glyph" aria-hidden="true"><use href="#i-next"/></svg></button></div></div></div>
+<p class="notes">Counts unfinished tasks you can check off, including overdue tasks and open windows. Each step marks a change in availability.</p>
+</div></section>
+<section class="page today" hidden aria-label="Today checklist"><div class="content">
+<section class="checkgroup overdue"><h3>Overdue</h3><div class="row"><i class="box"></i><span>Renew library books<small>Due Jan 16</small></span></div></section>
+<section class="checkgroup"><h3>Today <span class="count">3 / 5</span></h3><div class="rail" style="--done:60%"></div><div class="row"><i class="box"></i><span>Water the plants<small>Due today</small></span></div><div class="row"><i class="box"></i><span>Read for 20 minutes<small>Due today · Daily</small></span></div></section>
+<section class="checkgroup"><h3>Open windows</h3><div class="row"><i class="box"></i><span>Clean the desk<small>Finish by Jan 21</small></span></div></section>
+<details class="archive"><summary>Completed today <span class="count">5</span></summary><p>Open the blinds, feed the dog, make the bed, start the laundry, take out recycling.</p></details>
+</div></section></div></div>
+<nav class="bottom" aria-label="Android Tasks pages"><button class="navitem today-nav"><svg class="glyph" aria-hidden="true"><use href="#i-today"/></svg>Today</button><button class="navitem" disabled><svg class="glyph" aria-hidden="true"><use href="#i-calendar"/></svg>Upcoming</button><button class="navitem" disabled><svg class="glyph" aria-hidden="true"><use href="#i-repeat"/></svg>Routines</button></nav><div class="system-foot" aria-hidden="true"><span></span></div>
+</div></div></div><label class="calibration"><span>Phone scale <output for="scale">50%</output></span><input type="range" id="scale" min="25" max="200" step="0.1" value="50"></label>
+</section></div>
+</main>
+<script>
+'use strict';
+const minutesPerDay = 1440, daysInWeek = 7, nowMinute = 870;
+const todayStart = daysInWeek * minutesPerDay - nowMinute;
+const sampleEvents = [
+ [[0,3],[565,-1],[1110,-1]],
+ [[0,1],[470,-1],[590,-1],[830,-1],[1210,-1]],
+ [[0,5],[485,-1],[760,-1],[1000,-1]],
+ [[500,-1],[710,-1],[1080,-1]],
+ [[0,4],[555,-1],[945,-1]],
+ [[0,2],[490,-1],[735,-1],[1060,-1]],
+ [[0,2],[470,-1],[495,-1],[655,-1],[680,-1],[820,-1]]
+];
+const sampleMidnight = Date.UTC(2027, 0, 11);
+const dateFormat = new Intl.DateTimeFormat('en-US', {month:'short',day:'numeric',timeZone:'UTC'});
+const timeFormat = new Intl.DateTimeFormat('en-US', {hour:'numeric',minute:'2-digit',timeZone:'UTC'});
+const stamp = minute => new Date(sampleMidnight + (minute + nowMinute) * 60000);
+const clock = minute => timeFormat.format(stamp(minute));
+const label = minute => `${dateFormat.format(stamp(minute))}, ${clock(minute)}`;
+let available = 9;
+const week = [[0, available, label(0), 'Start of this range']];
+for (const [dayIndex, events] of sampleEvents.entries()) {
+ for (const [minute, delta] of events) {
+  const time = (dayIndex + 1) * minutesPerDay + minute - nowMinute;
+  const count = Math.abs(delta);
+  const change = `${count} ${count === 1 ? 'task' : 'tasks'} ${delta > 0 ? 'opened' : 'completed'}`;
+  week.push([time, available += delta, label(time), change]);
+ }
+}
+const openedToday = sampleEvents.at(-1).reduce((sum, [,delta]) => sum + Math.max(0, delta), 0);
+const completedToday = sampleEvents.at(-1).reduce((sum, [,delta]) => sum + Math.max(0, -delta), 0);
+const nowChanges = `${openedToday} opened · ${completedToday} completed today`;
+week.push([daysInWeek * minutesPerDay, available, 'Mon, Jan 18 · Now', nowChanges]);
+const day = week.filter(([time]) => time >= todayStart).map(([time, count, , change]) =>
+ [time - todayStart, count, time === todayStart ? 'Midnight' : `${clock(time)}${time === week.at(-1)[0] ? ' · Now' : ''}`, change]);
+const ranges = { week, day };
+const board = document.querySelector('.board');
+const scale = document.querySelector('#scale');
+const viewButtons = [...document.querySelectorAll('[data-view]')];
+let settings = { mode: 'both', scale: 50 };
+try { settings = {...settings, ...JSON.parse(localStorage.getItem('tasks-burndown-view-v1'))}; } catch {}
+function updateViewer() {
+ const mode = ['both','desktop','phone'].includes(settings.mode) ? settings.mode : 'both';
+ const size = Math.max(25, Math.min(200, Number(settings.scale) || 50));
+ board.dataset.mode = mode;
+ board.toggleAttribute('data-enlarged', size > 100);
+ document.querySelector('.windows-demo').hidden = mode === 'phone';
+ document.querySelector('.android-demo').hidden = mode === 'desktop';
+ for (const button of viewButtons) button.setAttribute('aria-pressed', button.dataset.view === mode);
+ scale.value = size;
+ document.querySelector('output').value = `${size}%`;
+ document.documentElement.style.setProperty('--scale', size / 100);
+ document.documentElement.style.setProperty('--phone-w', `${390 * size / 100}px`);
+ document.documentElement.style.setProperty('--phone-h', `${390 * 20 / 9 * size / 100}px`);
+ try { localStorage.setItem('tasks-burndown-view-v1', JSON.stringify({mode, scale:size})); } catch {}
+}
+for (const button of viewButtons) button.addEventListener('click', () => { settings.mode = button.dataset.view; updateViewer(); });
+scale.addEventListener('input', () => { settings.scale = scale.value; updateViewer(); });
+updateViewer();
+
+for (const app of document.querySelectorAll('[data-app]')) {
+ const find = selector => app.querySelector(selector);
+ const launch = find('.launch');
+ const chartPage = find('.burndown');
+ const todayPage = find('.today');
+ const todayNav = find('.today-nav');
+ const plot = find('.plot');
+ const graph = find('.graph');
+ const line = document.createElementNS('http://www.w3.org/2000/svg','path');
+ const fill = line.cloneNode();
+ line.setAttribute('class','graph-line');
+ fill.setAttribute('class','graph-fill');
+ graph.replaceChildren(fill, line);
+ const prev = find('.prev');
+ const next = find('.next');
+ let range = 'week', index = week.length - 1;
+ function navigate(showChart, moveFocus = true) {
+  if (chartPage.hidden === !showChart) return;
+  chartPage.hidden = !showChart;
+  todayPage.hidden = showChart;
+  launch.setAttribute('aria-pressed', showChart);
+  if (showChart) todayNav.removeAttribute('aria-current');
+  else todayNav.setAttribute('aria-current', 'page');
+  if (moveFocus) (showChart ? find('.burndown h2') : launch).focus({preventScroll:true});
+ }
+ function render() {
+  const data = ranges[range], last = data.length - 1, end = data[last][0];
+  const [t, value, title, changes] = data[index];
+  const px = time => +(600 * time / end).toFixed(2);
+  const py = count => 180 - 15 * count;
+  const path = data.reduce((shape, [time, count], i) => shape + (!i ? `M0 ${py(count)}` : `H${px(time)}${count === data[i-1][1] ? '' : `V${py(count)}`}`), '');
+  line.setAttribute('d', path);
+  fill.setAttribute('d', `${path}V180H0Z`);
+  plot.style.setProperty('--px', `${100*t/end}%`);
+  plot.style.setProperty('--py', `${100*py(value)/180}%`);
+  find('.point').textContent = `${title} · ${value} available`;
+  find('.moves').textContent = changes;
+  const tickValues = range === 'week' ? [[0,'Jan 11'],[3*minutesPerDay-nowMinute,'Jan 14'],[5*minutesPerDay-nowMinute,'Jan 16'],[end,'Now']] : [[0,'12 AM'],[300,'5 AM'],[600,'10 AM'],[end,'Now']];
+  const ticks = find('.x');
+  ticks.replaceChildren(...tickValues.map(([time,label], i) => {
+   const span = document.createElement('span');
+   span.textContent = label;
+   span.style.left = `${100*time/end}%`;
+   span.className = i === tickValues.length-1 ? 'is-now' : '';
+   return span;
+  }));
+  find('.chart').setAttribute('aria-label', `Available tasks ${range === 'week' ? 'over the last seven days' : 'today'}. Use the earlier and later point buttons to inspect changes.`);
+  for (const button of app.querySelectorAll('[data-range]')) button.setAttribute('aria-pressed', button.dataset.range === range);
+  prev.disabled = index === 0;
+  next.disabled = index === last;
+ }
+ function step(offset, from) {
+  index += offset;
+  render();
+  if (from.disabled) (offset < 0 ? next : prev).focus();
+ }
+ launch.addEventListener('click', () => navigate(chartPage.hidden));
+ find('.back').addEventListener('click', () => navigate(false));
+ todayNav.addEventListener('click', () => navigate(false));
+ app.addEventListener('keydown', event => { if (event.key === 'Escape' && !chartPage.hidden) { event.preventDefault(); navigate(false); } });
+ for (const button of app.querySelectorAll('[data-range]')) button.addEventListener('click', () => { if (range !== button.dataset.range) { range = button.dataset.range; index = ranges[range].length - 1; render(); } });
+ prev.addEventListener('click', () => step(-1, prev));
+ next.addEventListener('click', () => step(1, next));
+ plot.addEventListener('click', event => {
+  const box = plot.getBoundingClientRect(), data = ranges[range];
+  const time = (event.clientX - box.left) / box.width * data.at(-1)[0];
+  index = Math.max(0, data.findLastIndex(([at]) => at <= time));
+  render();
+ });
+ render();
+}
+</script>
+</body>
+</html>

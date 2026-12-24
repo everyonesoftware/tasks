@@ -30,10 +30,11 @@ async function browser(fetcher) {
     }
     get innerHTML(){return this._html;}
     replaceChildren(){this.innerHTML='';}
+    removeAttribute(name){delete this[name];}
     setAttribute(name,value){this[name]=value;}
     toggleAttribute(name,yes){if(yes)this[name]='';else delete this[name];}
-    querySelectorAll(){return [...dynamic].map(id=>nodes.get(id)).filter(node=>['input','button'].includes(node.tag));}
-    querySelector(){return nodes.get('submit');}
+    querySelectorAll(){return this.id==='burndown'?[]:[...dynamic].map(id=>nodes.get(id)).filter(node=>['input','button'].includes(node.tag));}
+    querySelector(selector){return this.id==='burndown'?nodes.get(selector.slice(1)):nodes.get('submit');}
     addEventListener(){}
     reset(){}
     focus(){}
@@ -41,6 +42,8 @@ async function browser(fetcher) {
   }
   for(const id of ['view','navigation','add-task','connection','notice','task-form','archive-copy','repeat','startDate','interval','completionWindow','weekdays','weekday-error','weekly-rule','weekly-dates','content','shell','sidebar','app-top','scroll','query','search-bar','clear-search','toggle-search','settings','task-editor','task-editor .task-back','save-task','announcement','timeline','form-error']) nodes.set(id,new Element(id));
   globalThis.document={querySelector:s=>nodes.get(s.replace(/^[#.]/,''))||null,querySelectorAll:()=>[],addEventListener:(name,fn)=>events.set(name,fn),activeElement:null,hidden:false,body:new Element('body')};
+  for (const id of ['burndown','open-burndown','burndown-back','burndown-earlier','burndown-later','burndown-retry','burndown-plot','burndown-line','burndown-fill','burndown-baseline','burndown-probe','burndown-dot','burndown-axis','burndown-ticks','burndown-status','burndown-point','burndown-reason','burndown-now','burndown-results']) nodes.set(id,new Element(id));
+  nodes.get('burndown-now').parentElement=new Element();
   globalThis.window={addEventListener:(name,fn)=>windowEvents.set(name,fn),confirm:()=>true};
   globalThis.location={origin:'http://localhost'};
   globalThis.localStorage={length:0,getItem:()=>null,removeItem(){},setItem(){throw new Error('No persistence expected');}};

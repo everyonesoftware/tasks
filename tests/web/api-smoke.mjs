@@ -144,7 +144,16 @@ try {
   assert.equal(await js("!!document.querySelector('#view img') || !!window.xss"),false);
   assert.equal(await js("fetch('/api/auth/session').then(r=>r.json()).then(x=>x.username)"),'acceptance');
   assert.ok(!(await js('document.cookie')).includes('daymark_session'));
-  assert.ok(await js('localStorage.length===0 && sessionStorage.length===0'));
+  const revisionKey='tasks-session-revision-v1';
+  const revision=()=>js(`localStorage.getItem(${JSON.stringify(revisionKey)})`);
+  const storage=()=>js('Object.entries(localStorage).sort()');
+  const assertSessionStorage=async(signedOut=false)=>{
+    const nonce=await revision();
+    assert.match(nonce,/^[0-9a-f]{32}$/);
+    assert.deepEqual(await storage(),[...(signedOut?[['daymark-signed-out-v1','1']]:[]),[revisionKey,nonce]]);
+    assert.equal(await js('sessionStorage.length'),0);
+  };
+  await assertSessionStorage();
   checks.push('HttpOnly cookie, XSS escaping and no browser task/credential storage');
   const todayState=()=>api(`/api/state?date=${today}`,undefined,token);
   const click=selector=>js(`document.querySelector(${JSON.stringify(selector)}).click()`);
@@ -176,6 +185,21 @@ try {
     await cdp('Input.dispatchKeyEvent',{type:'keyUp',key,code,windowsVirtualKeyCode});
   }
   const enterOn=async(selector,character)=>{ await js(`document.querySelector(${JSON.stringify(selector)}).focus()`); await key(character); };
+  assert.ok(await exists('#add-task + [aria-label="Burndown"]'), 'Burndown launcher immediately follows Add task');
+  await enterOn('#open-burndown','Enter');
+  await waitForSelector('#burndown-heading');
+  assert.equal(await js('document.activeElement.id'),'burndown-heading');
+  assert.equal(await js("document.querySelector('[data-burndown-range=week]').getAttribute('aria-pressed')"),'true');
+  const deviceZone=await js('Intl.DateTimeFormat().resolvedOptions().timeZone');
+  const realPath=`/api/burndown?${new URLSearchParams({range:'week',zone:deviceZone})}`;
+  const actualBurndown=await api(realPath,undefined,token);
+  assert.equal(actualBurndown.points.at(-1).available,3);
+  await wait("document.querySelector('#burndown-now').textContent==='3'");
+  assert.ok(await js("document.querySelector('.burndown-line').hasAttribute('d')"));
+  await key('Escape');
+  assert.equal(await js('document.activeElement.id'),'open-burndown');
+  assert.ok(await exists('#checklist'));
+  checks.push('Burndown toolbar placement, real authenticated week count and keyboard return to Today');
   const overdue=await create('🦊 Return spare key',{repeat:'once',startDate:dateAt(-35)});
   const early=await create('Prior day completion',{repeat:'daily',interval:7,startDate:dateAt(-1),completionWindow:true});
   await complete(early,dateAt(-1),dateAt(-1));
@@ -378,6 +402,121 @@ try {
   assert.equal(await js("document.querySelector('#completed').open"),false,'history disclosure resets on account switch');
   const secondToken=(await api('/api/auth/login',{username:'second',password})).token;
   const secondTask=await api('/api/tasks',{title:'Second account only',startDate:today},secondToken);
+  // Keep chart and its private SVG mounted in the original tab throughout a real cookie replacement.
+  const {targetId:chartPeer}=await cdp('Target.createTarget',{url:'about:blank'});
+  const chartCleared="document.querySelector('#burndown').hidden && !document.querySelector('#burndown-now').textContent && !document.querySelector('#burndown-point').textContent && !document.querySelector('.burndown-line').hasAttribute('d') && !document.querySelector('.burndown-fill').hasAttribute('d')";
+  try {
+    const {sessionId}=await cdp('Target.attachToTarget',{targetId:chartPeer,flatten:true});
+    await cdp('Page.enable');
+    await cdp('Page.enable',{},sessionId);
+    await cdp('Network.enable',{},sessionId);
+    const sibling=(expression)=>js(expression,sessionId);
+    const waitSibling=(expression,label)=>waitFor(()=>sibling(expression),label);
+    // Neither focus nor the periodic refresh may hide a missing auth notification.
+    const quietChart=`
+      window.addEventListener('focus',e=>e.stopImmediatePropagation(),true);
+      document.addEventListener('visibilitychange',e=>e.stopImmediatePropagation(),true);
+      const schedule=window.setInterval.bind(window);
+      window.setInterval=(callback,ms,...args)=>ms===30000 ? 0 : schedule(callback,ms,...args);
+    `;
+    const noChannel="Object.defineProperty(window,'BroadcastChannel',{value:undefined});";
+    const countStateReads=`window.stateReads=0; const originalFetch=window.fetch; window.fetch=(path,...args)=>{
+      if (String(path).startsWith('/api/state?')) window.stateReads++;
+      return originalFetch(path,...args);
+    };`;
+    const shows=title=>`document.querySelector('#view')?.textContent.includes(${JSON.stringify(title)})`;
+    const mounted="!document.querySelector('#burndown').hidden && document.querySelector('.burndown-line').hasAttribute('d')";
+    for (const [withoutChannel,previous,next,username] of [
+      ['writer','Weekly acceptance','Second account only','second'],
+      ['receiver','Second account only','Weekly acceptance','acceptance'],
+      ['neither','Weekly acceptance','Second account only','second'],
+    ]) {
+      const documentMarker=`window.chartTestRound=${JSON.stringify(withoutChannel)};`+countStateReads;
+      const {identifier:receiverScript}=await cdp('Page.addScriptToEvaluateOnNewDocument',{source:documentMarker+quietChart+(withoutChannel==='receiver'?noChannel:'')});
+      const {identifier:writerScript}=await cdp('Page.addScriptToEvaluateOnNewDocument',{source:documentMarker+(withoutChannel==='writer'?noChannel:'')},sessionId);
+      await navigate();
+      await cdp('Page.navigate',{url:origin},sessionId);
+      const ready=`window.chartTestRound===${JSON.stringify(withoutChannel)} && ${shows(previous)}`;
+      await waitSibling(ready,'chart peer loaded original account');
+      await wait(ready);
+      await cdp('Page.removeScriptToEvaluateOnNewDocument',{identifier:receiverScript});
+      await cdp('Page.removeScriptToEvaluateOnNewDocument',{identifier:writerScript},sessionId);
+      assert.equal(await js('typeof BroadcastChannel'),withoutChannel==='receiver'?'undefined':'function');
+      assert.equal(await sibling('typeof BroadcastChannel'),withoutChannel==='writer'?'undefined':'function');
+      await cdp('Page.bringToFront');
+      assert.equal(await js('document.visibilityState'),'visible');
+      const stale=await revision();
+      await click('#open-burndown');
+      await wait(mounted);
+      await js('window.stateReads=0'); await sibling('window.stateReads=0');
+      await sibling("document.querySelector('#settings').click(); window.confirm=()=>true");
+      await waitSibling("!!document.querySelector('#edit-connection:not(:disabled)')",'chart peer can edit connection');
+      await sibling("document.querySelector('#edit-connection').click()");
+      await login(username,password,sessionId);
+      await waitSibling(shows(next),'chart peer switched the real cookie');
+      await waitFor(()=>js(chartCleared),`visible original chart cleared without focus or reload (BroadcastChannel missing in ${withoutChannel})`,4000);
+      await wait(shows(next));
+      assert.ok(!(await js(shows(previous))));
+      const latest=await revision();
+      assert.notEqual(latest,stale);
+      await click('#open-burndown'); await wait(mounted);
+      for (const newValue of [stale,latest]) {
+        assert.ok(await js(`window.dispatchEvent(new StorageEvent('storage',{key:${JSON.stringify(revisionKey)},newValue:${JSON.stringify(newValue)},storageArea:localStorage})); ${mounted}`),
+          'delayed and duplicate notifications leave the current chart mounted');
+      }
+      assert.equal(await revision(),latest,'restoring the shared cookie does not publish a new revision');
+      assert.equal(await js('window.stateReads'),1,'receiver refreshes exactly once');
+      assert.equal(await sibling('window.stateReads'),1,'writer refreshes exactly once');
+      await click('#burndown-back');
+      await assertSessionStorage();
+    }
+
+    const {identifier:delayedEvents}=await cdp('Page.addScriptToEvaluateOnNewDocument',{source:quietChart+noChannel+`
+      window.addEventListener('storage',event=>{if(event.key===${JSON.stringify(revisionKey)}) event.stopImmediatePropagation();},true);
+    `});
+    await navigate();
+    await wait(shows('Second account only'));
+    await cdp('Page.removeScriptToEvaluateOnNewDocument',{identifier:delayedEvents});
+    await click('#open-burndown'); await wait(mounted);
+    const beforeSameAccount=await revision();
+    await sibling("document.querySelector('#settings').click(); window.confirm=()=>true");
+    await waitSibling("!!document.querySelector('#edit-connection:not(:disabled)')",'same-account peer can edit connection');
+    await sibling("document.querySelector('#edit-connection').click()");
+    await login('second',password,sessionId);
+    await waitSibling(shows('Second account only'),'peer established a replacement session for the same username');
+    assert.notEqual(await revision(),beforeSameAccount);
+    assert.ok(await js(mounted),'replacement notifications have not reached the receiver');
+    await js("window.dispatchEvent(new Event('online'))");
+    await waitFor(()=>js(chartCleared),'refresh retires a chart from a same-account session before any notification',4000);
+    await wait(shows('Second account only'));
+
+    for (const fail of [true,false]) {
+      await click('#open-burndown');
+      await wait("!document.querySelector('#burndown').hidden && document.querySelector('#burndown-now').textContent==='1'");
+      await sibling("document.querySelector('#settings').click()");
+      await waitSibling("!!document.querySelector('#sign-out:not(:disabled)')",'chart peer can sign out');
+      if (fail) await cdp('Network.setBlockedURLs',{urls:['*/api/auth/logout']},sessionId);
+      await sibling("document.querySelector('#sign-out').click()");
+      const notice=fail?'revocation could not be confirmed':'Signed out.';
+      await waitSibling("!document.querySelector('#notice').hidden",'chart peer finished sign-out');
+      assert.ok((await sibling("document.querySelector('#notice').textContent")).includes(notice),notice);
+      await waitFor(()=>js(`${chartCleared} && !!document.querySelector('#auth-form')`),'original chart cleared before reload on '+notice,4000);
+      assert.equal(await js("fetch('/api/auth/session').then(r=>r.status)"),fail?200:401);
+      await assertSessionStorage(true);
+      if (fail) {
+        await cdp('Network.setBlockedURLs',{urls:[]},sessionId);
+        await login('second',password,sessionId);
+        await waitSibling("document.querySelector('#view')?.textContent.includes('Second account only')",'chart peer explicitly signed back in');
+        await login('second');
+        await wait("document.querySelector('#view').textContent.includes('Second account only')");
+      }
+    }
+  } finally {
+    await cdp('Target.closeTarget',{targetId:chartPeer});
+    await navigate(); // Remove the focus/visibility test listeners before the remaining smoke tests.
+  }
+  await login('acceptance'); await wait("document.querySelector('#view').textContent.includes('Weekly acceptance')");
+  checks.push('mounted Burndown clears across real tabs on cookie replacement without BroadcastChannel in either tab, deduplicates signals, and clears on successful or failed sign-out');
   const {targetId:switchTarget}=await cdp('Target.createTarget',{url:origin});
   try {
     const {sessionId}=await cdp('Target.attachToTarget',{targetId:switchTarget,flatten:true});
@@ -409,9 +548,7 @@ try {
     await queueSwitch('second','acceptance');
     await cdp('Fetch.continueRequest',{requestId:heldAccountRead});
     await waitForSwitch('Second account only');
-    await wait("document.querySelector('#view').getAttribute('aria-busy')==='false'");
-    await js("window.dispatchEvent(new Event('focus'))");
-    await wait("document.querySelector('#view').textContent.includes('Second account only')");
+    await wait("document.querySelector('#view').textContent.includes('Second account only') && document.querySelector('#view').getAttribute('aria-busy')==='false'");
     assert.ok(await js("document.querySelector('#task-editor').hidden && document.querySelector('#title').value===''"),'the replaced account must not retain the private draft');
 
     await prepareSwitch();
@@ -657,7 +794,7 @@ try {
   await navigate();
   assert.ok(await js("!!document.querySelector('#auth-form') && !document.querySelector('#checklist') && localStorage.getItem('daymark-signed-out-v1')==='1'"));
   await login('acceptance');await wait("!!document.querySelector('[data-complete]')");
-  assert.ok(await js('localStorage.length===0'));
+  await assertSessionStorage();
   await js("document.querySelector('[data-view=settings]').click();document.querySelector('#sign-out').click()");await wait("document.querySelector('#notice').textContent==='Signed out.'");
   assert.equal(await js("fetch('/api/auth/session').then(r=>r.status)"),401);
   assert.equal(await exists('#task-details,#checklist'),false,'sign-out clears task pages');

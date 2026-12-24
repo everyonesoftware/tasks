@@ -127,7 +127,9 @@ try {
   assert.equal(await js("fetch('/api/auth/session').then(r=>r.json()).then(x=>x.username)"),username);
   assert.equal(await js("fetch('/api/state').then(r=>r.json()).then(x=>x.tasks.length)"),0);
   assert.equal(await js("document.cookie.includes('daymark_session')"),false);
-  assert.equal(await js('localStorage.length+sessionStorage.length'),0);
+  assert.ok(await js(`sessionStorage.length===0 && localStorage.length===1 &&
+    /^[0-9a-f]{32}$/.test(localStorage.getItem('tasks-session-revision-v1'))`),
+    'setup persists only the non-authorizing session change nonce');
   const cookies=(await cdp('Network.getCookies',{urls:[origin]})).cookies;
   const sessionCookie=cookies.find(cookie=>cookie.name==='daymark_session');
   assert.ok(sessionCookie?.httpOnly);

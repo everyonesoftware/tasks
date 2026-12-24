@@ -15,7 +15,7 @@ using Windows.UI;
 
 namespace Tasks.App;
 
-internal sealed class MainWindow : Window
+internal sealed partial class MainWindow : Window
 {
     private const double ChecklistMaxWidth = 1040;
     private readonly Grid root;
@@ -76,8 +76,10 @@ internal sealed class MainWindow : Window
         updatesPanel = new WindowsUpdatesPanel(root, DispatcherQueue, RestartUpdatesAsync);
         updatesPanel.Bind(updates, () => busy || operations.IsEditorOpen || operations.IsRestarting);
         Find<TextBlock>("CurrentVersion").Text = $"Current Version: {WindowsAppVersion.FromAssembly(typeof(MainWindow).Assembly).Display}";
+        burndown = new BurndownPage(root, SelectBurndownRangeAsync, () => LoadBurndownAsync());
         operations.Changed += () => { if (!closed) SetBusy(busy); };
         WireControls();
+        WireBurndown();
         paceTimer = DispatcherQueue.CreateTimer();
         paceTimer.IsRepeating = false;
         paceTimer.Tick += (_, _) => UpdatePace();
@@ -85,7 +87,8 @@ internal sealed class MainWindow : Window
         refreshTimer.Interval = TimeSpan.FromSeconds(30);
         refreshTimer.Tick += async (_, _) =>
         {
-            if (client.Session is not null) await RunAsync(ct => client.RefreshAsync(Today, ct), allowDuringEditor: true);
+            if (client.Session is not null && await RunAsync(ct => client.RefreshAsync(Today, ct), allowDuringEditor: true))
+                await RefreshBurndownAsync();
         };
         root.Loaded += async (_, _) =>
         {
@@ -96,12 +99,14 @@ internal sealed class MainWindow : Window
         };
         Activated += async (_, args) =>
         {
-            if (initialized && args.WindowActivationState != WindowActivationState.Deactivated && client.Session is not null)
-                await RunAsync(ct => client.RefreshAsync(Today, ct), allowDuringEditor: true);
+            if (initialized && args.WindowActivationState != WindowActivationState.Deactivated && client.Session is not null &&
+                await RunAsync(ct => client.RefreshAsync(Today, ct), allowDuringEditor: true))
+                await RefreshBurndownAsync();
         };
         Closed += (_, _) =>
         {
             closed = true;
+            ClearBurndown();
             refreshTimer.Stop();
             paceTimer.Stop();
             lifetime.Cancel();
@@ -167,7 +172,12 @@ internal sealed class MainWindow : Window
         Find<TextBox>("ServerUrl").TextChanged += (_, _) =>
             Find<TextBlock>("DevelopmentWarning").Visibility = Visible(Find<TextBox>("ServerUrl").Text.Trim().StartsWith("http:", StringComparison.OrdinalIgnoreCase));
         foreach (var (name, route) in new[] { ("TodayNav", "today"), ("UpcomingNav", "upcoming"), ("RoutinesNav", "routines"), ("SettingsNav", "settings") })
-            Find<Button>(name).Click += (_, _) => { if (!CanAct) return; workspace.Back(); page = route; Render(); };
+            Find<Button>(name).Click += (_, _) =>
+            {
+                if (!CanAct) return;
+                if (page == "burndown" && route == "today") { BackFromBurndown(); return; }
+                workspace.Back(); page = route; Render();
+            };
         Find<Button>("AddTask").Click += async (_, _) => await AddAsync();
         Find<Button>("RefreshTasks").Click += async (_, _) => await RefreshTasksAsync();
         Find<Button>("Refresh").Click += async (_, _) => await RunAsync(ct => client.RefreshAsync(Today, ct), "Connection verified.");
@@ -189,7 +199,12 @@ internal sealed class MainWindow : Window
         progress.IsActive = true;
         icon.Visibility = Visibility.Collapsed;
         AutomationProperties.SetItemStatus(button, "Refreshing tasks");
-        try { await RunAsync(ct => client.RefreshAsync(Today, ct)); }
+        try
+        {
+            await RunAsync(ct => client.RefreshAsync(Today, ct));
+            if (page == "burndown" && client.IsConnected && burndownRequest is null)
+                await LoadBurndownAsync(background: burndown.HasHistory);
+        }
         finally
         {
             progress.IsActive = false;
@@ -248,7 +263,7 @@ internal sealed class MainWindow : Window
 
     private Task AddAsync()
     {
-        if (!CanAct || workspace.Mode != "list" || page == "settings" || !operations.TryOpenEditor()) return Task.CompletedTask;
+        if (!CanAct || workspace.Mode != "list" || page is "settings" or "burndown" || !operations.TryOpenEditor()) return Task.CompletedTask;
         workspaceEditorOpen = true;
         workspace.BeginAdd(page, Today);
         Render();
@@ -453,6 +468,12 @@ internal sealed class MainWindow : Window
         var enabled = !value && !operations.IsEditorOpen && !operations.IsRestarting;
         Find<ScrollViewer>("SignInPanel").IsEnabled = enabled;
         SetControlsEnabled(Find<Grid>("Workspace"), enabled);
+        burndown.SetEnabled(enabled);
+        if (page == "burndown")
+        {
+            Find<Button>("SearchToggle").IsEnabled = false;
+            Find<Button>("AddTask").IsEnabled = false;
+        }
         SetControlsEnabled(Find<Grid>("ConnectionPanel"), !value && !operations.IsRestarting);
         SetControlsEnabled(Find<StackPanel>("TaskEditorPanel"), !value && !operations.IsRestarting);
         taskEditor?.UpdateSubmission(operations);
@@ -489,6 +510,7 @@ internal sealed class MainWindow : Window
         RenderUpdates();
         var connected = client.IsConnected && client.State is not null && !operations.IsSigningOut
             && client.State.Date == Today.ToString("yyyy-MM-dd");
+        var burndownVisible = RenderBurndownRoute(connected);
         operations.SetConnected(connected);
         completedDisclosure.Update(operations.IsSigningOut ? null : client.Session, Today);
         workspace.Update(operations.IsSigningOut ? null : client.Session, Today, client.State);
@@ -517,7 +539,8 @@ internal sealed class MainWindow : Window
             searchOpen = false;
         }
         Find<StackPanel>("TodayControls").Visibility = Visible(todayListing && searchOpen);
-        Find<Button>("SearchToggle").Visibility = Visible(todayListing);
+        Find<Button>("SearchToggle").Visibility = Visible(todayListing || burndownVisible);
+        Find<Button>("BurndownLaunch").Visibility = Visible(todayListing || burndownVisible);
         var searchLabel = searchOpen ? "Close search" : "Find a task";
         AutomationProperties.SetName(Find<Button>("SearchToggle"), searchLabel);
         ToolTipService.SetToolTip(Find<Button>("SearchToggle"), searchLabel);
@@ -569,7 +592,7 @@ internal sealed class MainWindow : Window
             _ => Today.ToDateTime(TimeOnly.MinValue).ToString("dddd, MMMM d")
         };
         var listing = workspace.Mode == "list";
-        Find<StackPanel>("PageHeading").Visibility = Visible(!todayListing && workspace.Mode != "details");
+        Find<StackPanel>("PageHeading").Visibility = Visible(!todayListing && !burndownVisible && workspace.Mode != "details");
         Find<StackPanel>("TodayPanel").Visibility = Visible(todayListing);
         Find<StackPanel>("ListPanel").Visibility = Visible(listing && page is "upcoming" or "routines");
         Find<StackPanel>("SettingsPanel").Visibility = Visible(listing && page == "settings");

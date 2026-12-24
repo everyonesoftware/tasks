@@ -28,6 +28,9 @@ import androidx.compose.ui.unit.dp
     Text("Connect your server.",style=MaterialTheme.typography.headlineLarge)
     Text("Sign in to the server where your tasks live.")
     CredentialForm(null,state.busy,state.notice,"Sign in",{url,user,password -> actions.onLogin(url,user,password,false) })
+    if(state.savedSignInRemovalFailed) {
+     TextButton(onClick=actions.onRetryRemoveSavedSignIn,enabled=!state.busy) {Text("Retry removing saved sign-in")}
+    }
     Text("Use an HTTPS address and the account provided by your server administrator.")
     Text("Tasks stay on your server. This device keeps only the connection and a secure sign-in session.")
    }

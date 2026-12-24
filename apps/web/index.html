@@ -15,6 +15,7 @@
 <a class="brand" href="/" aria-label="Tasks home"><svg viewBox="33 33 126 126" aria-hidden="true"><path d="M96 38a58 58 0 1 0 58 58H96Z M112 38v42h42a58 58 0 0 0-42-42Z"/></svg>Tasks</a>
 <div class="header-actions">
 <button id="add-task" class="primary add-task" aria-label="Add task" data-focus-key="add" disabled></button>
+<button id="open-burndown" type="button" class="icon-button" aria-label="Burndown" title="Burndown" aria-pressed="false" data-focus-key="burndown" hidden disabled></button>
 <button id="toggle-search" class="icon-button" aria-label="Find a task" title="Find a task" aria-controls="search-bar" aria-expanded="false" hidden></button>
 <button id="settings" class="icon-button" aria-label="Settings" title="Settings" data-view="settings" data-focus-key="settings"></button>
 </div></header>
@@ -29,6 +30,37 @@
 <p id="announcement" class="sr-only" role="status"></p>
 <div id="scroll">
 <section id="view" aria-busy="true"><header class="welcome-header"><a class="brand" href="/" aria-label="Tasks home"><span class="brand-mark" aria-hidden="true">◴</span>Tasks</a><span class="muted">This server</span></header><section class="welcome-status"><h1>Welcome to Tasks.</h1><p class="muted" role="status">Checking this server…</p></section></section>
+<section id="burndown" class="burndown" aria-labelledby="burndown-heading" hidden>
+<button type="button" class="task-back" id="burndown-back">Today</button>
+<h1 id="burndown-heading" tabindex="-1">Burndown</h1>
+<p class="muted">How many tasks could you complete at any given time?</p>
+<div class="burndown-card">
+<div class="burndown-card-head">
+<p class="burndown-metric" hidden><strong id="burndown-now"></strong> available now</p>
+<div class="burndown-ranges" role="group" aria-label="Time range"><button type="button" data-burndown-range="day" aria-pressed="false">Today</button><button type="button" data-burndown-range="week" aria-pressed="true">7 days</button></div>
+</div>
+<p id="burndown-status" class="muted" role="status"></p>
+<button type="button" id="burndown-retry" hidden>Retry</button>
+<div id="burndown-results" hidden>
+<figure class="burndown-chart" aria-label="Available tasks over time. Use Earlier point and Later point to inspect changes.">
+<figcaption>Tasks available</figcaption>
+<div class="burndown-axis" aria-hidden="true"></div>
+<div class="burndown-plot" aria-hidden="true">
+<svg viewBox="0 0 600 180" preserveAspectRatio="none">
+<path class="burndown-fill"/><path class="burndown-line"/><circle class="burndown-baseline" r="3"/>
+<line class="burndown-probe" y1="0" y2="180"/><circle class="burndown-dot" r="4"/>
+</svg>
+</div>
+<div class="burndown-ticks" aria-hidden="true"></div>
+</figure>
+<div class="burndown-selection">
+<div role="status"><strong id="burndown-point"></strong><p id="burndown-reason" class="muted"></p></div>
+<div class="burndown-steps"><button type="button" id="burndown-earlier" class="icon-button" aria-label="Earlier point" title="Earlier point">‹</button><button type="button" id="burndown-later" class="icon-button" aria-label="Later point" title="Later point">›</button></div>
+</div>
+</div>
+</div>
+<p class="burndown-notes muted">Counts unfinished tasks you can check off, including overdue tasks and open windows. Each step marks a change in availability.</p>
+</section>
 <section id="task-editor" class="task-page" aria-labelledby="editor-heading" hidden>
 <div class="page-top"><button type="button" class="task-back" data-cancel-editor>← Back</button></div>
 <h1 id="editor-heading">Add task</h1>

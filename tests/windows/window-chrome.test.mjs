@@ -62,19 +62,19 @@ test('all navigation destinations have native icons, visible labels and stable a
   assert.ok(code.includes('AutomationProperties.SetName(nav, label +'), 'Selection announcements use the destination label');
 });
 
-test('header has four matching icon-only commands in the approved order', () => {
+test('header has matching icon-only commands with Burndown immediately after Add task', () => {
   const xaml = read('Tasks.App/Shell.xaml');
   const code = read('Tasks.App/MainWindow.cs');
   const header = xaml.match(/<StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="5">([\s\S]*?)<\/StackPanel>/)?.[1] ?? '';
   const buttons = [...header.matchAll(/<Button x:Name="([^"]+)"([^>]*)>([\s\S]*?)<\/Button>/g)];
-  const expected = [['SearchToggle','Find a task','E721'], ['AddTask','Add task','E710'], ['RefreshTasks','Refresh tasks','E72C'], ['SettingsNav','Settings','E713']];
+  const expected = [['SearchToggle','Find a task','E721'], ['AddTask','Add task','E710'], ['BurndownLaunch','Burndown',null], ['RefreshTasks','Refresh tasks','E72C'], ['SettingsNav','Settings','E713']];
   assert.deepEqual(buttons.map(button => button[1]), expected.map(([name]) => name));
   for (const [index, button] of buttons.entries()) {
     const [, label, glyph] = expected[index];
     assert.ok(button[2].includes('Style="{StaticResource HeaderButton}"'));
     assert.ok(button[2].includes(`AutomationProperties.Name="${label}"`) && button[2].includes(`ToolTipService.ToolTip="${label}"`));
     assert.doesNotMatch(button[2], /\bContent=/);
-    assert.ok(button[3].includes(`Glyph="&#x${glyph};"`));
+    assert.ok(glyph ? button[3].includes(`Glyph="&#x${glyph};"`) : /<Path\b/.test(button[3]));
   }
   assert.doesNotMatch(code, /Find<Button>\("AddTask"\)\.Content/);
 });

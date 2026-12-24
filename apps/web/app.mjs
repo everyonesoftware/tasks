@@ -1,9 +1,10 @@
 import {readCachedState, canMutate, isCurrentRefresh, weekdayOf, nextWeeklyDates, escapeHTML as esc} from './state.mjs';
 import {actionableOccurrence, createCompletedDisclosure, deadlinePace, checklistGroups} from './interactions.mjs';
 import {checklistMarkup, pacePresentation, detailSchedule, taskCheck, scheduleTimeline, icon, schedule, time, upcomingTiming} from './checklist.mjs';
-import {createConnection, withCookieWrite} from './auth.mjs';
+import {createConnection, signedOutKey, withCookieWrite} from './auth.mjs';
 import {fetchBuildVersion} from './version.mjs';
 import {welcomeMarkup} from './welcome.mjs';
+import {createBurndown} from './burndown.mjs';
 
 const $ = selector=>document.querySelector(selector);
 const scroll = $('#scroll');
@@ -20,12 +21,32 @@ let state=null, connected=false, pending=false, refreshing=false, mutationVersio
 let view='today', detail=null, editor=null, origin=null, archiveId=null, returnFocus=null, discardAction=null;
 let checking=true, authBusy=false, editingConnection=false, signedOut=false, setupRequired=null;
 let connectionMessage='', authError='', buildVersion='Checking…';
-let browserStorage;
+let browserStorage, sessionChannel, restoreChangedSession=false, peerReplacementPending=false;
+const sessionRevisionKey='tasks-session-revision-v1';
 try { browserStorage=localStorage; } catch { /* Storage is never required. */ }
-const connection=createConnection({storage:browserStorage,onClear:()=>{
+try { sessionChannel=new window.BroadcastChannel('tasks-session-change'); } catch { /* Storage and server checks still apply. */ }
+function readSessionRevision() {
+  try { return browserStorage?.getItem(sessionRevisionKey); } catch { return undefined; }
+}
+let seenSessionRevision=readSessionRevision();
+function publishSessionChange(change) {
+  let message=change;
+  if (change==='replaced') {
+    // Only a change nonce is shared. The HttpOnly cookie remains authoritative.
+    const revision=Array.from(crypto.getRandomValues(new Uint8Array(16)),byte=>byte.toString(16).padStart(2,'0')).join('');
+    let stored=false;
+    seenSessionRevision=revision;
+    try { if (browserStorage) { browserStorage.setItem(sessionRevisionKey,revision); stored=true; } } catch { /* Use the channel if storage is blocked. */ }
+    message={change,revision,stored};
+  }
+  try { sessionChannel?.postMessage(message); } catch { /* Storage and server checks still apply. */ }
+}
+const connection=createConnection({storage:browserStorage,onSessionChange:publishSessionChange,onClear:()=>{
   state=null; connected=false; mutationVersion++;
+  burndown.reset(connection.session ? 'Reconnect to view burndown.' : '');
   resetSearch();
   if (!connection.session) {
+    burndownOrigin=undefined;
     completedDisclosure.reset(); groupClosed.clear(); disclosureDate='';
     clearEditor(); detail=null; origin=null;
     view='today'; scroll.scrollTop=0; notify('');
@@ -36,6 +57,26 @@ const connection=createConnection({storage:browserStorage,onClear:()=>{
   $('#announcement').textContent='';
   if (!$('#setup-form') && !$('#auth-form')) $('#view').replaceChildren();
 }});
+const burndown=createBurndown($('#burndown'),async(range,zone,signal)=>{
+  const owner=connection.session.username.toLowerCase(), version=mutationVersion;
+  try {
+    return await withCookieWrite(async()=>{
+      signal.throwIfAborted();
+      inspectSessionRevision();
+      signal.throwIfAborted();
+      if ((await connection.check(signal)).username.toLowerCase()!==owner) return;
+      const params=new URLSearchParams({range,zone});
+      const data=await connection.request(`/api/burndown?${params}`,{retainSessionOnServerError:true,signal});
+      if ((await connection.check(signal)).username.toLowerCase()!==owner) return;
+      return data;
+    },signal);
+  } catch (error) {
+    if (version!==mutationVersion && !connected && error!==signal.reason) connectionMessage=error.message;
+    throw error;
+  } finally {
+    if (version!==mutationVersion) render();
+  }
+},()=>view==='burndown' && connected && !authBusy);
 fetchBuildVersion().then(version=>{
   buildVersion=version;
   if (view==='settings' && connection.session && !editingConnection && !checking) render();
@@ -71,7 +112,10 @@ function render() {
   $('#settings').toggleAttribute('aria-current',view==='settings' && !welcomeScreen);
   if (view==='settings') $('#settings').setAttribute('aria-current','page');
   $('#add-task').hidden=!list || view==='settings';
-  $('#add-task').disabled=!writable() || authBusy;
+  $('#add-task').disabled=!writable() || authBusy || view==='burndown';
+  $('#open-burndown').hidden=!list || !['today','burndown'].includes(view);
+  $('#open-burndown').disabled=!connected && view!=='burndown';
+  $('#open-burndown').setAttribute('aria-pressed',String(view==='burndown'));
   const searchAvailable=list && view==='today' && !!state;
   $('#toggle-search').hidden=!searchAvailable;
   $('#toggle-search').setAttribute('aria-expanded',String(searchOn));
@@ -82,7 +126,8 @@ function render() {
   $('#connection').hidden=welcomeScreen || connected || checking;
   $('#connection').innerHTML=welcomeScreen || connected ? '' : `${esc(connectionMessage || 'Connection required. Tasks are only available while connected.')} <button id="retry" ${refreshing || authBusy || pending?'disabled':''}>${refreshing?'Connecting…':'Retry connection'}</button>`;
   $('#task-editor').hidden=welcomeScreen || !editor;
-  $('#view').hidden=!$('#task-editor').hidden;
+  $('#burndown').hidden=!list || view!=='burndown';
+  $('#view').hidden=!$('#task-editor').hidden || !$('#burndown').hidden;
   $('#view').setAttribute('aria-busy',String(pending || refreshing || authBusy));
   $('#save-task').disabled=!writable() || Boolean(editor?.acknowledged);
   for (const button of document.querySelectorAll('#task-form button:not(#save-task), #task-editor .task-back')) button.disabled=pending;
@@ -91,6 +136,7 @@ function render() {
   else if (setupRequired) renderSetup();
   else if (!connection.session || editingConnection) renderSignIn();
   else if (editor) { $('#view').replaceChildren(); updateScheduleDraft(); }
+  else if (view==='burndown') $('#view').replaceChildren();
   else if (view==='settings') renderSettings();
   else if (!state) $('#view').innerHTML=`<p class="checklist-empty">${refreshing?'Loading your tasks…':'Your tasks are out of reach.'}</p>`;
   else if (detail) renderDetail();
@@ -132,8 +178,10 @@ function acceptState(next) {
 }
 const request = (path, options) => connection.request(path, options);
 async function refresh() {
-  if (setupRequired !== false || ($('#auth-form') && !connection.session)) return;
+  if (setupRequired !== false || (!restoreChangedSession && $('#auth-form') && !connection.session)) return;
   if (refreshing || pending || authBusy || editingConnection || signedOut) return;
+  restoreChangedSession=false;
+  const wasConnected=connected;
   refreshing = true;
   if (!state) render();
   else $('#view').setAttribute('aria-busy','true');
@@ -141,6 +189,11 @@ async function refresh() {
     // A → B → A between the two checks would otherwise accept B's snapshot as A's.
     await withCookieWrite(async()=>{
       if (pending || authBusy || signedOut) return;
+      // The cookie may already have changed while its cross-tab event is queued,
+      // including a new session for the same username. Retire the old UI first.
+      inspectSessionRevision();
+      // This refresh itself restores the replacement under the cookie lock.
+      restoreChangedSession=false;
       await connection.check();
       for (let attempt=0; attempt<2; attempt++) {
         if (pending) return;
@@ -160,10 +213,14 @@ async function refresh() {
       connectionMessage='The account changed while loading your tasks. Retry connection.';
     });
   } catch (error) {
-    if (connection.connected) connection.clear();
-    connectionMessage=error.message;
+    if (!signedOut && !restoreChangedSession) {
+      if (connection.connected) connection.clear();
+      connectionMessage=error.message;
+    }
   } finally {
     checking=false; refreshing=false; render();
+    if (restoreChangedSession) void refresh();
+    else if (view==='burndown' && connected) burndown.refresh(!wasConnected);
   }
 }
 function renderSetup() {
@@ -264,10 +321,25 @@ function backToList() {
 }
 function changeView(name) {
   leaveEditor(()=>{
+    if (view==='burndown') {
+      if (name==='today') { toggleBurndown(); return; }
+      burndown.reset(); burndownOrigin=undefined;
+    }
     readDisclosure(); detail=null; origin=null;
     view=name; notify(''); render(); scroll.scrollTop=0;
     focusKey(name==='settings'?'settings':`nav-${name}`);
   });
+}
+let burndownOrigin;
+function toggleBurndown() {
+  if (view==='burndown') {
+    burndown.reset(); view='today'; render(); scroll.scrollTop=burndownOrigin ?? 0; burndownOrigin=undefined;
+    if (!focusKey('burndown')) focusKey('nav-today');
+  } else if (view==='today' && connected) {
+    readDisclosure(); burndownOrigin=scroll.scrollTop;
+    view='burndown'; render(); scroll.scrollTop=0; $('#burndown-heading').focus({preventScroll:true});
+    burndown.open();
+  }
 }
 function repaintToday() {
   clearTimeout(paceTimer);
@@ -411,6 +483,7 @@ async function mutate(path,method,body,afterSuccess,errorTarget,acknowledge) {
   let succeeded=false;
   try {
     await withCookieWrite(async()=>{
+      inspectSessionRevision();
       if (started!==mutationVersion) throw new Error('Connection changed. Verify your tasks before making more changes.');
       await verifyAccount();
       if (body?.weekdays || typeof body?.completionWindow==='boolean') {
@@ -441,7 +514,7 @@ async function mutate(path,method,body,afterSuccess,errorTarget,acknowledge) {
       else notify(error.message);
     }
   } finally { pending=false; render(); }
-  if (connection.session && connection.session.username.toLowerCase()!==owner) void refresh();
+  if (restoreChangedSession || (connection.session && connection.session.username.toLowerCase()!==owner)) void refresh();
   return succeeded;
 }
 function openDialog(id,trigger) {
@@ -493,6 +566,7 @@ document.addEventListener('click',async event=>{
   }
   if (button.dataset.close) { document.getElementById(button.dataset.close).close(); return; }
   if (pending) return;
+  if (button.id==='open-burndown' || button.id==='burndown-back') { toggleBurndown(); return; }
   if (button.dataset.view) { changeView(button.dataset.view); return; }
   if (button.id==='add-task' || button.hasAttribute('data-add')) { startEditor(null,button); return; }
   if (button.id==='toggle-search') { toggleSearch(); return; }
@@ -578,6 +652,10 @@ document.addEventListener('submit', async event => {
     signedOut = false; editingConnection = false; view = 'today'; connectionMessage = '';
   } catch (error) { authError = error.message; }
   finally { authBusy = false; render(); }
+  if (peerReplacementPending) {
+    peerReplacementPending=false;
+    if (authError) invalidatePeerSession('replaced');
+  }
   if (!authError) await refresh();
 });
 $('#task-form').addEventListener('submit',async event=>{
@@ -623,6 +701,8 @@ for (const dialog of document.querySelectorAll('dialog')) {
   });
 }
 $('#add-task').innerHTML=`${icon('plus')}<span>Add task</span>`;
+$('#open-burndown').innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v16h16M7 7h3l3 6h4l3 4"/></svg>';
+$('#burndown-back').innerHTML=`${icon('back')} Today`;
 $('#toggle-search').innerHTML=icon('search');
 $('#clear-search').innerHTML=icon('close');
 $('#settings').innerHTML=icon('settings');
@@ -631,6 +711,7 @@ document.addEventListener('keydown',event=>{
   if (event.key==='Escape' && !document.querySelector('dialog[open]') && !event.target.closest('.task-menu')) {
     if (editor) { event.preventDefault(); cancelEditor(); return; }
     if (detail && !pending) { event.preventDefault(); backToList(); return; }
+    if (view==='burndown') { event.preventDefault(); toggleBurndown(); return; }
     if (searchOn && event.target===$('#query')) { event.preventDefault(); toggleSearch(); return; }
   }
   const menu = event.target.closest('.task-menu')?.querySelector('.menu-dropdown');
@@ -643,6 +724,46 @@ document.addEventListener('keydown',event=>{
     items[index]?.focus();
   }
   if (event.key === 'Tab' && event.target.closest('.menu-dropdown')) setTimeout(()=>closeMenu(),0);
+});
+function invalidatePeerSession(change) {
+  if (change==='signed-out') {
+    if (signedOut) return;
+    signedOut=true; restoreChangedSession=false; peerReplacementPending=false;
+    editingConnection=false; clearAuthSecrets();
+    authError=''; connectionMessage='You signed out in another tab. Sign in to reconnect.';
+    connection.signOutLocally(); render();
+  } else if (change==='replaced' && !signedOut && connection.session) {
+    // A local credential submission is already serialized with the peer's write.
+    // If it fails, handle the peer's notification before retaining any old session.
+    if (authBusy) { peerReplacementPending=true; return; }
+    editingConnection=false; clearAuthSecrets(); authError=''; connectionMessage='';
+    connection.clear(true); render();
+    restoreChangedSession=true;
+    void refresh();
+  }
+}
+function inspectSessionRevision() {
+  observeSessionReplacement(readSessionRevision(),false);
+}
+function observeSessionReplacement(revision,stored) {
+  if (typeof revision!=='string' || !revision || revision===seenSessionRevision) return;
+  const current=readSessionRevision();
+  // Storage events and channel messages may arrive in either order, or after a newer login.
+  if (stored && current!==undefined && current!==revision) return;
+  seenSessionRevision=revision;
+  invalidatePeerSession('replaced');
+}
+sessionChannel?.addEventListener('message',({data})=>{
+  if (data?.change==='replaced') observeSessionReplacement(data.revision,data.stored);
+  else if (data==='signed-out') invalidatePeerSession(data);
+});
+window.addEventListener('storage',event=>{
+  if (event.storageArea!==browserStorage) return;
+  if (event.key===sessionRevisionKey) { observeSessionReplacement(event.newValue,true); return; }
+  if (event.key!==signedOutKey || event.newValue!=='1') return;
+  // Ignore a queued storage event if a newer explicit login already removed the marker.
+  try { if (browserStorage.getItem(signedOutKey)!=='1') return; } catch { /* Still honor the delivered sign-out. */ }
+  invalidatePeerSession('signed-out');
 });
 window.addEventListener('focus', refresh);
 window.addEventListener('pagehide', clearAuthSecrets);

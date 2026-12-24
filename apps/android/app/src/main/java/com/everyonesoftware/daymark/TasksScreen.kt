@@ -133,6 +133,7 @@ private val SystemDueTodayClock = DueTodayClock(ZonedDateTime::now) {delay(it.co
  // Deliberately memory-only: task IDs, editor fields and list position are never saveable.
  key(state.session?.endpoint,state.session?.username,state.session?.token) {
   var page by remember { mutableStateOf("Today") }
+  var burndown by remember { mutableStateOf(false) }
   var selectedId by remember { mutableStateOf<String?>(null) }
   var occurrenceId by remember { mutableStateOf<String?>(null) }
   var editor by remember { mutableStateOf(false) }
@@ -163,7 +164,7 @@ private val SystemDueTodayClock = DueTodayClock(ZonedDateTime::now) {delay(it.co
   val notices=completionNotices ?: remember(day) { CompletionNotices() }
   val latest=done.firstOrNull()
   val recent=latest?.takeUnless(notices::isDismissed)
-  val showingNotice=page=="Today" && !editor && selectedId==null
+  val showingNotice=page=="Today" && !burndown && !editor && selectedId==null
   val noticeVisible by rememberUpdatedState(showingNotice)
   LaunchedEffect(recent?.let(notices::key)) {
    if(recent!=null) {
@@ -202,8 +203,8 @@ private val SystemDueTodayClock = DueTodayClock(ZonedDateTime::now) {delay(it.co
    if(originalDraft!=null && draft!=originalDraft) discardChanges=true
    else { if(original==null) actions.onFinishCreateEditor();closeEditor() }
   }
-  BackHandler(enabled=editor || selectedId!=null || (page=="Today" && (searchOpen || expanded.value))) {
-   if(editor || selectedId!=null) back() else if(searchOpen) closeSearch() else expanded.value=false
+  BackHandler(enabled=burndown || editor || selectedId!=null || (page=="Today" && (searchOpen || expanded.value))) {
+   if(burndown) burndown=false else if(editor || selectedId!=null) back() else if(searchOpen) closeSearch() else expanded.value=false
   }
   LaunchedEffect(data,pendingCreate,state.savedTaskId) {
    val expectedWindow=draft.completionWindow.takeIf {draft.canUseCompletionWindow}
@@ -230,7 +231,7 @@ private val SystemDueTodayClock = DueTodayClock(ZonedDateTime::now) {delay(it.co
     confirmButton={TextButton(onClick=::closeEditor,enabled=!state.busy) {Text("Discard")}})
   } else BoxWithConstraints(Modifier.fillMaxSize().imePadding()) {
   // In short windows, keep the footer scrollable so the pinned search still leaves room for results.
-  val compact=maxHeight<420.dp*maxOf(1f,LocalDensity.current.fontScale) && page=="Today" && data!=null
+  val compact=!burndown && maxHeight<420.dp*maxOf(1f,LocalDensity.current.fontScale) && page=="Today" && data!=null
   val activeListState=if(searching) searchState else listState
   val isToday=page=="Today"
   val pullState=rememberPullToRefreshState()
@@ -238,17 +239,22 @@ private val SystemDueTodayClock = DueTodayClock(ZonedDateTime::now) {delay(it.co
   val footer: @Composable () -> Unit = {
    NavigationBar(containerColor=Color(0xFF192328)) {
      listOf("Today" to "◉","Upcoming" to "▦","Routines" to "↻").forEach { (label,symbol) ->
-      NavigationBarItem(selected=page==label,onClick={page=label},icon={Text(symbol,fontSize=22.sp)},label={Text(label,fontSize=14.sp)},colors=NavigationBarItemDefaults.colors(selectedIconColor=Mint,selectedTextColor=Mint,indicatorColor=Color(0xFF344B41),unselectedIconColor=Muted,unselectedTextColor=Muted))
+      NavigationBarItem(selected=!burndown && page==label,onClick={burndown=false;page=label},icon={Text(symbol,fontSize=22.sp)},label={Text(label,fontSize=14.sp)},colors=NavigationBarItemDefaults.colors(selectedIconColor=Mint,selectedTextColor=Mint,indicatorColor=Color(0xFF344B41),unselectedIconColor=Muted,unselectedTextColor=Muted))
      }
    }
   }
   val appHeader: @Composable () -> Unit = {
-    Row(Modifier.fillMaxWidth().padding(start=16.dp,end=12.dp),verticalAlignment=Alignment.CenterVertically) {
+    val narrowToday=isToday && maxWidth<360.dp
+    Row(Modifier.fillMaxWidth().padding(start=if(narrowToday) 8.dp else 16.dp,end=if(narrowToday) 4.dp else 12.dp),verticalAlignment=Alignment.CenterVertically) {
      Icon(painterResource(R.drawable.ic_tasks),contentDescription=null,modifier=Modifier.size(44.dp),tint=Color.Unspecified)
-     Text("Tasks",style=MaterialTheme.typography.titleLarge,fontSize=24.sp,fontWeight=FontWeight.SemiBold,modifier=Modifier.weight(1f))
+     Text("Tasks",style=MaterialTheme.typography.titleLarge,fontSize=24.sp,fontWeight=FontWeight.SemiBold,
+      maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.weight(1f))
      if(page=="Today") {
-      IconButton(onClick={edit(null)},enabled=writable,colors=IconButtonDefaults.iconButtonColors(contentColor=Mint)) {HeaderActionGlyph("Add task")}
-      if(data!=null) IconButton(onClick={if(searchOpen) closeSearch() else searchOpen=true},colors=IconButtonDefaults.iconButtonColors(contentColor=Mint)) {
+      IconButton(onClick={edit(null)},enabled=writable && !burndown,colors=IconButtonDefaults.iconButtonColors(contentColor=Mint)) {HeaderActionGlyph("Add task")}
+      IconButton(onClick={burndown=!burndown},enabled=burndown || data!=null,
+       colors=IconButtonDefaults.iconButtonColors(contentColor=Mint,containerColor=if(burndown) Focus else Color.Transparent),
+       modifier=Modifier.semantics { if(burndown) stateDescription="Open" }) {HeaderActionGlyph("Burndown")}
+      if(data!=null || burndown) IconButton(onClick={if(searchOpen) closeSearch() else searchOpen=true},enabled=!burndown,colors=IconButtonDefaults.iconButtonColors(contentColor=Mint)) {
        HeaderActionGlyph(if(searchOpen) "Close search" else "Open search")
       }
      }
@@ -261,6 +267,10 @@ private val SystemDueTodayClock = DueTodayClock(ZonedDateTime::now) {delay(it.co
    Box(Modifier.fillMaxSize().padding(padding)) {
    Column(Modifier.fillMaxSize()) {
     appHeader()
+    if(burndown) {
+     BurndownPage(state, actions, onBack={burndown=false})
+     return@Column
+    }
     if(page=="Today") AnimatedVisibility(visible=searchOpen && data!=null,enter=expandVertically(expandFrom=Alignment.Top),exit=shrinkVertically(shrinkTowards=Alignment.Top)) {
      val focus=remember {FocusRequester()}
      OutlinedTextField(query,{query=it},label={Text("Find a task")},singleLine=true,shape=RoundedCornerShape(12.dp),
@@ -416,6 +426,10 @@ private val SystemDueTodayClock = DueTodayClock(ZonedDateTime::now) {delay(it.co
   fun line(x: Float,y: Float,x2: Float,y2: Float)=drawLine(color,point(x,y),point(x2,y2),2.dp.toPx())
   when(label) {
    "Add task" -> {line(.5f,.2f,.5f,.8f);line(.2f,.5f,.8f,.5f)}
+   "Burndown" -> {
+    line(.16f,.17f,.16f,.82f);line(.16f,.82f,.84f,.82f)
+    line(.30f,.30f,.44f,.30f);line(.44f,.30f,.55f,.56f);line(.55f,.56f,.70f,.56f);line(.70f,.56f,.84f,.70f)
+   }
    "Edit task" -> {
     val outline=listOf(point(.16f,.84f),point(.23f,.61f),point(.66f,.18f),point(.82f,.34f),point(.39f,.77f),point(.16f,.84f))
     outline.zipWithNext {a,b -> drawLine(color,a,b,1.7.dp.toPx(),cap=StrokeCap.Round)}
@@ -450,7 +464,7 @@ private val SystemDueTodayClock = DueTodayClock(ZonedDateTime::now) {delay(it.co
  }
 }
 
-private fun deviceClockChanges(context: Context): Flow<Unit> = callbackFlow {
+internal fun deviceClockChanges(context: Context): Flow<Unit> = callbackFlow {
  val receiver=object : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent) {trySend(Unit)}
  }

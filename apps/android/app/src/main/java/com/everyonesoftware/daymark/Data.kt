@@ -1,8 +1,17 @@
 package com.everyonesoftware.daymark
+import kotlinx.coroutines.suspendCancellableCoroutine
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.Request
+import okhttp3.Response
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.io.IOException
+import java.time.ZoneId
+import kotlin.coroutines.resume
 data class Task(val id: String, val title: String, val notes: String, val category: String, val repeat: String, val interval: Int, val startDate: String, val priority: Int, val createdAt: String = "", val weekdays: List<Int>? = null, val completionWindow: Boolean = false) : java.io.Serializable
 data class Occurrence(val occurrenceId: String, val taskId: String, val title: String, val notes: String, val category: String, val repeat: String, val interval: Int, val priority: Int, val dueDate: String, val completed: Boolean, val overdue: Boolean, val completedAt: String? = null, val deadline: String? = null)
 data class DayState(val date: String, val tasks: List<Task>, val today: List<Occurrence>, val upcoming: List<Occurrence>, val completed: Int, val total: Int, val supportsWeekdays: Boolean = false, val supportsCompletionWindows: Boolean = false, val calendar: List<Occurrence>? = null, val supportsYearlyCompletionWindows: Boolean = false)
@@ -47,6 +56,33 @@ class TasksRepository(val baseUrl: String, private val store: Store, private val
  var snapshot = Snapshot(); private set
  var savedTaskId: String? = null; private set
  fun finishCreateEditor() { savedTaskId=null }
+ suspend fun burndown(range: BurndownRange, zone: ZoneId): BurndownResult = suspendCancellableCoroutine { waiting ->
+  val url = (baseUrl.trimEnd('/') + "/api/burndown").toHttpUrl().newBuilder()
+   .addQueryParameter("range", range.wire).addQueryParameter("zone", zone.id).build()
+  val call = client.newCall(Request.Builder().url(url).header("Authorization", "Bearer $token")
+   .header("Cache-Control", "no-store").build())
+  waiting.invokeOnCancellation { call.cancel() }
+  call.enqueue(object : Callback {
+   override fun onFailure(call: Call, e: IOException) = waiting.resume(BurndownResult.Failed)
+   override fun onResponse(call: Call, response: Response) {
+    val result = try {
+     response.use {
+      when (it.code) {
+       401 -> BurndownResult.Expired
+       404, 405, 501 -> BurndownResult.Unavailable
+       200 -> {
+        val source = it.body.source()
+        check(!source.request(16L * 1024 * 1024 + 1))
+        BurndownResult.Ready(parseBurndown(source.readUtf8()))
+       }
+       else -> BurndownResult.Failed
+      }
+     }
+    } catch (_: Exception) { BurndownResult.Failed }
+    waiting.resume(result)
+   }
+  })
+ }
  suspend fun write(method: String, path: String, body: org.json.JSONObject?, date: String): Boolean = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { gate.withLock {
   if (!snapshot.online || snapshot.data?.date != date) return@withLock false
   if(method=="POST" && path=="/api/tasks" && savedTaskId!=null) return@withLock false

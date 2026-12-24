@@ -50,6 +50,8 @@ class ConnectionManager(private val vault: SessionVault,private val api: AuthApi
   if(old!=null) runCatching { api.logout(old) }
  }
  suspend fun test() { session?.let { api.test(it) } ?: throw AuthFailure(401) }
+ internal fun forgetExpiredSession() { session=null }
+ internal fun removeSavedSession() { vault.clear() }
  fun clear() { vault.clear(); session=null }
  suspend fun signOut(): Boolean { val old=session; clear(); return old==null || runCatching { api.logout(old) }.isSuccess }
 }

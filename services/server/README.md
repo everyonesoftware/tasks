@@ -86,6 +86,10 @@ Without `--url`, the URL is `https://$TASKS_HOST:8787/health`. For HTTPS, the pr
 
 `GET /health` is unauthenticated and returns the release's commit-count version (or `dev` for an unversioned local Go build). See `docs/ci-publishing.md` for versioned builds. Static welcome/sign-in assets are public, but contain no task payloads. Except for setup status, GET/HEAD API data is authenticated; HEAD sends the corresponding headers without a body. Unsupported methods pass through API security/authentication and return controlled JSON 405 errors (no echoed request/credentials).
 
+## Burndown history
+
+The first startup with Burndown records a baseline in the existing SQLite database and starts recording changes. It does not backfill older history; that part of the chart stays blank. Android, Windows, and the web app use the same authenticated, owner-scoped endpoint. See the [Burndown API contract](../../contracts/burndown.md).
+
 ## Guards, persistence, and backups
 
 Host allowlist: `localhost`, `127.0.0.1`, `::1`, `10.0.2.2`, `hermesdan.tail1a7c8f.ts.net`, Tailscale IPv4 `100.64.0.0/10` and IPv6 `fd7a:115c:a1e0::/48` literals, plus explicit repeatable `--allowed-host HOSTNAME` and the configured public-origin host. This is defense in depth, not an IP firewall.

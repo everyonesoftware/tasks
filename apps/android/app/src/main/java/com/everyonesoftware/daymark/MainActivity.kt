@@ -15,17 +15,20 @@ import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONObject
 import java.io.File
 import java.time.LocalDate
+import java.time.ZoneId
 
-data class UiState(val snapshot: Snapshot=Snapshot(),val busy: Boolean=false,val baseUrl: String=DEFAULT_BASE_URL,val session: Session?=null,val settings: Boolean=false,val notice: String?=null,val installedName: String="",val installedCode: Long=0,val autoCheck: Boolean=true,val update: UpdateState=UpdateState(),val savedTaskId: String?=null,val refreshing: Boolean=false) {
+data class UiState(val snapshot: Snapshot=Snapshot(),val busy: Boolean=false,val baseUrl: String=DEFAULT_BASE_URL,val session: Session?=null,val settings: Boolean=false,val notice: String?=null,val installedName: String="",val installedCode: Long=0,val autoCheck: Boolean=true,val update: UpdateState=UpdateState(),val savedTaskId: String?=null,val refreshing: Boolean=false,
+ val snapshotRevision: Long=0,val savedSignInRemovalFailed: Boolean=false) {
  val editorBusy: Boolean get()=busy && !refreshing
 }
 class Actions(
  val onRefresh: ()->Unit={},val onComplete: (Occurrence)->Unit={},val onUndo: (Occurrence)->Unit={},
  val onSave: (Task?,TaskDraft,()->Unit)->Unit={_,_,_->},val onFinishCreateEditor: ()->Unit={},val onArchive: (Task,()->Unit)->Unit={_,_->},val onConnection: (String)->Unit={},
- val onLogin: (String,String,String,Boolean)->Unit={_,_,_,_->},val onSettings: ()->Unit={},val onTest: ()->Unit={},val onSignOut: ()->Unit={},val onCheckUpdates: ()->Unit={},val onDownload: ()->Unit={},val onCancelDownload: ()->Unit={},val onInstall: ()->Unit={},val onAutoCheck: (Boolean)->Unit={}
+ val onLogin: (String,String,String,Boolean)->Unit={_,_,_,_->},val onSettings: ()->Unit={},val onTest: ()->Unit={},val onSignOut: ()->Unit={},val onCheckUpdates: ()->Unit={},val onDownload: ()->Unit={},val onCancelDownload: ()->Unit={},val onInstall: ()->Unit={},val onAutoCheck: (Boolean)->Unit={},
+ val onBurndown: suspend (BurndownRange, ZoneId)->BurndownResult={_,_->BurndownResult.Failed},val onRetryRemoveSavedSignIn: ()->Unit={}
 )
-class TasksViewModel(application: Application): AndroidViewModel(application) {
- private val records=AndroidRecords(application)
+class TasksViewModel internal constructor(application: Application, private val records: PrivateRecords): AndroidViewModel(application) {
+ constructor(application: Application): this(application, AndroidRecords(application))
  private val manager=ConnectionManager(ProtectedSessionVault(records,KeystoreTokenCipher()),AuthApi())
  private val packages=AndroidPackages(application)
  private val updater=UpdateService(GithubTransport(),android.os.Build.VERSION.SDK_INT)
@@ -46,23 +49,62 @@ class TasksViewModel(application: Application): AndroidViewModel(application) {
  private fun readInstalled() { val info=packages.installedInfo();mutable.value=mutable.value.copy(installedName=info.versionName.orEmpty(),installedCode=packages.installed().versionCode) }
  private fun publish() {
   val snapshot=repository?.snapshot ?: Snapshot()
-  if(snapshot.expired) { manager.clear();repository=null;discardDownload();mutable.value=mutable.value.copy(session=null,snapshot=Snapshot(),busy=false,refreshing=false,notice="Your session expired. Sign in again.",savedTaskId=null);return }
-  mutable.value=mutable.value.copy(snapshot=snapshot,busy=false,refreshing=false,session=manager.session,baseUrl=manager.session?.endpoint.orEmpty(),savedTaskId=repository?.savedTaskId)
+  if(snapshot.expired) { expireSession();return }
+  val previous=mutable.value
+  // Identical task payloads can still have a later server-side Burndown Now.
+  val revision=if(snapshot.online && snapshot!==previous.snapshot) previous.snapshotRevision+1 else previous.snapshotRevision
+  mutable.value=previous.copy(snapshot=snapshot,busy=false,refreshing=false,session=manager.session,baseUrl=manager.session?.endpoint.orEmpty(),savedTaskId=repository?.savedTaskId,snapshotRevision=revision)
+ }
+ private fun expireSession() {
+  repository=null
+  manager.forgetExpiredSession()
+  mutable.value=mutable.value.copy(session=null,snapshot=Snapshot(),settings=false,busy=true,refreshing=false,notice=null,savedTaskId=null)
+  discardDownload()
+  removeExpiredSignIn()
+ }
+ private fun retryRemoveSavedSignIn() {
+  val state=mutable.value
+  if(state.busy || state.session!=null || !state.savedSignInRemovalFailed) return
+  mutable.value=state.copy(busy=true)
+  removeExpiredSignIn()
+ }
+ private fun removeExpiredSignIn() {
+  viewModelScope.launch {
+   // Keep sign-in gated until this attempt ends so it cannot delete a replacement session.
+   val removed=withContext(Dispatchers.IO) {
+    try {manager.removeSavedSession();true}
+    catch(e: Exception) {if(e is CancellationException) throw e;false}
+   }
+   mutable.value=mutable.value.copy(busy=false,savedSignInRemovalFailed=!removed,
+    notice=if(removed) "Your session expired. Sign in again." else "Your session expired. Could not remove the saved sign-in from this device.")
+  }
+ }
+ private suspend fun loadBurndown(range: BurndownRange, zone: ZoneId): BurndownResult {
+  val repo=repository ?: return BurndownResult.Failed
+  if(!mutable.value.snapshot.online) return BurndownResult.Failed
+  val result=repo.burndown(range,zone)
+  currentCoroutineContext().ensureActive()
+  if(repository!==repo) return BurndownResult.Failed
+  if(result==BurndownResult.Expired) {
+   taskJob?.cancel()
+   expireSession()
+  }
+  return if(mutable.value.snapshot.online || result==BurndownResult.Expired) result else BurndownResult.Failed
  }
  fun refresh() {
   readInstalled()
   if(mutable.value.busy || manager.session==null) return
   val repo=repository ?: return
   mutable.value=mutable.value.copy(busy=true,refreshing=true)
-  taskJob=viewModelScope.launch {try {repo.refresh(LocalDate.now().toString())} finally {publish()} }
+  taskJob=viewModelScope.launch {try {repo.refresh(LocalDate.now().toString())} finally {if(repository===repo) publish()} }
  }
  private fun write(method: String,path: String,body: JSONObject?,success: ()->Unit={}) {
   val repo=repository ?: return
   if(mutable.value.busy || !repo.snapshot.online) return
   mutable.value=mutable.value.copy(busy=true)
   taskJob=viewModelScope.launch {
-   val confirmed=try {repo.write(method,path,body,LocalDate.now().toString())} finally {publish()}
-   if(confirmed) success()
+   val confirmed=try {repo.write(method,path,body,LocalDate.now().toString())} finally {if(repository===repo) publish()}
+   if(confirmed && repository===repo) success()
   }
  }
  private fun occurrence(action: String,item: Occurrence) {
@@ -88,7 +130,7 @@ class TasksViewModel(application: Application): AndroidViewModel(application) {
     manager.connect(url,user,password,confirmed)
     discardDownload()
     val session=manager.session!!;repository=TasksRepository(session.endpoint,MemoryStore(),session.token)
-    mutable.value=mutable.value.copy(session=session,snapshot=Snapshot(),settings=false,notice=null,savedTaskId=null)
+    mutable.value=mutable.value.copy(session=session,snapshot=Snapshot(),settings=false,notice=null,savedTaskId=null,savedSignInRemovalFailed=false)
     repository!!.refresh(LocalDate.now().toString());publish()
    } catch(e: Exception) { if(e is CancellationException) throw e;mutable.value=mutable.value.copy(busy=false,refreshing=false,notice=e.message?.takeIf {e is AuthFailure} ?: "Could not authenticate this connection. Saved connection is unchanged.") }
   }
@@ -97,8 +139,8 @@ class TasksViewModel(application: Application): AndroidViewModel(application) {
   if(mutable.value.busy) return
   mutable.value=mutable.value.copy(busy=true,notice=null)
   taskJob=viewModelScope.launch {
-   try {manager.test();repository?.refresh(LocalDate.now().toString());publish();mutable.value=mutable.value.copy(notice=if(mutable.value.snapshot.online) "Connection verified." else "Connection required.")}
-   catch(e: Exception) {if(e is CancellationException) throw e;repository=null;if(e is AuthFailure && e.status==401) manager.clear();mutable.value=mutable.value.copy(session=manager.session,snapshot=Snapshot(),busy=false,refreshing=false,notice=if(manager.session==null) "Your session expired. Sign in again." else "Connection required. Saved connection is unchanged.");manager.session?.let {repository=TasksRepository(it.endpoint,MemoryStore(),it.token)} }
+   try {manager.test();repository?.refresh(LocalDate.now().toString());publish();if(mutable.value.session!=null) mutable.value=mutable.value.copy(notice=if(mutable.value.snapshot.online) "Connection verified." else "Connection required.")}
+   catch(e: Exception) {if(e is CancellationException) throw e;if(e is AuthFailure && e.status==401) {expireSession();return@launch};mutable.value=mutable.value.copy(snapshot=Snapshot(),busy=false,refreshing=false,notice="Connection required. Saved connection is unchanged.");repository=manager.session?.let {TasksRepository(it.endpoint,MemoryStore(),it.token)} }
   }
  }
  private fun signOut() {
@@ -137,7 +179,7 @@ class TasksViewModel(application: Application): AndroidViewModel(application) {
    catch(_: Exception) {updateDir.deleteRecursively();mutable.value=mutable.value.copy(update=UpdateState(UpdateStatus.FAILED,error="Installation could not be started safely."))}
   }
  }
- val actions=Actions(onRefresh=::refresh,onComplete={occurrence("complete",it)},onUndo={occurrence("undo",it)},onSave=::saveTask,onFinishCreateEditor={repository?.finishCreateEditor();mutable.value=mutable.value.copy(savedTaskId=null)},onArchive={task,success -> write("DELETE","/api/tasks/${encode(task.id)}",null,success)},onLogin=::login,onSettings={mutable.value=mutable.value.copy(settings=!mutable.value.settings)},onTest=::testConnection,onSignOut=::signOut,onCheckUpdates=::checkUpdates,onDownload=::download,onCancelDownload=::cancelDownload,onInstall=::install,onAutoCheck={enabled -> records.put("autoCheck",enabled.toString());mutable.value=mutable.value.copy(autoCheck=enabled)})
+ val actions=Actions(onRefresh=::refresh,onComplete={occurrence("complete",it)},onUndo={occurrence("undo",it)},onSave=::saveTask,onFinishCreateEditor={repository?.finishCreateEditor();mutable.value=mutable.value.copy(savedTaskId=null)},onArchive={task,success -> write("DELETE","/api/tasks/${encode(task.id)}",null,success)},onLogin=::login,onSettings={mutable.value=mutable.value.copy(settings=!mutable.value.settings)},onTest=::testConnection,onSignOut=::signOut,onCheckUpdates=::checkUpdates,onDownload=::download,onCancelDownload=::cancelDownload,onInstall=::install,onAutoCheck={enabled -> records.put("autoCheck",enabled.toString());mutable.value=mutable.value.copy(autoCheck=enabled)},onBurndown=::loadBurndown,onRetryRemoveSavedSignIn=::retryRemoveSavedSignIn)
  private fun encode(value: String)=java.net.URLEncoder.encode(value,"UTF-8").replace("+","%20")
 }
 class MainActivity: ComponentActivity() {

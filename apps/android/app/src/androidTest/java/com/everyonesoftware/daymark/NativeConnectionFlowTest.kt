@@ -9,7 +9,10 @@ import org.junit.*
 import org.junit.Assert.*
 import java.net.ServerSocket
 import java.net.Socket
+import java.time.LocalDate
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 /** Isolated, on-emulator HTTP fixtures. Never contacts a user server. */
@@ -43,6 +46,7 @@ class NativeConnectionFlowTest {
   fixture.expired=true
   compose.onNodeWithText("Test").performScrollTo().performClick()
   compose.waitUntil(20000) {compose.onAllNodesWithText("Connect your server.").fetchSemanticsNodes().isNotEmpty()}
+  compose.waitUntil(5000) {compose.onAllNodesWithText("Your session expired. Sign in again.").fetchSemanticsNodes().isNotEmpty()}
   compose.onNodeWithText("Fixture task").assertDoesNotExist()
   assertNull(ProtectedSessionVault(AndroidRecords(context),KeystoreTokenCipher()).load())
  }
@@ -52,11 +56,34 @@ class NativeConnectionFlowTest {
   val bytes=android.util.Base64.decode(first,android.util.Base64.NO_WRAP);bytes[bytes.lastIndex]=(bytes.last().toInt() xor 1).toByte()
   assertTrue(runCatching {cipher.decrypt(android.util.Base64.encodeToString(bytes,android.util.Base64.NO_WRAP))}.isFailure)
  }
- private class FixtureServer {
+ @Test fun readsBurndownWithTheSignedInSessionAndClearsItOnChartUnauthorized() {
+  compose.onNodeWithTag("server").performTextInput(fixture.endpoint)
+  compose.onNodeWithTag("username").performTextInput("fixture")
+  compose.onNodeWithTag("password").performTextInput("fixture-password")
+  compose.onNodeWithText("Sign in").performScrollTo().performClick()
+  compose.waitUntil(20000) {compose.onAllNodesWithContentDescription("Open search").fetchSemanticsNodes().isNotEmpty()}
+  compose.onNodeWithContentDescription("Burndown").performClick()
+  compose.waitUntil(5000) { fixture.requests.any { it.startsWith("GET /api/burndown?range=week&zone=") } }
+  compose.waitUntil(5000) { compose.onAllNodesWithText("available now").fetchSemanticsNodes().isNotEmpty() }
+  compose.onNode(hasText("8") and hasAnyAncestor(hasTestTag("burndown-metric"))).assertIsDisplayed()
+  fixture.chartExpired=true
+  compose.onNode(hasText("Today") and hasAnyAncestor(hasTestTag("burndown-range"))).performScrollTo().performClick()
+  compose.waitUntil(5000) {compose.onAllNodesWithText("Connect your server.").fetchSemanticsNodes().isNotEmpty()}
+  compose.waitUntil(5000) {compose.onAllNodesWithText("Your session expired. Sign in again.").fetchSemanticsNodes().isNotEmpty()}
+  assertTrue(fixture.requests.any { it.startsWith("GET /api/burndown?range=day&zone=") })
+  compose.onNodeWithText("available now").assertDoesNotExist()
+  assertNull(ProtectedSessionVault(AndroidRecords(context),KeystoreTokenCipher()).load())
+ }
+ internal class FixtureServer {
   private val socket=ServerSocket(0)
   val endpoint="http://127.0.0.1:${socket.localPort}"
   val requests=CopyOnWriteArrayList<String>()
   @Volatile var expired=false
+  @Volatile var chartExpired=false
+  @Volatile var chartAvailable=8
+  @Volatile var snapshotDate=LocalDate.now().toString()
+  @Volatile var chartGate: CountDownLatch?=null
+  private val baseline=System.currentTimeMillis()-3600000
   private val worker=thread(isDaemon=true,name="tasks-test-fixture") {
    while(!socket.isClosed) {try {socket.accept().use(::respond)} catch(_: Exception) {if(socket.isClosed) break} }
   }
@@ -74,12 +101,20 @@ class NativeConnectionFlowTest {
     !authenticated -> 401 to "{}"
     path=="/api/auth/session" -> 200 to """{"username":"fixture","expiresAt":"2099-01-01T00:00:00Z"}"""
     path.startsWith("/api/state") -> 200 to state()
+    path.startsWith("/api/burndown?") -> {
+     check(chartGate?.await(10,TimeUnit.SECONDS)!=false)
+     if(chartExpired) 401 to "{}" else 200 to burndown()
+    }
     path=="/api/auth/logout" -> 204 to ""
     else -> 404 to "{}"
    }
    val bytes=response.toByteArray();client.getOutputStream().apply {write("HTTP/1.1 $code OK\r\nContent-Type: application/json\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray());write(bytes);flush()}
   }
-  private fun state(): String {val date=java.time.LocalDate.now().toString();return """{"date":"$date","tasks":[],"today":[{"occurrenceId":"fixture@$date","taskId":"fixture","title":"Fixture task","notes":"","category":"Test","repeat":"once","interval":1,"priority":0,"dueDate":"$date","completed":false,"completedAt":null,"overdue":false}],"upcoming":[],"progress":{"completed":0,"total":1}}"""}
+  private fun state(): String {val date=snapshotDate;return """{"date":"$date","tasks":[],"today":[{"occurrenceId":"fixture@$date","taskId":"fixture","title":"Fixture task","notes":"","category":"Test","repeat":"once","interval":1,"priority":0,"dueDate":"$date","completed":false,"completedAt":null,"overdue":false}],"upcoming":[],"progress":{"completed":0,"total":1}}"""}
+  private fun burndown(): String {
+   val now=System.currentTimeMillis()
+   return """{"from":${now-604800000},"to":$now,"recordedFrom":$baseline,"points":[{"at":$baseline,"available":9,"reason":"baseline"},{"at":$now,"available":$chartAvailable,"reason":"completed"}]}"""
+  }
   fun close() {socket.close();worker.join(1000)}
  }
 }

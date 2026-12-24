@@ -18,6 +18,8 @@ Ten real checks cover: isolated endpoint, initially empty authenticated account,
 
 The runner is separate from xUnit so default unit tests neither require Go nor silently skip an integration case. To invoke it directly, set `TASKS_API_FIXTURE` to the built disposable helper executable (not a server URL) and run `dotnet run --project tests/windows/Smoke -c Release`.
 
+For focused native Burndown acceptance, publish `Tasks.App` into a scratch directory with `-p:CustomAfterMicrosoftCommonTargets=<absolute-path-to-native-parity.targets>` and verify the evaluated `StartupObject` is `Tasks.App.NativeParitySmoke`. Set `TASKS_API_FIXTURE` to the disposable fixture executable and `TASKS_PARITY_BURNDOWN_ONLY=1`, then run that scratch `Tasks.exe`. It uses an in-memory vault and the real loopback API, with test-only response faults. Require the Burndown PASS line **and** exit code 0. The native smoke uses automation peers, not physical pointer, touch, or keyboard input.
+
 The smoke's `MemoryVault` tests the protocol/state core only. Actual Windows LOCAL=user encryption and native UI rendering require Windows acceptance; see `apps/windows/README.md`. Rendering-source contracts are not native screenshot or runtime-XAML tests.
 
 ## Core guarantees

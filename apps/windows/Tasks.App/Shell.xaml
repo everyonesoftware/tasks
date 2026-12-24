@@ -87,6 +87,7 @@
         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="5">
           <Button x:Name="SearchToggle" Style="{StaticResource HeaderButton}" AutomationProperties.Name="Find a task" ToolTipService.ToolTip="Find a task"><FontIcon FontFamily="Segoe MDL2 Assets" Glyph="&#xE721;" FontSize="18" /></Button>
           <Button x:Name="AddTask" Style="{StaticResource HeaderButton}" AutomationProperties.Name="Add task" ToolTipService.ToolTip="Add task"><FontIcon FontFamily="Segoe MDL2 Assets" Glyph="&#xE710;" FontSize="18" /></Button>
+          <Button x:Name="BurndownLaunch" Style="{StaticResource HeaderButton}" AutomationProperties.Name="Burndown" ToolTipService.ToolTip="Burndown" Visibility="Collapsed"><Path Data="M 4,4 V 20 H 20 M 7,7 H 10 L 13,13 H 17 L 20,17" Width="18" Height="18" Stretch="Uniform" Stroke="{StaticResource Mint}" StrokeThickness="1.6" AutomationProperties.AccessibilityView="Raw" /></Button>
           <Button x:Name="RefreshTasks" Style="{StaticResource HeaderButton}" AutomationProperties.Name="Refresh tasks" ToolTipService.ToolTip="Refresh tasks">
             <Grid>
               <FontIcon x:Name="RefreshTasksIcon" FontFamily="Segoe MDL2 Assets" Glyph="&#xE72C;" FontSize="18" />
@@ -123,6 +124,65 @@
           </Border>
         </StackPanel>
         <StackPanel x:Name="ListPanel" Spacing="12" Visibility="Collapsed" />
+        <StackPanel x:Name="BurndownPanel" Spacing="6" Visibility="Collapsed">
+          <Button x:Name="BurndownBack" AutomationProperties.Name="Back to Today" Background="Transparent" BorderThickness="0" Foreground="{StaticResource Mint}" Padding="2,4,8,4" MinHeight="32">
+            <StackPanel Orientation="Horizontal" Spacing="8"><FontIcon Glyph="&#xE72B;" FontSize="14" /><TextBlock Text="Today" /></StackPanel>
+          </Button>
+          <TextBlock Text="Burndown" Style="{StaticResource Heading}" AutomationProperties.HeadingLevel="Level1" />
+          <TextBlock Text="How many tasks could you complete at any given time?" Foreground="{StaticResource Muted}" TextWrapping="Wrap" />
+          <Border Margin="0,9,0,0" Background="#29373D" BorderBrush="#3B4B50" BorderThickness="1" CornerRadius="10" Padding="16,13">
+            <StackPanel Spacing="8">
+              <Grid x:Name="BurndownHeader" ColumnSpacing="8">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                <StackPanel x:Name="BurndownMetric" Orientation="Horizontal" VerticalAlignment="Center" Spacing="8" Visibility="Collapsed">
+                  <TextBlock x:Name="BurndownCount" FontSize="34" FontWeight="SemiBold" Foreground="{StaticResource Mint}" />
+                  <TextBlock Text="available now" Foreground="{StaticResource Muted}" VerticalAlignment="Center" />
+                </StackPanel>
+                <Border x:Name="BurndownRanges" Grid.Column="1" BorderBrush="#3B4B50" BorderThickness="1" Background="#192328" HorizontalAlignment="Right" VerticalAlignment="Center" CornerRadius="8" Padding="3">
+                  <StackPanel Orientation="Horizontal" Spacing="2">
+                    <Button x:Name="BurndownDay" Content="Today" AutomationProperties.Name="Burndown: Today" Padding="9,4" MinHeight="30" BorderThickness="0" />
+                    <Button x:Name="BurndownWeek" Content="7 days" AutomationProperties.Name="Burndown: 7 days" Padding="9,4" MinHeight="30" BorderThickness="0" />
+                  </StackPanel>
+                </Border>
+              </Grid>
+              <ProgressBar x:Name="BurndownProgress" Height="3" IsIndeterminate="True" Foreground="{StaticResource Mint}" Visibility="Collapsed" />
+              <TextBlock x:Name="BurndownStatus" Foreground="{StaticResource Muted}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" Visibility="Collapsed" />
+              <Button x:Name="BurndownRetry" Content="Retry" AutomationProperties.Name="Retry burndown" Visibility="Collapsed" />
+              <StackPanel x:Name="BurndownGraph" Spacing="8" Visibility="Collapsed">
+                <TextBlock Text="Tasks available" FontSize="12" Foreground="{StaticResource Muted}" />
+                <Grid ColumnSpacing="6">
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                  <Canvas x:Name="BurndownAxis" Height="198" MinWidth="24" AutomationProperties.AccessibilityView="Raw" IsHitTestVisible="False" />
+                  <Canvas x:Name="BurndownPlot" Grid.Column="1" Height="198" Background="Transparent" AutomationProperties.AccessibilityView="Raw">
+                    <Canvas x:Name="BurndownSteps" IsHitTestVisible="False" />
+                    <Canvas x:Name="BurndownProbe" IsHitTestVisible="False" />
+                  </Canvas>
+                </Grid>
+                <Grid Margin="30,0,0,0" ColumnSpacing="8">
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                  <TextBlock x:Name="BurndownStart" FontSize="12" Foreground="{StaticResource Muted}" />
+                  <TextBlock x:Name="BurndownMiddle" Grid.Column="1" FontSize="12" Foreground="{StaticResource Muted}" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                  <TextBlock Grid.Column="2" Text="Now" FontSize="12" Foreground="{StaticResource Mint}" FontWeight="SemiBold" />
+                </Grid>
+                <Border BorderThickness="0,1,0,0" BorderBrush="#3B4B50" Margin="0,3,0,0" Padding="0,9,0,0">
+                  <Grid ColumnSpacing="8">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                    <StackPanel Spacing="2">
+                      <TextBlock x:Name="BurndownPoint" TextWrapping="Wrap" FontWeight="SemiBold" AutomationProperties.LiveSetting="Polite" />
+                      <TextBlock x:Name="BurndownReason" TextWrapping="Wrap" FontSize="13" Foreground="{StaticResource Muted}" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Spacing="3">
+                      <Button x:Name="BurndownEarlier" Style="{StaticResource HeaderButton}" AutomationProperties.Name="Earlier point" ToolTipService.ToolTip="Earlier point"><FontIcon Glyph="&#xE76B;" FontSize="14" /></Button>
+                      <Button x:Name="BurndownLater" Style="{StaticResource HeaderButton}" AutomationProperties.Name="Later point" ToolTipService.ToolTip="Later point"><FontIcon Glyph="&#xE76C;" FontSize="14" /></Button>
+                    </StackPanel>
+                  </Grid>
+                </Border>
+              </StackPanel>
+            </StackPanel>
+          </Border>
+          <TextBlock Text="Counts unfinished tasks you can check off, including overdue tasks and open windows. Each step marks a change in availability." TextWrapping="Wrap" Margin="0,4,0,0" FontSize="13" Foreground="{StaticResource Muted}" />
+        </StackPanel>
         <StackPanel x:Name="TaskDetailsPanel" Spacing="20" MaxWidth="650" Visibility="Collapsed" />
         <StackPanel x:Name="TaskEditorPanel" Spacing="18" Visibility="Collapsed" />
         <StackPanel x:Name="SettingsPanel" Spacing="18" Visibility="Collapsed">

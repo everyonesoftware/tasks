@@ -94,6 +94,12 @@ internal sealed partial class ParityApplication : Application, IXamlMetadataProv
             var upcoming = Find<StackPanel>("ListPanel");
             bool HasUpcomingSubtitle(string title, string subtitle) => Tree(upcoming).OfType<Button>().Any(button =>
                 button.Content is StackPanel row && row.Children.OfType<TextBlock>().Select(text => text.Text).SequenceEqual(new[] { title, subtitle }));
+            if (Environment.GetEnvironmentVariable("TASKS_PARITY_BURNDOWN_ONLY") == "1")
+            {
+                await CheckBurndown();
+                Environment.ExitCode = 0;
+                return;
+            }
             await Wait(() => queue.ActualWidth > 0 && queue.Children.Count == 4, "overdue and three dated groups, no Open windows");
             if (Environment.GetEnvironmentVariable("TASKS_PARITY_TOOLBAR_ONLY") == "1")
             {
@@ -345,13 +351,13 @@ internal sealed partial class ParityApplication : Application, IXamlMetadataProv
 
             async Task CheckToolbarRefresh()
             {
-                var toolbar = new[] { "SearchToggle", "AddTask", "RefreshTasks", "SettingsNav" }.Select(Find<Button>).ToArray();
+                var toolbar = new[] { "SearchToggle", "AddTask", "BurndownLaunch", "RefreshTasks", "SettingsNav" }.Select(Find<Button>).ToArray();
                 await Wait(() =>
                 {
                     if (!toolbar.All(button => Visible(button) && Math.Abs(button.ActualWidth - 34) < 1 && Math.Abs(button.ActualHeight - 34) < 1)) return false;
                     var xs = toolbar.Select(button => button.TransformToVisual(root).TransformPoint(new(0, 0)).X).ToArray();
                     return xs.SequenceEqual(xs.Order()) && xs.Distinct().Count() == toolbar.Length;
-                }, "native toolbar lays out four matching buttons in the approved order");
+                }, "native toolbar lays out five matching buttons in the approved order");
                 Invoke(Find<Button>("UpcomingNav"));
                 await Wait(() => Visible(upcoming), "open Upcoming for manual refresh");
                 await Add("Added on another client", 5);
@@ -373,6 +379,121 @@ internal sealed partial class ParityApplication : Application, IXamlMetadataProv
                 Invoke(Find<Button>("TodayNav"));
                 await Wait(() => Visible(today), "return to Today after toolbar acceptance");
                 Console.WriteLine("PASS: native toolbar order, matching icon buttons, and explicit refresh with a visible spinner and silent Go API readback.");
+            }
+
+            async Task CheckBurndown()
+            {
+                Resize(540);
+                var launcher = Find<Button>("BurndownLaunch");
+                var panel = Find<StackPanel>("BurndownPanel");
+                var back = Find<Button>("BurndownBack");
+                var earlier = Find<Button>("BurndownEarlier");
+                var later = Find<Button>("BurndownLater");
+                var todayRange = Find<Button>("BurndownDay");
+                var weekRange = Find<Button>("BurndownWeek");
+                var retry = Find<Button>("BurndownRetry");
+                var count = Find<TextBlock>("BurndownCount");
+                var inspect = Find<TextBlock>("BurndownPoint");
+                var status = Find<TextBlock>("BurndownStatus");
+                var steps = Find<Canvas>("BurndownSteps");
+                var plot = Find<Canvas>("BurndownPlot");
+                var searchToggle = Find<Button>("SearchToggle");
+                var search = Find<TextBox>("TodaySearch");
+                var zone = TimeZoneInfo.Local;
+                var iana = zone.Id == "UTC" || zone.HasIanaId ? zone.Id :
+                    TimeZoneInfo.TryConvertWindowsIdToIanaId(zone.Id, out var value) ? value : throw new InvalidOperationException("Expected a device IANA zone");
+                var expected = await independent.GetFromJsonAsync<BurndownHistory>(endpoint + "/api/burndown?range=week&zone=" + Uri.EscapeDataString(iana));
+                Check(expected is { Points.Count: > 2 } && expected.RecordedFrom > expected.From, "real history has events and a migration coverage gap");
+                await Wait(() => Visible(launcher) && launcher.IsEnabled && Visible(searchToggle) &&
+                    Find<TextBlock>("TodayNavLabel").Visibility == Visibility.Collapsed, "chart launcher is reachable with compact sidebar");
+                Invoke(searchToggle);
+                await Wait(() => Visible(search), "search opened before chart");
+                search.Text = "Due filler";
+                await Wait(() => scroll.ScrollableHeight > 130, "filtered checklist can scroll");
+                await Wait(() => { if (Math.Abs(scroll.VerticalOffset - 130) < 1) return true; scroll.ChangeView(null, 130, null, true); return false; }, "filtered checklist reaches requested offset");
+                var release = wire.HoldNextBurndown();
+                try
+                {
+                    Invoke(launcher);
+                    await Wait(() => Visible(panel) && status.Text == "Loading burndown…" && wire.IsBurndownHeld, "native loading shows while real response is held");
+                    Check(count.Text == "" && steps.Children.Count == 0 && !Visible(today), "loading does not expose Today or a guessed zero");
+                }
+                finally { release.TrySetResult(); }
+                await Wait(() => count.Text == expected!.Points[^1].Available.ToString("N0") && earlier.IsEnabled && plot.ActualWidth > 200 && steps.Children.Count > 0, "native chart renders real current count and step series");
+                Check(AutomationProperties.GetItemStatus(weekRange) == "Selected" && wire.LastBurndownQuery == "?range=week&zone=" + Uri.EscapeDataString(iana), "opens at seven days with device zone");
+                var trace = steps.Children.OfType<Microsoft.UI.Xaml.Shapes.Polyline>().Single().Points;
+                Check(trace[0].X > 7 && Math.Abs(trace[^1].X - (plot.ActualWidth - 7)) < 1, "series leaves the pre-coverage span blank and reaches Now");
+                Check(trace.Zip(trace.Skip(1)).All(pair => pair.First.X == pair.Second.X || pair.First.Y == pair.Second.Y), "every edge is horizontal or vertical");
+                Check(!later.IsEnabled && inspect.Text.Contains(" · Now · "), "chart starts at Now and cannot step further");
+                Invoke(earlier);
+                await Wait(() => later.IsEnabled && !inspect.Text.Contains(" · Now · "), "earlier button inspects a historical point");
+                Invoke(later);
+                await Wait(() => !later.IsEnabled && inspect.Text.Contains(" · Now · "), "later button returns to Now");
+                Invoke(todayRange);
+                await Wait(() => AutomationProperties.GetItemStatus(todayRange) == "Selected" &&
+                    count.Text == expected!.Points[^1].Available.ToString("N0"), "Today renders the actual day response");
+                Invoke(weekRange);
+                await Wait(() => AutomationProperties.GetItemStatus(weekRange) == "Selected" &&
+                    count.Text == expected!.Points[^1].Available.ToString("N0"), "7 days renders again");
+                wire.NextBurndownStatus = 404;
+                Invoke(todayRange);
+                await Wait(() => status.Text.Contains("isn’t available") && count.Text == "" && !Visible(retry), "older server is not presented as zero or a retryable error");
+                Check(wire.LastBurndownQuery == "?range=day&zone=" + Uri.EscapeDataString(iana), "Today sends the day key");
+                wire.NextBurndownStatus = 503;
+                Invoke(weekRange);
+                await Wait(() => Visible(retry) && count.Text == "" && status.Text.Contains("Try again"), "retryable failure has a distinct action");
+                Invoke(retry);
+                await Wait(() => count.Text == expected!.Points[^1].Available.ToString("N0") && !Visible(retry), "retry loads the selected range from the real server");
+                release = wire.HoldNextBurndown();
+                var refresh = Find<Button>("RefreshTasks");
+                var refreshSpinner = Find<ProgressRing>("RefreshTasksProgress");
+                var cancelled = wire.CancelledHeldBurndown;
+                try
+                {
+                    Invoke(todayRange);
+                    await Wait(() => wire.IsBurndownHeld && status.Text == "Loading burndown…", "range reply delayed before refreshing tasks");
+                    var releaseState = wire.HoldNextState();
+                    try
+                    {
+                        Invoke(refresh);
+                        await Wait(() => wire.IsWaiting && refreshSpinner.IsActive, "state request reaches the API transport while chart reply is held");
+                    }
+                    finally { releaseState.TrySetResult(); }
+                    await Wait(() => refresh.IsEnabled && !refreshSpinner.IsActive && back.IsEnabled && weekRange.IsEnabled, "refresh completes and chart controls unlock before the chart reply");
+                    Check(wire.IsBurndownHeld, "refresh did not retire the pending range");
+                    Invoke(weekRange);
+                    await Wait(() => wire.CancelledHeldBurndown > cancelled && AutomationProperties.GetItemStatus(weekRange) == "Selected" &&
+                        count.Text == expected!.Points[^1].Available.ToString("N0"), "range change cancels the pending read and renders the replacement before the retired reply");
+                }
+                finally { release.TrySetResult(); }
+                await Wait(() => !wire.IsBurndownHeld, "superseded range reply released");
+                release = wire.HoldNextBurndown();
+                cancelled = wire.CancelledHeldBurndown;
+                try
+                {
+                    Invoke(todayRange);
+                    await Wait(() => wire.IsBurndownHeld && status.Text == "Loading burndown…", "range reply delayed before Back");
+                    Invoke(back);
+                    await Wait(() => wire.CancelledHeldBurndown > cancelled && Visible(today) && !Visible(panel) && Math.Abs(scroll.VerticalOffset - 130) < 1, "Back cancels the pending read and restores filtered Today scroll offset");
+                }
+                finally { release.TrySetResult(); }
+                await Wait(() => !wire.IsBurndownHeld, "retired response released");
+                Check(Visible(search) && search.Text == "Due filler" && launcher.FocusState != FocusState.Unfocused && count.Text == "" && steps.Children.Count == 0, "Back restored search and focus, and retired native chart contents");
+                Invoke(launcher);
+                await Wait(() => count.Text == expected!.Points[^1].Available.ToString("N0"), "reopen returns to default range");
+                wire.NextStateStatus = 503;
+                Invoke(Find<Button>("RefreshTasks"));
+                await Wait(() => Visible(Find<Grid>("ConnectionPanel")) && !Visible(panel) && count.Text == "" && steps.Children.Count == 0 &&
+                    string.IsNullOrEmpty(AutomationProperties.GetName(count)), "connection failure clears chart, including its automation labels");
+                await Wait(() => Find<Button>("RetryConnection").IsEnabled, "reconnect is enabled");
+                Invoke(Find<Button>("RetryConnection"));
+                await Wait(() => Visible(today) && launcher.IsEnabled, "reconnect returns to Today rather than restoring private chart data");
+                Invoke(launcher);
+                await Wait(() => count.Text == expected!.Points[^1].Available.ToString("N0"), "chart reloads on verified connection");
+                wire.NextBurndownStatus = 401;
+                Invoke(todayRange);
+                await Wait(() => Visible(Find<ScrollViewer>("SignInPanel")) && !Visible(panel) && count.Text == "" && steps.Children.Count == 0, "expired session clears history and returns to sign-in");
+                Console.WriteLine("PASS: native Burndown loading, real authenticated Go history, step geometry, both ranges, inspection, older server, retry, independent task refresh, range/Back cancellation, Today scroll/search/focus, disconnect and expired-session clearing.");
             }
         }
         catch (Exception ex) { Console.Error.WriteLine(ex); }
@@ -411,6 +532,22 @@ internal sealed partial class ParityApplication : Application, IXamlMetadataProv
     private sealed class RefreshWire() : DelegatingHandler(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
     {
         private TaskCompletionSource? next;
+        private TaskCompletionSource? nextBurndown;
+        private int burndownHeld;
+        private int cancelledHeldBurndown;
+        private int nextBurndownStatus;
+        private int nextStateStatus;
+        public bool IsBurndownHeld => Volatile.Read(ref burndownHeld) != 0;
+        public int CancelledHeldBurndown => Volatile.Read(ref cancelledHeldBurndown);
+        public int NextBurndownStatus { set => Interlocked.Exchange(ref nextBurndownStatus, value); }
+        public int NextStateStatus { set => Interlocked.Exchange(ref nextStateStatus, value); }
+        public string? LastBurndownQuery { get; private set; }
+        public TaskCompletionSource HoldNextBurndown()
+        {
+            var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            Interlocked.Exchange(ref nextBurndown, release);
+            return release;
+        }
         private int waiting;
         public bool IsWaiting => Volatile.Read(ref waiting) == 1;
         public TaskCompletionSource HoldNextState()
@@ -421,11 +558,31 @@ internal sealed partial class ParityApplication : Application, IXamlMetadataProv
         }
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            if (request.RequestUri?.AbsolutePath == "/api/state" && Interlocked.Exchange(ref next, null) is { } hold)
+            if (request.RequestUri?.AbsolutePath == "/api/burndown")
             {
-                Volatile.Write(ref waiting, 1);
-                try { await hold.Task.WaitAsync(cancellationToken); }
-                finally { Volatile.Write(ref waiting, 0); }
+                LastBurndownQuery = request.RequestUri.Query;
+                var status = Interlocked.Exchange(ref nextBurndownStatus, 0);
+                if (status != 0) return new((System.Net.HttpStatusCode)status);
+                var response = await base.SendAsync(request, cancellationToken);
+                if (Interlocked.Exchange(ref nextBurndown, null) is { } holdBurndown)
+                {
+                    using var registration = cancellationToken.Register(() => Interlocked.Increment(ref cancelledHeldBurndown));
+                    Volatile.Write(ref burndownHeld, 1);
+                    try { await holdBurndown.Task; } // Deliberately deliver a reply despite cancellation.
+                    finally { Volatile.Write(ref burndownHeld, 0); }
+                }
+                return response;
+            }
+            if (request.RequestUri?.AbsolutePath == "/api/state")
+            {
+                var status = Interlocked.Exchange(ref nextStateStatus, 0);
+                if (status != 0) return new((System.Net.HttpStatusCode)status);
+                if (Interlocked.Exchange(ref next, null) is { } hold)
+                {
+                    Volatile.Write(ref waiting, 1);
+                    try { await hold.Task.WaitAsync(cancellationToken); }
+                    finally { Volatile.Write(ref waiting, 0); }
+                }
             }
             return await base.SendAsync(request, cancellationToken);
         }

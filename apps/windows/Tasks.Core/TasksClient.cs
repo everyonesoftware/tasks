@@ -137,6 +137,12 @@ public sealed class TasksClient : IDisposable
         catch { State = null; throw new TasksClientException(); }
         finally { gate.Release(); }
     }
+    // The caller must hold gate while invalidating the session and its saved envelope.
+    private async Task ExpireSessionAsync()
+    {
+        Session = null; State = null;
+        try { await vault.ClearAsync(CancellationToken.None).ConfigureAwait(false); } catch { throw new TasksClientException(); }
+    }
     private async Task ConnectedOperation(Func<SessionProfile, Task> operation, CancellationToken ct, bool requireState = true)
     {
         await gate.WaitAsync(ct).ConfigureAwait(false);
@@ -149,15 +155,71 @@ public sealed class TasksClient : IDisposable
         }
         catch (TasksClientException e) when (e.SessionExpired)
         {
-            Session = null; State = null;
-            try { await vault.ClearAsync(CancellationToken.None).ConfigureAwait(false); } catch { throw new TasksClientException(); }
+            await ExpireSessionAsync().ConfigureAwait(false);
             throw;
         }
-        catch (OperationCanceledException) { State = null; throw new OperationCanceledException("The request was cancelled."); }
+        catch (OperationCanceledException)
+        {
+            State = null;
+            throw new OperationCanceledException("The request was cancelled.", ct);
+        }
         catch { State = null; throw new TasksClientException(); }
         finally { gate.Release(); }
     }
     public Task RefreshAsync(DateOnly date, CancellationToken cancellationToken = default) => ConnectedOperation(async p => State = await ReadState(p, date, cancellationToken).ConfigureAwait(false), cancellationToken, false);
+    public async Task<BurndownHistory?> ReadBurndownAsync(BurndownRange range, TimeZoneInfo zone, CancellationToken cancellationToken = default)
+    {
+        var session = Session ?? throw new TasksClientException();
+        var rangeKey = range switch { BurndownRange.Day => "day", BurndownRange.Week => "week", _ => throw new TasksClientException() };
+        var zoneId = zone.Id == "UTC" ? "UTC" : zone.HasIanaId ? zone.Id :
+            TimeZoneInfo.TryConvertWindowsIdToIanaId(zone.Id, out var iana) ? iana : throw new TasksClientException();
+        try
+        {
+            // Serialize session checks, not the HTTP read. State refresh and writes
+            // must be able to finish while the chart is still waiting on the server.
+            await CheckBurndownSessionAsync(session, cancellationToken).ConfigureAwait(false);
+            BurndownHistory? result = null;
+            bool unauthorized = false;
+            try
+            {
+                var history = await Request<BurndownHistory>(session, HttpMethod.Get,
+                    $"/api/burndown?range={rangeKey}&zone={Uri.EscapeDataString(zoneId)}", null, cancellationToken).ConfigureAwait(false);
+                result = BurndownHistory.Validate(history);
+            }
+            catch (TasksClientException error) when (error.SessionExpired) { unauthorized = true; }
+            catch (HttpRequestException error) when (error.StatusCode is System.Net.HttpStatusCode.NotFound
+                or System.Net.HttpStatusCode.MethodNotAllowed or System.Net.HttpStatusCode.NotImplemented)
+            {
+                // The authenticated connection stays usable on servers without this endpoint.
+            }
+            await CheckBurndownSessionAsync(session, cancellationToken, unauthorized).ConfigureAwait(false);
+            return result;
+        }
+        catch (TasksClientException) { throw; }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw new OperationCanceledException("The request was cancelled.", cancellationToken);
+        }
+        catch { throw new TasksClientException(); }
+    }
+    private async Task CheckBurndownSessionAsync(SessionProfile session, CancellationToken ct, bool unauthorized = false)
+    {
+        await gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            ct.ThrowIfCancellationRequested();
+            EnsureAvailable();
+            // A delayed reply (including a 401) belongs only to its original session.
+            if (!ReferenceEquals(Session, session)) throw new TasksClientException();
+            if (unauthorized || session.ExpiresAt <= DateTimeOffset.UtcNow)
+            {
+                await ExpireSessionAsync().ConfigureAwait(false);
+                throw new TasksClientException(true);
+            }
+            if (State is null) throw new TasksClientException();
+        }
+        finally { gate.Release(); }
+    }
     public Task CompleteAsync(Occurrence occurrence, DateOnly date, CancellationToken cancellationToken = default) => ChangeOccurrence("complete", occurrence, date, cancellationToken);
     public Task UndoAsync(Occurrence occurrence, DateOnly date, CancellationToken cancellationToken = default) => ChangeOccurrence("undo", occurrence, date, cancellationToken);
     private Task ChangeOccurrence(string action, Occurrence occurrence, DateOnly date, CancellationToken ct) => ConnectedOperation(async p =>

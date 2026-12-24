@@ -4,6 +4,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -16,7 +17,7 @@ func TestAndroidTasksBrandingPreservesUpgradeIdentity(t *testing.T) {
 		"apps/android/app/build.gradle.kts":                                              {`namespace = "com.everyonesoftware.daymark"`, `applicationId = "com.everyonesoftware.daymark"`, `"DAYMARK_KEYSTORE_PATH"`, `"DAYMARK_KEYSTORE_PASSWORD"`, `"DAYMARK_KEY_ALIAS"`, `"DAYMARK_KEY_PASSWORD"`},
 		"apps/android/app/src/main/java/com/everyonesoftware/daymark/AndroidSecurity.kt": {`getSharedPreferences("daymark",Context.MODE_PRIVATE)`, `"daymark-session-v2"`},
 		"apps/android/app/src/main/java/com/everyonesoftware/daymark/SettingsScreen.kt":  {`fun TasksApp(`, `Text("Tasks",`},
-		"apps/android/app/src/main/java/com/everyonesoftware/daymark/MainActivity.kt":    {`class TasksViewModel(`, `File(updateDir,"Tasks.apk")`, `TasksTheme {TasksApp(`},
+		"apps/android/app/src/main/java/com/everyonesoftware/daymark/MainActivity.kt":    {`File(updateDir,"Tasks.apk")`, `TasksTheme {TasksApp(`},
 		"apps/android/app/src/main/java/com/everyonesoftware/daymark/Data.kt":            {`class TasksRepository(`},
 		"apps/android/app/src/main/java/com/everyonesoftware/daymark/Updater.kt":         {`.header("User-Agent","Tasks-Android")`, `asset(if(hasTasksManifest) "tasks-release.json" else "daymark-release.json")`, `File(dir,"Tasks.apk")`},
 	} {
@@ -26,6 +27,10 @@ func TestAndroidTasksBrandingPreservesUpgradeIdentity(t *testing.T) {
 				t.Errorf("%s: missing %q", path, text)
 			}
 		}
+	}
+	viewModel := rootFile(t, "apps/android/app/src/main/java/com/everyonesoftware/daymark/MainActivity.kt")
+	if !regexp.MustCompile(`\bclass\s+TasksViewModel(?:\s+internal\s+constructor)?\s*\(`).MatchString(viewModel) {
+		t.Error("MainActivity.kt: missing TasksViewModel declaration")
 	}
 	root := filepath.Join("..", "..", "apps", "android", "app", "src")
 	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {

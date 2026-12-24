@@ -101,7 +101,10 @@ UPDATE tasks SET weekdayMask=0 WHERE repeat <> 'weekly' AND weekdayMask <> 0;`);
 			return e
 		}
 		_, e = c.ExecContext(context.Background(), "CREATE INDEX IF NOT EXISTS tasks_owner ON tasks(ownerId)")
-		return e
+		if e != nil {
+			return e
+		}
+		return migrateBurndown(c)
 	})
 	if err != nil {
 		db.Close()

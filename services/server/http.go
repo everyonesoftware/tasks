@@ -320,6 +320,14 @@ func (h *httpHandler) dispatch(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 		if r.Method == "GET" || r.Method == "HEAD" {
+			if path == "/api/burndown" {
+				data, err := store.burndown(r.Context(), r.URL.RawQuery)
+				if err != nil {
+					return err
+				}
+				respondJSON(w, r, 200, data)
+				return nil
+			}
 			if path == "/api/state" {
 				query, err := url.ParseQuery(r.URL.RawQuery)
 				if err != nil {
