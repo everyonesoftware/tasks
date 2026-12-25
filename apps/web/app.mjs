@@ -1,6 +1,6 @@
-import {readCachedState, canMutate, isCurrentRefresh, weekdayOf, nextWeeklyDates, escapeHTML as esc} from './state.mjs';
+import {readCachedState, canMutate, isCurrentRefresh, weekdayOf, nextWeeklyDates, scheduleAround, escapeHTML as esc} from './state.mjs';
 import {actionableOccurrence, createCompletedDisclosure, deadlinePace, checklistGroups} from './interactions.mjs';
-import {checklistMarkup, reconcileChecklist, reconcileChildren, pacePresentation, detailSchedule, taskCheck, scheduleTimeline, icon, schedule, time, upcomingTiming} from './checklist.mjs';
+import {catalogMarkup, checklistMarkup, reconcileChecklist, reconcileChildren, pacePresentation, detailSchedule, taskCheck, scheduleTimeline, icon, time} from './checklist.mjs';
 import {createConnection, signedOutKey, withCookieWrite} from './auth.mjs';
 import {fetchBuildVersion} from './version.mjs';
 import {welcomeMarkup} from './welcome.mjs';
@@ -11,15 +11,17 @@ const scroll = $('#scroll');
 const weekdayBoxes = [...document.querySelectorAll('#weekdays input[type=checkbox]')];
 const selectedWeekdays = () => weekdayBoxes.filter(box=>box.checked).map(box=>Number(box.value));
 const localDate = (d=new Date()) => `${String(d.getFullYear()).padStart(4,'0')}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
-const dateLabel = date => new Date(`${date}T12:00:00`).toLocaleDateString(undefined, {weekday:'long',month:'long',day:'numeric',year:'numeric'});
-
 const completedDisclosure=createCompletedDisclosure();
 const groupClosed=new Set(), searchClosed=new Set();
-let searchOn=false, searchPosition=0, searchArchive=true, disclosureDate='', paceTimer;
+const listMemory=()=>({query:'',search:false,unfilteredTop:0,top:0,focus:null});
+const lists={today:listMemory(),all:listMemory()};
+let searchArchive=true, disclosureDate='', paceTimer;
 let automaticWeekday=true, previousRepeat='once';
 let state=null, connected=false, pending=false, refreshing=false, mutationVersion=0;
 let renderedPage=null;
 let view='today', detail=null, editor=null, origin=null, archiveId=null, returnFocus=null, discardAction=null;
+let settingsReturn='today', burndownReturn='today';
+const isTaskList=()=>view==='today' || view==='all';
 let checking=true, authBusy=false, editingConnection=false, signedOut=false, setupRequired=null;
 let connectionMessage='', authError='', buildVersion='Checking…';
 let browserStorage, sessionChannel, restoreChangedSession=false, peerReplacementPending=false;
@@ -45,9 +47,9 @@ function publishSessionChange(change) {
 const connection=createConnection({storage:browserStorage,onSessionChange:publishSessionChange,onClear:()=>{
   state=null; renderedPage=null; connected=false; mutationVersion++;
   burndown.reset(connection.session ? 'Reconnect to view burndown.' : '');
-  resetSearch();
+  resetList('today'); resetList('all'); $('#query').value='';
   if (!connection.session) {
-    burndownOrigin=undefined;
+    settingsReturn=burndownReturn='today';
     completedDisclosure.reset(); groupClosed.clear(); disclosureDate='';
     clearEditor(); detail=null; origin=null;
     view='today'; scroll.scrollTop=0; notify('');
@@ -82,14 +84,14 @@ fetchBuildVersion().then(version=>{
   buildVersion=version;
   if (view==='settings' && connection.session && !editingConnection && !checking) render();
 });
-function resetSearch() {
-  searchOn=false; searchPosition=0; searchArchive=true; searchClosed.clear();
-  $('#query').value=''; lastQuery='';
+function resetList(name) {
+  lists[name]=listMemory();
+  if (name==='today') { searchArchive=true; searchClosed.clear(); }
 }
 function readDisclosure() {
   const archive=$('#completed');
   if (!archive || !state) return;
-  if ($('#query').value.trim()) searchArchive=archive.open;
+  if (lists.today.query.trim()) searchArchive=archive.open;
   else completedDisclosure.read(state.date,archive.open);
 }
 function focusKey(key, scrollTo=false) {
@@ -109,30 +111,26 @@ function render({preservePage=false}={}) {
   const list=!welcomeScreen && !detail && !editor && !editingConnection;
   document.body.classList.toggle('welcome-screen',welcomeScreen);
   $('.app-top').hidden=welcomeScreen;
-  const navigation=$('#navigation');
-  if (welcomeScreen) { if (navigation.firstChild) navigation.replaceChildren(); }
-  else {
-    if (!navigation.firstChild) navigation.innerHTML=['today','upcoming','routines'].map(name=>`<button type="button" data-view="${name}" data-focus-key="nav-${name}">${icon(name)}${name[0].toUpperCase()+name.slice(1)}</button>`).join('');
-    for (const button of navigation.children) {
-      if (button.dataset.view===view) {
-        if (button.getAttribute('aria-current')!=='page') button.setAttribute('aria-current','page');
-      } else button.removeAttribute('aria-current');
-    }
-  }
   $('#settings').toggleAttribute('aria-current',view==='settings' && !welcomeScreen);
   if (view==='settings') $('#settings').setAttribute('aria-current','page');
   $('#add-task').hidden=!list || view==='settings';
   $('#add-task').disabled=!writable() || authBusy || view==='burndown';
-  $('#open-burndown').hidden=!list || !['today','burndown'].includes(view);
+  $('#open-burndown').hidden=!list || !(isTaskList() || view==='burndown');
   $('#open-burndown').disabled=!connected && view!=='burndown';
   $('#open-burndown').setAttribute('aria-pressed',String(view==='burndown'));
-  const searchAvailable=list && view==='today' && !!state;
+  const searchAvailable=list && isTaskList() && !!state;
+  const {query='',search:searchOn=false}=lists[view] ?? {};
+  $('#toggle-all-tasks').hidden=!searchAvailable;
+  $('#toggle-all-tasks').setAttribute('aria-pressed',String(view==='all'));
+  const queryField=$('#query');
+  if (queryField.value!==query) queryField.value=query;
+  queryField.placeholder=view==='all'?'Search all tasks':'Find in today’s checklist';
   $('#toggle-search').hidden=!searchAvailable;
   $('#toggle-search').setAttribute('aria-expanded',String(searchOn));
   $('#toggle-search').setAttribute('aria-label',searchOn?'Close search':'Find a task');
   $('#toggle-search').title=searchOn?'Close search':'Find a task';
   $('#search-bar').hidden=!searchAvailable || !searchOn;
-  $('#clear-search').hidden=!$('#query').value;
+  $('#clear-search').hidden=!query;
   $('#connection').hidden=welcomeScreen || connected || checking;
   $('#connection').innerHTML=welcomeScreen || connected ? '' : `${esc(connectionMessage || 'Connection required. Tasks are only available while connected.')} <button id="retry" ${refreshing || authBusy || pending?'disabled':''}>${refreshing?'Connecting…':'Retry connection'}</button>`;
   $('#task-editor').hidden=welcomeScreen || !editor;
@@ -151,7 +149,7 @@ function render({preservePage=false}={}) {
   else if (!state) $('#view').innerHTML=`<p class="checklist-empty">${refreshing?'Loading your tasks…':'Your tasks are out of reach.'}</p>`;
   else if (detail) renderTaskPage(detailMarkup(),preservePage);
   else if (view==='today') renderToday();
-  else renderTaskPage(taskListMarkup(),preservePage);
+  else renderTaskPage(catalogMarkup(state,query),preservePage);
   if (renderedPage?.root!==$('#view').firstElementChild) renderedPage=null;
   if (key && !document.querySelector('dialog[open]') && focused!==document.activeElement) focusKey(key);
   for (const dialog of document.querySelectorAll('dialog')) {
@@ -170,15 +168,9 @@ function renderTaskPage(markup,preservePage) {
   // Compare against the last rendered markup, not the live menu's open state.
   if (preservePage && root && renderedPage?.root===root) {
     if (renderedPage.markup===markup) return;
-    if (!detail && (view==='routines' || view==='upcoming') && root.id===`${view}-page`) {
+    if (!detail && view==='all' && root.id==='all-tasks-page') {
       const template=document.createElement('template');
       template.innerHTML=markup;
-      const openMenu=root.querySelector('.menu-dropdown:not([hidden])');
-      const nextMenu=openMenu && template.content.getElementById(openMenu.id);
-      if (nextMenu && !nextMenu.previousElementSibling.disabled) {
-        nextMenu.hidden=false;
-        nextMenu.previousElementSibling.setAttribute('aria-expanded','true');
-      }
       const focused=document.activeElement;
       reconcileChildren(target,template.content);
       // insertBefore on browsers without moveBefore can drop focus on reorder.
@@ -206,7 +198,7 @@ function acceptState(next) {
   }
   if (!connection.session || !connection.connected) return;
   readDisclosure();
-  if (disclosureDate!==next.date) { disclosureDate=next.date; groupClosed.clear(); resetSearch(); }
+  if (disclosureDate!==next.date) { disclosureDate=next.date; groupClosed.clear(); resetList('today'); }
   state = next; connected = true;
 }
 const request = (path, options) => connection.request(path, options);
@@ -283,12 +275,12 @@ function renderSignIn() {
 function settingsMarkup() {
   return `<h1>Settings.</h1><p class="page-sub">Your connection and app.</p><section class="settings-panel" aria-labelledby="connection-heading"><h2 id="connection-heading">Connection</h2><dl><dt>Server</dt><dd>${esc(location.origin)}</dd><dt>Account</dt><dd>${esc(connection.session.username)}</dd><dt>Session</dt><dd>${connected ? 'Connected' : 'Connection required'}${connection.session.expiresAt ? ` · Expires ${esc(connection.session.expiresAt)}` : ''}</dd></dl><p class="muted">Tasks and history stay on your server. Nothing is available offline.</p><div class="settings-actions"><button id="edit-connection" ${authBusy || pending || refreshing ? 'disabled' : ''}>Edit connection</button><button id="test-session" ${authBusy || pending || refreshing ? 'disabled' : ''}>Test session</button><button id="sign-out" ${authBusy || pending ? 'disabled' : ''}>Sign out</button></div></section><section class="version-panel" aria-labelledby="current-version-heading" aria-live="polite"><h2 id="current-version-heading">Current Version: ${esc(buildVersion)}</h2><div class="version-card"><h3>Web app</h3><p>This version is served by your Tasks server.</p></div></section>`;
 }
-function taskMenu(taskId,title,details=false,rowId=taskId) {
-  const key=`options-${rowId}`;
-  return `<div class="task-menu"><button type="button" class="menu-trigger" data-menu-trigger aria-label="${details?'Task actions':`Options for ${esc(title)}`}" aria-expanded="false" aria-controls="${esc(key)}" data-focus-key="${esc(key)}" ${disabled()}>${icon('more')}</button><div id="${esc(key)}" class="menu-dropdown" hidden>${details?'':`<button data-edit="${esc(taskId)}">Edit task</button>`}<button class="danger-item" data-archive="${esc(taskId)}">${details?'Delete task':'Archive task'}</button></div></div>`;
+function taskMenu(taskId) {
+  const key=esc(`options-${taskId}`);
+  return `<div class="task-menu"><button type="button" class="menu-trigger" data-menu-trigger aria-label="Task actions" aria-expanded="false" aria-controls="${key}" data-focus-key="${key}" ${disabled()}>${icon('more')}</button><div id="${key}" class="menu-dropdown" hidden><button class="danger-item" data-archive="${esc(taskId)}">Delete task</button></div></div>`;
 }
 function renderToday() {
-  const now=new Date(), query=$('#query').value, searching=Boolean(query.trim());
+  const now=new Date(), query=lists.today.query, searching=Boolean(query.trim());
   const {html,paces}=checklistMarkup(state,{query,writable:writable(),now,
     archiveOpen:searching?searchArchive:completedDisclosure.read(state.date),
     groupOpen:key=>!(searching?searchClosed:groupClosed).has(key)});
@@ -313,29 +305,22 @@ function tickPace(paces,day) {
     else tickPace(paces,day);
   },Math.max(1,wait));
 }
-function taskListMarkup() {
-  const upcoming=view==='upcoming';
-  let date='';
-  const list=(upcoming?state.upcoming:state.tasks).map(row=>{
-    let heading='';
-    if (upcoming && date!==row.dueDate) { date=row.dueDate; heading=`<h2 class="list-heading">${esc(dateLabel(date))}</h2>`; }
-    const id=upcoming?row.taskId:row.id, attr=upcoming?'pick':'task-open', key=upcoming?`pick-${row.occurrenceId}`:`task-${id}`;
-    const summary=upcoming?upcomingTiming(row,Boolean(row.deadline || taskFor(id)?.completionWindow),state.date):esc(schedule(row));
-    const rowId=upcoming?row.occurrenceId:id;
-    return `${heading}<article class="task-row" data-row="${esc(rowId)}"><button type="button" class="row-copy row-open" data-${attr}="${esc(rowId)}" data-focus-key="${esc(key)}"><strong>${esc(row.title)}</strong><small>${summary}</small></button>${taskMenu(id,row.title,false,rowId)}</article>`;
-  }).join('');
-  return `<section class="task-page" id="${upcoming?'upcoming':'routines'}-page"><h1 tabindex="-1" data-focus-key="heading">${upcoming?'Upcoming':'Routines'}</h1>${list || `<p class="checklist-empty">${upcoming?'Nothing scheduled ahead.':'No routines yet.'}</p>`}</section>`;
-}
 const taskFor=id=>state?.tasks.find(t=>t.id===id);
 const currentRows=()=>state?.calendar ?? state?.today ?? [];
 function selectedRow(selection) {
   if (!state || !selection) return null;
   if (selection.exact) return [...currentRows(),...state.today,...state.upcoming].find(row=>row.occurrenceId===selection.exact) ?? null;
-  return (selection.preferUpcoming?state.upcoming.find(row=>row.taskId===selection.id):null) ?? currentRows().find(row=>row.taskId===selection.id && row.dueDate<=state.date && (!row.deadline || row.deadline>state.date)) ?? state.upcoming.find(row=>row.taskId===selection.id) ?? null;
+  const task=taskFor(selection.id);
+  if (!task) return null;
+  // Legacy Today may contain a superseded completion and omit its newer cycle.
+  const legacyCurrent=state.calendar ? null : scheduleAround(task,state.date).current;
+  return currentRows().find(row=>row.taskId===task.id && row.dueDate<=state.date
+    && (!row.deadline || row.deadline>state.date) && (state.calendar || row.dueDate===legacyCurrent))
+    ?? state.upcoming.find(row=>row.taskId===task.id) ?? null;
 }
 function detailMarkup() {
   const row=selectedRow(detail), task=taskFor(detail.id), title=task?.title ?? row?.title;
-  const actions=task ? `<div class="detail-actions"><button type="button" class="icon-button" aria-label="Edit task" title="Edit task" data-edit="${esc(task.id)}" data-focus-key="edit" ${disabled()}>${icon('edit')}</button>${taskMenu(task.id,task.title,true)}</div>` : '';
+  const actions=task ? `<div class="detail-actions"><button type="button" class="icon-button" aria-label="Edit task" title="Edit task" data-edit="${esc(task.id)}" data-focus-key="edit" ${disabled()}>${icon('edit')}</button>${taskMenu(task.id)}</div>` : '';
   return `<section id="task-details" class="task-page"><div class="page-top"><button type="button" class="task-back" data-task-back>${icon('back')} Back</button>${actions}</div>${title ? `<div class="detail-title${row?.completed?' done-row':''}">${row?taskCheck(row,state,writable()):''}<h1 tabindex="-1" data-focus-key="heading">${esc(title)}</h1></div><section class="schedule-card"><h2>Schedule</h2>${detailSchedule(task,row)}</section>` : '<h1 tabindex="-1" data-focus-key="heading">Task no longer available</h1>'}</section>`;
 }
 function captureOrigin(button,key=button?.dataset.focusKey) {
@@ -347,64 +332,79 @@ function openDetails(button,taskId,exact=null) {
   const row=exact && [...currentRows(),...state.today,...state.upcoming].find(r=>r.occurrenceId===exact);
   if (!row && !taskFor(taskId)) return;
   captureOrigin(button);
-  detail={id:taskId ?? row.taskId,exact,preferUpcoming:view==='upcoming'};
+  detail={id:taskId ?? row.taskId,exact};
   render(); scroll.scrollTop=0; focusKey('heading');
 }
 function backToList() {
   const target=origin;
   detail=null; origin=null;
   render(); scroll.scrollTop=target?.top ?? 0;
-  if (!focusKey(target?.key)) focusKey(view==='settings'?'settings':`nav-${view}`);
+  if (!focusKey(target?.key)) focusList();
 }
-function changeView(name) {
+function focusList() {
+  const key=lists[view]?.focus;
+  if (key==='query' && !$('#search-bar').hidden) $('#query').focus({preventScroll:true});
+  else if (!focusKey(key)) focusKey(view==='all'?'heading':'checklist');
+}
+function rememberList() {
+  if (!isTaskList()) return;
+  readDisclosure();
+  lists[view].top=origin ? origin.top : scroll.scrollTop;
+}
+function showList(name) {
+  detail=null; origin=null; view=name;
+  render(); scroll.scrollTop=lists[name].top; focusList();
+}
+function toggleAllTasks() {
+  if (!isTaskList() || !state || detail || editor) return;
+  rememberList(); notify(''); showList(view==='today'?'all':'today');
+}
+function toggleSettings() {
+  if (editingConnection) return;
   leaveEditor(()=>{
-    if (view==='burndown') {
-      if (name==='today') { toggleBurndown(); return; }
-      burndown.reset(); burndownOrigin=undefined;
-    }
-    readDisclosure(); detail=null; origin=null;
-    view=name; notify(''); render(); scroll.scrollTop=0;
-    focusKey(name==='settings'?'settings':`nav-${name}`);
+    notify('');
+    if (view==='settings') { showList(settingsReturn); if (!state) focusKey('settings'); return; }
+    rememberList(); settingsReturn=view==='burndown'?burndownReturn:view;
+    if (view==='burndown') burndown.reset();
+    detail=null; origin=null;
+    view='settings'; render(); scroll.scrollTop=0; focusKey('settings');
   });
 }
-let burndownOrigin;
 function toggleBurndown() {
   if (view==='burndown') {
-    burndown.reset(); view='today'; render(); scroll.scrollTop=burndownOrigin ?? 0; burndownOrigin=undefined;
-    if (!focusKey('burndown')) focusKey('nav-today');
-  } else if (view==='today' && connected) {
-    readDisclosure(); burndownOrigin=scroll.scrollTop;
+    burndown.reset(); showList(burndownReturn); focusKey('burndown');
+  } else if (isTaskList() && connected && !editor && !detail) {
+    rememberList(); burndownReturn=view;
+    $('#burndown-back').innerHTML=`${icon('back')} ${view==='all'?'All tasks':'Today'}`;
     view='burndown'; render(); scroll.scrollTop=0; $('#burndown-heading').focus({preventScroll:true});
     burndown.open();
   }
 }
-function repaintToday() {
-  clearTimeout(paceTimer);
-  renderToday();
-}
-function updateSearch(wasFiltering) {
-  if (!state || view!=='today' || editor || detail) return;
-  const filtering=Boolean($('#query').value.trim());
-  if (!wasFiltering && filtering) {
-    searchPosition=scroll.scrollTop; searchArchive=true; searchClosed.clear();
-    completedDisclosure.read(state.date,$('#completed')?.open);
-  }
-  $('#clear-search').hidden=!$('#query').value;
-  repaintToday();
-  if (!wasFiltering && filtering) scroll.scrollTop=0;
-  if (wasFiltering && !filtering) scroll.scrollTop=searchPosition;
-}
-let lastQuery='';
 function searchInput() {
-  const wasFiltering=Boolean(lastQuery.trim()); lastQuery=$('#query').value;
-  updateSearch(wasFiltering);
+  if (!state || !isTaskList() || editor || detail) return;
+  const memory=lists[view], wasFiltering=Boolean(memory.query.trim());
+  memory.query=$('#query').value;
+  const filtering=Boolean(memory.query.trim());
+  if (!wasFiltering && filtering) {
+    memory.unfilteredTop=scroll.scrollTop;
+    if (view==='today') {
+      searchArchive=true; searchClosed.clear();
+      completedDisclosure.read(state.date,$('#completed')?.open);
+    }
+  }
+  render({preservePage:true});
+  if (!wasFiltering && filtering) scroll.scrollTop=0;
+  if (wasFiltering && !filtering) scroll.scrollTop=memory.unfilteredTop;
 }
 function toggleSearch() {
-  if (searchOn) {
-    const restore=$('#query').value.trim()?searchPosition:scroll.scrollTop;
-    searchOn=false; $('#query').value=''; searchInput(); render();
-    scroll.scrollTop=restore; $('#toggle-search').focus({preventScroll:true});
-  } else { searchOn=true; render(); $('#query').focus({preventScroll:true}); }
+  const memory=lists[view];
+  if (!memory || !state || detail || editor) return;
+  memory.search=!memory.search;
+  if (!memory.search) {
+    $('#query').value=''; searchInput();
+    if (memory.focus==='query') memory.focus=null;
+    $('#toggle-search').focus({preventScroll:true});
+  } else { render({preservePage:true}); $('#query').focus({preventScroll:true}); }
 }
 function setWeekdayError(invalid) {
   setError('#weekday-error',invalid ? 'Select at least one weekday.' : '');
@@ -438,8 +438,7 @@ function canEnableWindow(repeat) {
 }
 function startEditor(task,button) {
   if (!writable() || editor) return;
-  if (task && !detail) openDetails(button,task.id);
-  else if (!detail) captureOrigin(button);
+  if (!detail) captureOrigin(button);
   editor={id:task?.id ?? null};
   const defaults=task ?? {title:'',repeat:'once',interval:1,startDate:localDate()};
   const fields=$('#task-form').elements;
@@ -503,8 +502,8 @@ function confirmEditorSave() {
   const saved=taskFor(ack.id);
   if (!saved || !Object.entries(ack.body).every(([name,value])=>name==='completionWindow' ? (saved[name]===true)===value : JSON.stringify(saved[name])===JSON.stringify(value))) return false;
   const updated=Boolean(editor.id);
-  if (!updated && origin && view==='routines') origin.key=`task-${saved.id}`;
-  clearEditor(); detail={id:saved.id,exact:null,preferUpcoming:view==='upcoming'};
+  if (!updated && origin && view==='all') origin.key=`task-${saved.id}`;
+  clearEditor(); detail={id:saved.id,exact:null};
   notify(updated?'Task updated.':'Task added.');
   return true;
 }
@@ -581,7 +580,7 @@ async function toggleCompletion(button,id,undo) {
   } else {
     const next=$(`#group-${group} .task-check:not(:disabled)`);
     if (next && !next.closest('[hidden]')) next.focus({preventScroll:true});
-    else (focusKey(`group-${group}`) || focusKey('completed') || focusKey('nav-today'))?.scrollIntoView({block:'nearest'});
+    else (focusKey(`group-${group}`) || focusKey('completed') || focusKey('checklist'))?.scrollIntoView({block:'nearest'});
   }
 }
 function closeMenu(restore = false) {
@@ -607,7 +606,8 @@ document.addEventListener('click',async event=>{
   if (button.dataset.close) { document.getElementById(button.dataset.close).close(); return; }
   if (pending) return;
   if (button.id==='open-burndown' || button.id==='burndown-back') { toggleBurndown(); return; }
-  if (button.dataset.view) { changeView(button.dataset.view); return; }
+  if (button.id==='settings') { toggleSettings(); return; }
+  if (button.id==='toggle-all-tasks' || button.hasAttribute('data-back-checklist')) { toggleAllTasks(); return; }
   if (button.id==='add-task' || button.hasAttribute('data-add')) { startEditor(null,button); return; }
   if (button.id==='toggle-search') { toggleSearch(); return; }
   if (button.id==='clear-search') { $('#query').value=''; searchInput(); $('#query').focus({preventScroll:true}); return; }
@@ -631,16 +631,12 @@ document.addEventListener('click',async event=>{
     const action=discardAction; discardAction=null; returnFocus=null; $('#discard-dialog').close(); action?.(); return;
   }
   if (button.dataset.edit) {
-    const trigger=button.closest('.task-menu')?.querySelector('.menu-trigger') ?? button;
-    closeMenu(); const task=taskFor(button.dataset.edit); if (task) startEditor(task,trigger); return;
+    closeMenu(); const task=taskFor(button.dataset.edit); if (task && detail?.id===task.id) startEditor(task,button); return;
   }
   if (button.dataset.archive) {
     const task=writable() && taskFor(button.dataset.archive);
-    if (!task) return;
+    if (!task || detail?.id!==task.id) return;
     archiveId=task.id;
-    const deleting=Boolean(detail);
-    $('#archive-dialog-title').textContent=deleting?'Delete task?':'Archive task?';
-    $('#confirm-archive').textContent=deleting?'Delete task':'Archive task';
     $('#archive-copy').textContent=`“${task.title}”`;
     setError('#archive-error',''); closeMenu(); openDialog('#archive-dialog',button); return;
   }
@@ -648,14 +644,14 @@ document.addEventListener('click',async event=>{
     await toggleCompletion(button,button.dataset.complete ?? button.dataset.undo,Boolean(button.dataset.undo)); return;
   }
   if (button.id==='confirm-archive') {
-    const id=archiveId, deleting=Boolean(detail);
+    const id=archiveId;
     const succeeded=await mutate(`/api/tasks/${encodeURIComponent(id)}`,'DELETE',null,()=>{
       if (taskFor(id)) throw new Error('The server did not confirm removal. Refresh before retrying.');
       archiveId=null; returnFocus=null;
       $('#archive-dialog').close(); $('#archive-copy').textContent='';
-      notify(deleting?'Task deleted. Completion history retained.':'Task archived. Completion history retained.');
+      notify('Task deleted. Completion history retained.');
     },'#archive-error');
-    if (succeeded) { if (deleting) backToList(); else focusKey(`nav-${view}`); }
+    if (succeeded) backToList();
     return;
   }
   if (!event.target.closest('.task-menu')) closeMenu();
@@ -724,6 +720,11 @@ $('#task-form').addEventListener('submit',async event=>{
   else if (!$('#form-error').hidden && editor) $('#form-error').scrollIntoView({block:'nearest'});
 });
 $('#query').addEventListener('input',searchInput);
+document.addEventListener('focusin',({target})=>{
+  if (!isTaskList() || !state || detail || editor) return;
+  if (target===$('#query')) lists[view].focus='query';
+  else if ($('#view').contains(target) && target.dataset.focusKey) lists[view].focus=target.dataset.focusKey;
+});
 $('#view').addEventListener('toggle',event=>{ if (event.target.id==='completed') readDisclosure(); },true);
 $('#repeat').addEventListener('change',updateScheduleDraft);
 $('#completionWindow').addEventListener('change',updateScheduleDraft);
@@ -740,7 +741,8 @@ for (const dialog of document.querySelectorAll('dialog')) {
     else if (target?.dataset.focusKey) focusKey(target.dataset.focusKey);
   });
 }
-$('#add-task').innerHTML=`${icon('plus')}<span>Add task</span>`;
+$('#add-task').innerHTML=icon('plus');
+$('#toggle-all-tasks').innerHTML=icon('list');
 $('#open-burndown').innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v16h16M7 7h3l3 6h4l3 4"/></svg>';
 $('#burndown-back').innerHTML=`${icon('back')} Today`;
 $('#toggle-search').innerHTML=icon('search');
@@ -752,7 +754,7 @@ document.addEventListener('keydown',event=>{
     if (editor) { event.preventDefault(); cancelEditor(); return; }
     if (detail && !pending) { event.preventDefault(); backToList(); return; }
     if (view==='burndown') { event.preventDefault(); toggleBurndown(); return; }
-    if (searchOn && event.target===$('#query')) { event.preventDefault(); toggleSearch(); return; }
+    if (lists[view]?.search && event.target===$('#query')) { event.preventDefault(); toggleSearch(); return; }
   }
   const menu = event.target.closest('.task-menu')?.querySelector('.menu-dropdown');
   if (event.key === 'Escape' && menu && !menu.hidden) { event.preventDefault(); closeMenu(true); }

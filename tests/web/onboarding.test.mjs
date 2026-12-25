@@ -21,9 +21,6 @@ async function browser(fetcher) {
     get firstChild(){return this.children[0] ?? null;}
     set innerHTML(html) {
       this._html=html;
-      if(this.id==='navigation') this.children=[...html.matchAll(/data-view="([^"]+)"/g)].map(([,view])=>{
-        const button=new Element('','button');button.dataset.view=view;return button;
-      });
       if(this.id!=='view') return;
       for(const id of dynamic) nodes.delete(id);dynamic.clear();
       for(const match of html.matchAll(/<(\w+)\b([^>]*\bid="([^"]+)"[^>]*)>/g)) {
@@ -45,7 +42,7 @@ async function browser(fetcher) {
     focus(){}
     closest(){return this;}
   }
-  for(const id of ['view','navigation','add-task','connection','notice','task-form','archive-copy','repeat','startDate','interval','completionWindow','weekdays','weekday-error','weekly-rule','weekly-dates','content','shell','sidebar','app-top','scroll','query','search-bar','clear-search','toggle-search','settings','task-editor','task-editor .task-back','save-task','announcement','timeline','form-error']) nodes.set(id,new Element(id));
+  for(const id of ['view','add-task','connection','notice','task-form','archive-copy','repeat','startDate','interval','completionWindow','weekdays','weekday-error','weekly-rule','weekly-dates','content','shell','app-top','scroll','query','search-bar','clear-search','toggle-search','toggle-all-tasks','settings','task-editor','task-editor .task-back','save-task','announcement','timeline','form-error']) nodes.set(id,new Element(id));
   globalThis.document={querySelector:s=>nodes.get(s.replace(/^[#.]/,''))||null,querySelectorAll:()=>[],addEventListener:(name,fn)=>events.set(name,fn),activeElement:null,hidden:false,body:new Element('body')};
   for (const id of ['burndown','open-burndown','burndown-back','burndown-earlier','burndown-later','burndown-retry','burndown-plot','burndown-line','burndown-fill','burndown-baseline','burndown-probe','burndown-dot','burndown-axis','burndown-ticks','burndown-status','burndown-point','burndown-reason','burndown-now','burndown-results']) nodes.set(id,new Element(id));
   nodes.get('burndown-now').parentElement=new Element();

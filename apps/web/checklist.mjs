@@ -6,9 +6,8 @@ const icons={
   search:'<circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/>',
   close:'<path d="m6 6 12 12M18 6 6 18"/>',
   settings:'<path d="M10 3h4l.7 2.5 1.8 1 2.5-.6 2 3.5-1.8 1.9v2l1.8 1.9-2 3.5-2.5-.6-1.8 1L14 21h-4l-.7-2.5-1.8-1-2.5.6-2-3.5 1.8-1.9v-2L3 9.4l2-3.5 2.5.6 1.8-1z"/><circle cx="12" cy="12" r="3"/>',
-  today:'<rect x="4" y="4" width="16" height="16" rx="3"/><path d="m8 12 2.5 2.5L16 9"/>',
-  upcoming:'<rect x="4" y="6" width="16" height="14" rx="2"/><path d="M8 4v4m8-4v4M4 11h16m-11 4h2"/>',
-  routines:'<path d="M19 9a7.3 7.3 0 0 0-12-3L4 9m0-5v5h5m-4 6a7.3 7.3 0 0 0 12 3l3-3m0 5v-5h-5"/>',
+  list:'<path d="M9 5h12M9 12h12M9 19h12M3 5h1m-1 7h1m-1 7h1"/>',
+  next:'<path d="m9 6 6 6-6 6"/>',
   more:'<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
   down:'<path d="m7 10 5 5 5-5"/>',
   back:'<path d="M19 12H5m6-6-6 6 6 6"/>',
@@ -23,10 +22,6 @@ function dueTiming(due,date) {
   const relative=offset===0?'today':offset<0?`${days} ago`:`in ${days}`;
   return `Due ${relative} - ${time(due)}`;
 }
-export function upcomingTiming(row,isWindow,date) {
-  const timing=dueTiming(effectiveDue(row,isWindow),date);
-  return isWindow ? `Opens ${time(row.dueDate)} · ${timing}` : timing;
-}
 const days=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
 export const schedule=task=>task.repeat==='once' ? 'Does not repeat' : `Every ${task.interval===1 ? '' : `${task.interval} `}${({daily:'day',weekly:'week',monthly:'month',yearly:'year'})[task.repeat]}${task.interval===1 ? '' : 's'}`;
 
@@ -34,6 +29,25 @@ function highlighted(title,spans) {
   let end=0,out='';
   for (const [from,to] of spans) { out+=`${esc(title.slice(end,from))}<mark>${esc(title.slice(from,to))}</mark>`; end=to; }
   return out+esc(title.slice(end));
+}
+const fullDate=new Intl.DateTimeFormat(undefined,{timeZone:'UTC',month:'short',day:'numeric',year:'numeric'});
+const catalogDate=value=>`<time datetime="${esc(value)}">${fullDate.format(new Date(`${value}T00:00:00Z`))}</time>`;
+export function catalogMarkup(state,query) {
+  const completions=new Set((state.calendar ?? state.today).filter(row=>row.repeat==='once' && row.completed).map(row=>row.occurrenceId));
+  const matching=state.tasks.flatMap(task=>{
+    const spans=matchRanges(task.title,query);
+    return spans ? [{task,spans}] : [];
+  }).sort((a,b)=>a.task.title.localeCompare(b.task.title) || a.task.id.localeCompare(b.task.id));
+  const rows=matching.map(({task,spans})=>{
+    const start=catalogDate(task.startDate);
+    const timing=task.repeat==='once'
+      ? `One time · ${completions.has(`${task.id}@${task.startDate}`)?'Completed · Originally due':'Due'} ${start}`
+      : `${esc(repeatSummary(task))} · ${task.startDate>state.date?'Starts':'Started'} ${start}${task.completionWindow?' · Completion window':''}`;
+    return `<article class="catalog-row" data-row="${esc(task.id)}"><button type="button" class="row-copy row-open" data-task-open="${esc(task.id)}" data-focus-key="task-${esc(task.id)}"><span><strong>${highlighted(task.title,spans)}</strong><small>${timing}</small></span>${icon('next')}</button></article>`;
+  }).join('');
+  const filtering=Boolean(query.trim()), count=matching.length;
+  const noun=filtering?(count===1?'match':'matches'):(count===1?'task':'tasks');
+  return `<section id="all-tasks-page" class="task-page" aria-labelledby="all-tasks-heading"><div class="page-top"><button type="button" class="task-back" data-back-checklist>${icon('back')} Back to checklist</button></div><div class="catalog-heading"><h1 id="all-tasks-heading" tabindex="-1" data-focus-key="heading">All tasks</h1><span class="count" role="status">${count} ${noun}</span></div>${rows || `<p class="checklist-empty">${filtering?'No tasks match your search.':'No tasks yet.'}</p>`}</section>`;
 }
 export function taskCheck(row,state,writable) {
   const {complete,undo}=occurrenceActions(state,row.occurrenceId,true,false,state.date);
@@ -92,7 +106,7 @@ export function checklistMarkup(state,{query,groupOpen,archiveOpen,writable,now}
   });
   const archive=history.length ? `<details id="completed" class="completed" ${archiveOpen?'open':''}><summary data-focus-key="completed">Completed today <span class="count">${history.length}</span>${icon('down')}</summary>${done.join('')}</details>` : '';
   const empty=query.trim() && !hits ? '<p class="checklist-empty">No tasks match your search.</p>' : !groups.length && !history.length ? `<p class="checklist-empty">${state.tasks.length?'No tasks due.':'No tasks yet.'}</p>${state.tasks.length?'':'<button class="primary" data-add>Add your first task</button>'}` : '';
-  return {html:`<section id="checklist" aria-label="Today">${pending}${archive}${empty}</section>`,paces};
+  return {html:`<section id="checklist" aria-label="Today" tabindex="-1" data-focus-key="checklist">${pending}${archive}${empty}</section>`,paces};
 }
 
 // Reuse rendered groups and rows by key, not snapshot object
@@ -141,9 +155,10 @@ export function reconcileChecklist(view,html) {
 function scheduleList(items) {
   return `<dl>${items.map(([label,value])=>`<div><dt>${label}</dt><dd>${value}</dd></div>`).join('')}</dl>`;
 }
+const repeatSummary=task=>schedule(task)+(task.repeat==='weekly' ? ` · ${(task.weekdays ?? [weekdayOf(task.startDate)]).map(day=>days[day-1]).join(', ')}` : '');
 export function detailSchedule(task,row) {
   const source=task ?? row, window=Boolean(row?.deadline || task?.completionWindow);
-  const repeat=schedule(source)+(task?.repeat==='weekly' ? ` · ${(task.weekdays ?? [weekdayOf(task.startDate)]).map(day=>days[day-1]).join(', ')}` : '');
+  const repeat=task?repeatSummary(task):schedule(source);
   const occurrence=row?.dueDate;
   const around=task && occurrence ? scheduleAround(task,occurrence) : null;
   const next=row?.deadline ?? (around?.current===occurrence ? around?.next : null);

@@ -46,28 +46,19 @@ test('window uses an app-colored draggable title area instead of the classic fra
   assert.ok(/x:Name="StatusFooter" Grid.Row="2"[^>]*Visibility="Collapsed"/.test(xaml), 'Idle status footer does not occupy space below content');
 });
 
-test('all navigation destinations have native icons, visible labels and stable accessible names', () => {
+test('the header keeps Tasks branding and exposes catalog selection separately from its name', () => {
   const xaml = read('Tasks.App/Shell.xaml');
   const code = read('Tasks.App/MainWindow.cs');
-  for (const [label, glyph] of [['Today', 'E706'], ['Upcoming', 'E787'], ['Routines', 'E8EE']]) {
-    const button = xaml.match(new RegExp(`<Button x:Name="${label}Nav"[^>]*>[\\s\\S]*?</Button>`))?.[0];
-    assert.ok(button, `Missing ${label} navigation content`);
-    assert.ok(button.includes(`Glyph="&#x${glyph};"`), `Missing ${label} icon`);
-    assert.ok(button.includes('FontFamily="Segoe MDL2 Assets"'), 'Use the native symbol font');
-    assert.ok(button.includes(`Text="${label}"`), `Keep ${label} visible`);
-    assert.ok(button.includes(`AutomationProperties.Name="${label}"`), `Name ${label} accessibly`);
-  }
   assert.match(xaml, /<StackPanel x:Name="TasksBrand"[\s\S]*?<Path[^>]*Fill="\{StaticResource Mint\}"[\s\S]*?<TextBlock Text="Tasks"/);
-  assert.ok(!code.includes('(string)nav.Content'), 'Composite icon content must not be cast to a string');
-  assert.ok(code.includes('AutomationProperties.SetName(nav, label +'), 'Selection announcements use the destination label');
+  assert.match(code, /AutomationProperties.SetItemStatus\(catalogToggle, catalogListing \? "Selected"/);
 });
 
 test('header has matching icon-only commands with Burndown immediately after Add task', () => {
   const xaml = read('Tasks.App/Shell.xaml');
   const code = read('Tasks.App/MainWindow.cs');
-  const header = xaml.match(/<StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="5">([\s\S]*?)<\/StackPanel>/)?.[1] ?? '';
+  const header = xaml.slice(xaml.indexOf('x:Name="SearchToggle"') - '<Button '.length, xaml.indexOf('x:Name="PagePane"'));
   const buttons = [...header.matchAll(/<Button x:Name="([^"]+)"([^>]*)>([\s\S]*?)<\/Button>/g)];
-  const expected = [['SearchToggle','Find a task','E721'], ['AddTask','Add task','E710'], ['BurndownLaunch','Burndown',null], ['RefreshTasks','Refresh tasks','E72C'], ['SettingsNav','Settings','E713']];
+  const expected = [['SearchToggle','Find a task','E721'], ['AllTasksToggle','All tasks',null], ['AddTask','Add task','E710'], ['BurndownLaunch','Burndown',null], ['RefreshTasks','Refresh tasks','E72C'], ['SettingsNav','Settings','E713']];
   assert.deepEqual(buttons.map(button => button[1]), expected.map(([name]) => name));
   for (const [index, button] of buttons.entries()) {
     const [, label, glyph] = expected[index];

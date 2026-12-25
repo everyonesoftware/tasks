@@ -145,6 +145,8 @@ acceptance: try {
   checks.push('first-login and current origin');
   await login('acceptance');await wait("document.querySelector('#view').textContent.includes('API acceptance task')");
   assert.ok(await js("!!document.querySelector('#checklist [role=checkbox]') && !document.querySelector('.focus-card')"),'authenticated Today renders a checklist instead of Focus');
+  assert.ok(await js("!!document.querySelector('button[aria-label=\"All tasks\"]:not([hidden])')"),'All tasks launcher is visible in the authenticated checklist toolbar');
+  assert.equal(await js("!!document.querySelector('.sidebar,[data-view=today],[data-view=upcoming],[data-view=routines]')"),false,'legacy task navigation is absent');
   await waitFor(()=>!!pausedHealth,'paused health request');
   await js("document.querySelector('[data-view=settings]').click()");
   assert.equal(await js("document.querySelector('#current-version-heading').textContent"),'Current Version: Checking…','unresolved metadata never invents an installed version');
@@ -152,7 +154,7 @@ acceptance: try {
   await cdp('Fetch.disable');
   const actualVersion=(await api('/health')).version;
   await wait(`document.querySelector('#current-version-heading').textContent===${JSON.stringify('Current Version: '+actualVersion)}`);
-  await js("document.querySelector('[data-view=today]').click()");
+  await js("document.querySelector('#settings').click()");
   checks.push('pending /health shows Checking… then the actual server version');
   assert.equal(await js("!!document.querySelector('#view img') || !!window.xss"),false);
   assert.equal(await js("fetch('/api/auth/session').then(r=>r.json()).then(x=>x.username)"),'acceptance');
@@ -171,6 +173,11 @@ acceptance: try {
   const todayState=()=>api(`/api/state?date=${today}`,undefined,token);
   const click=selector=>js(`document.querySelector(${JSON.stringify(selector)}).click()`);
   const exists=selector=>js(`!!document.querySelector(${JSON.stringify(selector)})`);
+  const showChecklist=async()=>{
+    if (await exists('#task-details')) await click('[data-task-back]');
+    if (await exists('[data-back-checklist]')) await click('[data-back-checklist]');
+    assert.ok(await exists('#checklist'));
+  };
   const waitForSelector=selector=>wait(`!!document.querySelector(${JSON.stringify(selector)})`);
   const select=(attr,id)=>`[data-${attr}="${id}"]`;
   const pick=id=>select('pick',id), check=id=>select('complete',id), restore=id=>select('undo',id);
@@ -238,6 +245,86 @@ acceptance: try {
   assert.deepEqual(await rails(),[['today',0,4],['soon',1,3],['later',0,3]]);
   checks.push('real calendar cohort, overdue first, day 7/8 boundary and no 30-day cutoff, prior-day completion denominator, no future expansion');
 
+  const completedOneOff=await create('Catalog completed one-off',{repeat:'once',startDate:dateAt(-1)});
+  await complete(completedOneOff,dateAt(-1),dateAt(-1));
+  const archivedTask=await create('Catalog archived task',{repeat:'once',startDate:dateAt(1)});
+  await api(`/api/tasks/${archivedTask.id}`,undefined,token,'DELETE');
+  const catalogFixtures=[];
+  for (let i=12;i>0;i--) catalogFixtures.push(await create(`Catalog future ${String(i).padStart(2,'0')}`,{repeat:'once',startDate:dateAt(4)}));
+  await refreshBrowser();
+  const catalogRow=id=>select('task-open',id);
+  const catalogScreenshots=[];
+  await enterOn('#toggle-all-tasks','Enter');
+  await waitForSelector('#all-tasks-page');
+  assert.equal(await js('document.activeElement.id'),'all-tasks-heading');
+  const activeTasks=(await todayState()).tasks;
+  assert.deepEqual(await js("[...document.querySelectorAll('#all-tasks-page [data-task-open]')].map(el=>el.dataset.taskOpen)"),activeTasks.sort((a,b)=>a.title.localeCompare(b.title)).map(task=>task.id),'catalog lists each active saved task exactly once, alphabetically');
+  assert.equal(await exists('#all-tasks-page [role=checkbox],#all-tasks-page [data-menu-trigger]'),false);
+  assert.ok(await exists(`${catalogRow(completedOneOff.id)} small`));
+  assert.match(await js(`document.querySelector(${JSON.stringify(catalogRow(completedOneOff.id)+' small')}).textContent`),/Completed/);
+  assert.ok(await exists(`${catalogRow(future.id)} small time[datetime="${dateAt(1)}"]`));
+  for (const [width,height] of [[1440,900],[320,460]]) {
+    await cdp('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:width<760});
+    const toolbar=await js(`['#add-task','#toggle-all-tasks'].map(selector=>{
+      const b=document.querySelector(selector), style=getComputedStyle(b), r=b.getBoundingClientRect();
+      return [b.textContent.trim(),b.title,style.backgroundColor,style.borderTopWidth,r.width,r.right<=innerWidth];
+    })`);
+    assert.deepEqual(toolbar,[['','Add task','rgba(0, 0, 0, 0)','0px',44,true],['','All tasks','rgba(0, 0, 0, 0)','0px',44,true]]);
+    assert.equal(await js("document.querySelector('#toggle-all-tasks').nextElementSibling.id"),'toggle-search');
+    for (const selector of ['#add-task','#toggle-all-tasks']) {
+      const hoverPoint=await js(`(()=>{const r=document.querySelector('${selector}').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`);
+      await cdp('Input.dispatchMouseEvent',{type:'mouseMoved',...hoverPoint});
+      assert.equal(await js(`getComputedStyle(document.querySelector('${selector}')).backgroundColor`),'rgba(0, 0, 0, 0)');
+    }
+    assert.equal(await js('document.documentElement.scrollWidth>innerWidth'),false);
+    catalogScreenshots.push(await screenshotOf(`web-all-tasks-${width}`));
+  }
+  await pointer('#toggle-search');
+  const unfilteredCatalogTop=await js("document.querySelector('#scroll').scrollTop=125;document.querySelector('#scroll').scrollTop");
+  assert.ok(unfilteredCatalogTop>0);
+  await cdp('Input.insertText',{text:'Cataolg future'});
+  assert.deepEqual(await js("[...document.querySelectorAll('#all-tasks-page [data-task-open]')].map(el=>el.dataset.taskOpen)"),catalogFixtures.toReversed().map(task=>task.id));
+  assert.ok(await js("document.querySelector('#all-tasks-page mark').textContent==='Catalog'"),'catalog uses the existing fuzzy matcher and highlights the original title');
+  const catalogTarget=catalogRow(catalogFixtures[1].id);
+  const catalogTop=await js(`(()=>{const row=document.querySelector(${JSON.stringify(catalogTarget)});row.scrollIntoView({block:'center'});return document.querySelector('#scroll').scrollTop})()`);
+  assert.ok(catalogTop>0);
+  await enterOn(catalogTarget,'Enter');
+  assert.equal(await exists('#task-details [role=checkbox]'),false,'future details expose no completion action');
+  await key('Escape');
+  const verifyCatalogReturn=async()=>{
+    assert.equal(await js("document.querySelector('#query').value"),'Cataolg future');
+    assert.equal(await js("document.querySelector('#scroll').scrollTop"),catalogTop);
+    assert.equal(await js('document.activeElement.dataset.taskOpen'),catalogFixtures[1].id);
+  };
+  await verifyCatalogReturn();
+  await enterOn('#toggle-all-tasks','Enter');
+  assert.ok(await exists('#checklist'));
+  assert.equal(await js("document.querySelector('#query').value"),'');
+  await enterOn('#toggle-all-tasks','Enter');
+  await verifyCatalogReturn();
+  await pointer('#clear-search');
+  assert.equal(await js("document.querySelector('#scroll').scrollTop"),unfilteredCatalogTop);
+  assert.equal(await js("document.querySelectorAll('#all-tasks-page [data-task-open]').length"),activeTasks.length);
+  await pointer('#toggle-search');
+  await click('[data-back-checklist]');
+  assert.ok(await exists('#checklist'));
+  for (const task of catalogFixtures) await api(`/api/tasks/${task.id}`,undefined,token,'DELETE');
+  await refreshBrowser();
+  checks.push('All tasks toolbar and browse-only catalog at 320/1440px, real alphabetical active-task membership and schedule subtitles, fuzzy search, future detail lockout, query/scroll/focus restored');
+
+  await click('#toggle-all-tasks'); await click('#toggle-search');
+  await cdp('Input.insertText',{text:'future'});
+  await cdp('Network.setBlockedURLs',{urls:['*/api/state*']});
+  try {
+    await refreshBrowser();
+    assert.equal(await exists('#all-tasks-page,[data-task-open]'),false,'failed refresh removes private catalog rows');
+    assert.ok(await js("document.querySelector('#toggle-all-tasks').hidden && document.querySelector('#search-bar').hidden && document.querySelector('#query').value===''"));
+  } finally { await cdp('Network.setBlockedURLs',{urls:[]}); }
+  await click('#retry'); await waitForSelector('#all-tasks-page');
+  assert.ok(await exists(catalogRow(future.id)));
+  await showChecklist();
+  checks.push('failed catalog refresh clears private rows and query; Retry reloads the authenticated catalog');
+
   await cdp('Emulation.setDeviceMetricsOverride',{width:390,height:420,deviceScaleFactor:1,mobile:true});
   await cdp('Fetch.enable',{patterns:[{urlPattern:'*/api/state?*',requestStage:'Response'}]});
   const stableCheck=check(`${overdue.id}@${dateAt(-35)}`), changedRow=pick(`${near.id}@${today}`);
@@ -258,7 +345,7 @@ acceptance: try {
     await click('[data-group-toggle=later]');
     const captureRefreshNodes=`window.refreshNodes={
       checklist:document.querySelector('#checklist'),
-      nav:document.querySelector('[data-view=today]'),
+      nav:document.querySelector('#toggle-all-tasks'),
       checkbox:document.querySelector(${JSON.stringify(stableCheck)}),
       changed:document.querySelector(${JSON.stringify(changedRow)}),
       rail:document.querySelector('[data-group=soon] progress'),
@@ -312,67 +399,31 @@ acceptance: try {
       });
       assert.ok(await js('refreshControl.isConnected && document.activeElement===refreshControl && !refreshControl.disabled'),`${label} control after identical refresh`);
     };
-    await click('[data-view=upcoming]');
-    const upcoming=pick(`${future.id}@${dateAt(1)}`);
-    await stablePage(upcoming,'Upcoming');
-    const upcomingTrigger=`${upcoming} + .task-menu [data-menu-trigger]`;
-    await enterOn(upcomingTrigger,'Enter');
-    await js(`{
-      const trigger=document.querySelector(${JSON.stringify(upcomingTrigger)});
-      window.upcomingRefresh={trigger,menu:trigger.nextElementSibling,action:document.activeElement};
-    }`);
-    const upcomingMenuIsStable=()=>js("upcomingRefresh.trigger.isConnected && !upcomingRefresh.menu.hidden && upcomingRefresh.action.isConnected && upcomingRefresh.action.matches('[data-edit]') && document.activeElement===upcomingRefresh.action");
-    const remoteUpcomingTitle='Future window (changed remotely)';
-    const {title:originalUpcomingTitle, notes:upcomingNotes, category:upcomingCategory, repeat:upcomingRepeat, interval:upcomingInterval, startDate:upcomingStart, priority:upcomingPriority}=futureWindow;
-    const upcomingFields={notes:upcomingNotes,category:upcomingCategory,repeat:upcomingRepeat,interval:upcomingInterval,startDate:upcomingStart,priority:upcomingPriority,completionWindow:true};
-    await api(`/api/tasks/${futureWindow.id}`,{...upcomingFields,title:remoteUpcomingTitle},token,'PUT');
-    await refreshHeld(async()=>assert.ok(await upcomingMenuIsStable(),'Upcoming menu and action stay active while changed refresh is held'));
-    const otherUpcoming=pick(`${futureWindow.id}@${dateAt(1)}`);
-    assert.equal(await js(`document.querySelector(${JSON.stringify(otherUpcoming)}).querySelector('strong').textContent`),remoteUpcomingTitle);
-    assert.ok(await upcomingMenuIsStable(),'changed refresh retains unaffected Upcoming menu and focused action');
-    await key('Escape');
-    await api(`/api/tasks/${futureWindow.id}`,{...upcomingFields,title:originalUpcomingTitle},token,'PUT');
+    await click('#toggle-all-tasks');
+    const catalogOverdue=catalogRow(overdue.id);
+    await stablePage(catalogOverdue,'All tasks');
+    const remoteTitle='A future window (changed remotely)';
+    const {title:originalTitle, notes:remoteNotes, category:remoteCategory, repeat:remoteRepeat, interval:remoteInterval, startDate:remoteStart, priority:remotePriority}=futureWindow;
+    const futureFields={notes:remoteNotes,category:remoteCategory,repeat:remoteRepeat,interval:remoteInterval,startDate:remoteStart,priority:remotePriority,completionWindow:true};
+    await api(`/api/tasks/${futureWindow.id}`,{...futureFields,title:remoteTitle},token,'PUT');
+    const catalogIsStable=()=>js('refreshControl.isConnected && document.activeElement===refreshControl');
+    await refreshHeld(async()=>assert.ok(await catalogIsStable(),'unaffected catalog row and focus stay while changed refresh is held'));
+    assert.equal(await js(`document.querySelector(${JSON.stringify(catalogRow(futureWindow.id))}).querySelector('strong').textContent`),remoteTitle);
+    assert.ok(await catalogIsStable(),'changed catalog refresh retains unaffected focused row across reorder');
+    await api(`/api/tasks/${futureWindow.id}`,{...futureFields,title:originalTitle},token,'PUT');
     await refreshBrowser();
-    checks.push('changed Upcoming refresh preserves an unaffected menu and its focused keyboard action');
-    await click('[data-view=routines]');
-    const routine=select('task-open',overdue.id);
-    await stablePage(routine,'Routines');
-    const routineTrigger=`${routine} + .task-menu [data-menu-trigger]`;
-    await enterOn(routineTrigger,'Enter');
-    await js(`{
-      const trigger=document.querySelector(${JSON.stringify(routineTrigger)});
-      window.routineRefresh={trigger,row:trigger.closest('article'),menu:trigger.nextElementSibling,action:document.activeElement};
-    }`);
-    const routineState=()=>js(`({
-      same: [routineRefresh.row,routineRefresh.trigger,routineRefresh.menu,routineRefresh.action].every(node=>node.isConnected),
-      open: !routineRefresh.menu.hidden && routineRefresh.trigger.getAttribute('aria-expanded')==='true',
-      focused: document.activeElement===routineRefresh.action && routineRefresh.action.matches('[data-edit]')
-    })`);
-    const expectedRoutine={same:true,open:true,focused:true};
-    assert.deepEqual(await routineState(),expectedRoutine,'keyboard opens the original Routine menu and focuses Edit');
-    await api(`/api/tasks/${near.id}`,{title:changedTitle,notes,category,repeat,interval,startDate,priority,completionWindow:true},token,'PUT');
-    await refreshHeld(async()=>assert.deepEqual(await routineState(),expectedRoutine,'Routine menu and action stay active while changed refresh is held'));
-    const otherRoutine=select('task-open',near.id);
-    assert.equal(await js(`document.querySelector(${JSON.stringify(otherRoutine)}).querySelector('strong').textContent`),changedTitle,'unrelated Routine actually refreshes');
-    assert.deepEqual(await routineState(),expectedRoutine,'changed refresh retains unaffected Routine row, open menu and focused action');
     await key('Enter');
-    assert.equal(await js("document.querySelector('#task-editor').hidden ? null : document.querySelector('#title').value"),overdue.title,'focused menu action still edits the original task');
-    await key('Escape');
-    await click('#task-details [data-task-back]');
-    await api(`/api/tasks/${near.id}`,{title:oldTitle,notes,category,repeat,interval,startDate,priority,completionWindow:true},token,'PUT');
-    await refreshBrowser();
-    checks.push('changed Routines refresh preserves an unaffected menu and its focused keyboard action');
-    await click(routine);
+    assert.equal(await js("document.querySelector('#task-details h1').textContent"),overdue.title);
     await click('#task-details [data-menu-trigger]');
     await stablePage('#task-details [data-archive]','details overflow');
     await key('Escape');
     await click('#settings');
     await stablePage('#test-session','Settings');
-    await click('[data-view=today]');
-    checks.push('identical responses keep active controls in Upcoming, Routines, task details overflow and Settings');
+    await click('#settings');
+    checks.push('held identical/changed catalog refresh preserves focused row through reorder; unchanged detail and Settings controls survive');
 
     // The old response is already on the wire when another client changes hidden fields.
-    await click(pick(`${overdue.id}@${dateAt(-35)}`));
+    await click(catalogOverdue);
     await click('#task-details [data-edit]');
     const draftTitle='Return spare key (edited locally)';
     const remoteFields={notes:'Changed remotely',category:'Concurrent edit',priority:2};
@@ -389,6 +440,8 @@ acceptance: try {
     assert.equal(await js("document.querySelector('#task-details h1')?.textContent"),draftTitle);
     await api(`/api/tasks/${overdue.id}`,{title:overdue.title,repeat:overdue.repeat,interval:overdue.interval,startDate:overdue.startDate,notes:overdue.notes,category:overdue.category,priority:overdue.priority},token,'PUT');
     await click('#task-details [data-task-back]');
+    assert.equal(await js('document.activeElement.dataset.taskOpen'),overdue.id);
+    await showChecklist();
     await refreshBrowser();
     checks.push('keyboard Save queued behind refresh preserves remotely changed hidden fields on exact API readback');
   } finally {
@@ -398,7 +451,7 @@ acceptance: try {
 
   if (process.argv.includes('--refresh-only')) {
     assert.deepEqual(runtimeErrors,[]);
-    console.log(JSON.stringify({passed:true,scope:'Refresh checks against actual Go API and Chromium',checks},null,2));
+    console.log(JSON.stringify({passed:true,scope:'Refresh checks against actual Go API and Chromium',checks,catalogScreenshots},null,2));
     break acceptance;
   }
   const captureDetails=[];
@@ -462,7 +515,7 @@ acceptance: try {
     assert.equal(await js('document.activeElement.dataset.complete'),id);
     assert.equal((await todayState()).calendar.find(r=>r.occurrenceId===id).completed,false);
   }
-  await click('[data-view=routines]'); await click('[data-view=today]'); await refreshBrowser();
+  await click('#toggle-all-tasks'); await showChecklist(); await refreshBrowser();
   assert.ok(await js("document.querySelector('#completed').open"));
   checks.push('stable per-group mint rails, All done, newest-first history, read-only superseded completion, exact grouped Undo and disclosure retained');
 
@@ -490,17 +543,22 @@ acceptance: try {
   assert.match(overdueTiming,/^Due 35 days ago - [A-Z][a-z]{2} \d{1,2}$/);
   const phoneChecklist=await screenshotOf('web-checklist-390');
   checks.push('sticky toggleable search, mixed-case multi-term exact highlighting, stable rail denominators, group and archive disclosure and scroll restored');
-  await click('[data-view=upcoming]');
-  const futureTiming=pick(`${futureWindow.id}@${dateAt(1)}`);
-  assert.ok(await exists(`${futureTiming} small time[datetime="${dateAt(2)}"]`),'Upcoming shows the window deadline rather than calling its opening date due');
-  assert.match(await js(`document.querySelector(${JSON.stringify(`${futureTiming} small`)}).textContent`),/^Opens .+ · Due in 2 days - [A-Z][a-z]{2} \d{1,2}$/);
+  await click('#toggle-all-tasks');
+  await open('Future window');
+  assert.deepEqual(await js("[...document.querySelectorAll('#task-details .schedule-card dl div')].map(row=>[row.firstElementChild.textContent,row.querySelector('time')?.dateTime ?? null]).filter(([,date])=>date)"),[['Opens',dateAt(1)],['Finish by',dateAt(2)],['Next occurrence',dateAt(3)]],'future catalog details show the actual opening, inclusive deadline and next date');
+  assert.equal(await exists('#task-details [role=checkbox]'),false);
+  await click('[data-task-back]');
+  await click(catalogRow(completedOneOff.id));
+  assert.ok(await exists('#task-details .readonly'));
+  assert.equal(await exists('#task-details [role=checkbox]'),false,'prior-day completion is browse-only in details');
+  await click('[data-task-back]');
   await open('Future only');
   assert.equal(await exists('#task-details [role=checkbox]'),false);
   await click('[data-task-back]');
-  assert.equal(await js('document.activeElement.dataset.pick'),`${future.id}@${dateAt(1)}`);
+  assert.equal(await js('document.activeElement.dataset.taskOpen'),future.id);
   const edited=(await todayState()).tasks.find(t=>t.title==='API acceptance task');
   const id=`${edited.id}@${today}`;
-  await click('[data-view=today]'); await click(pick(id)); await pointer('#task-details [data-edit]');
+  await click(catalogRow(edited.id)); await pointer('#task-details [data-edit]');
   assert.equal(await js('document.activeElement.id'),'title');
   await js("document.querySelector('#title').value='Unsaved refresh draft'");
   await cdp('Network.setBlockedURLs',{urls:['*/api/state*']});
@@ -527,9 +585,11 @@ acceptance: try {
   await pointer('#task-details [data-archive]'); await click('[data-close=archive-dialog]');
   assert.ok((await todayState()).tasks.some(t=>t.id===edited.id));
   await pointer('#task-details [data-menu-trigger]'); await pointer('#task-details [data-archive]');
-  await pointer('#confirm-archive'); await waitForSelector('#checklist');
+  await pointer('#confirm-archive'); await waitForSelector('#all-tasks-page');
+  assert.equal(await exists(catalogRow(edited.id)),false,'confirmed delete returns to the catalog and removes the saved task');
   assert.equal((await todayState()).tasks.some(t=>t.id===edited.id),false);
   assert.ok((await api('/api/export',undefined,token)).completions.some(row=>row.taskId===edited.id && row.dueDate===today));
+  await showChecklist();
   await cdp('Emulation.clearDeviceMetricsOverride');
   checks.push('future details read-only, inline edit/discard/reconnect, hidden fields preserved, delete-only menu with cancel and archive preserving API history');
   await js("document.querySelector('[data-view=settings]').click()");
@@ -556,7 +616,7 @@ acceptance: try {
     assert.ok(layout.height<=150,'version card stays compact even on a narrow phone');
     assert.ok(layout.below && layout.inside && !layout.overflow && layout.connection,`Settings layout and connection controls at ${width}px`);
     await js("document.querySelector('.version-card').scrollIntoView({block:'end'})");
-    assert.ok(await js("(()=>{const card=document.querySelector('.version-card').getBoundingClientRect();const nav=document.querySelector('#navigation').getBoundingClientRect();return card.top>=0 && card.bottom<=innerHeight && (innerWidth>620 || card.bottom<=nav.top)})()"),'version card scrolls completely above fixed phone navigation');
+    assert.ok(await js("(()=>{const card=document.querySelector('.version-card').getBoundingClientRect();return card.top>=0 && card.bottom<=innerHeight && !document.querySelector('#navigation')})()"),'version card scrolls completely into view without legacy navigation');
     const path=join(root,`web-settings-${width}.png`);
     await writeFile(path,Buffer.from((await cdp('Page.captureScreenshot',{format:'png'})).data,'base64'));
     settingsScreenshots.push(path);
@@ -564,7 +624,7 @@ acceptance: try {
   }
   await cdp('Emulation.clearDeviceMetricsOverride');
   checks.push('filled compact slate version card below heading, intact connection controls, no overflow at 320/390/1440px');
-  await js("document.querySelector('[data-view=settings]').click();document.querySelector('#edit-connection').click();window.confirm=()=>true");
+  await js("document.querySelector('#edit-connection').click();window.confirm=()=>true");
   await login('second','intentionally-wrong');await wait("document.querySelector('#auth-error')?.textContent.includes('Invalid')");
   assert.equal(await js("fetch('/api/auth/session').then(r=>r.json()).then(x=>x.username)"),'acceptance');
   await js("document.querySelector('#cancel-connection').click();document.querySelector('#edit-connection').click();window.confirmedSwitches=0;window.confirm=()=>{window.confirmedSwitches++;return true}");
@@ -722,7 +782,7 @@ acceptance: try {
     await cdp('Fetch.enable',{patterns:[{urlPattern:'*/api/state?*',requestStage:'Response'}]});
     const weeklyBeforeSwitch=(await todayState()).tasks.find(task=>task.title==='Weekly acceptance');
     await holdRefresh('Private unsaved edit',async()=>{
-      await click('[data-view=routines]');
+      await click('#toggle-all-tasks');
       await click(select('task-open',weeklyBeforeSwitch.id));
       await click('#task-details [data-edit]');
     });
@@ -848,11 +908,13 @@ acceptance: try {
   assert.equal(startState.supportsWeekdays,true);
   assert.equal(startState.upcoming.find(row=>row.taskId===savedWeekly.id)?.dueDate,fixtureDate(1));
 
-  async function openRoutine(id) {
-    await js(`document.querySelector('[data-view=routines]').click();
-      { const edit=document.querySelector('[data-edit="${id}"]');edit.closest('.task-menu').querySelector('[data-menu-trigger]').click();edit.click(); }`);
+  async function openCatalogEditor(id) {
+    if (await exists('#task-details')) await click('[data-task-back]');
+    if (await exists('#checklist')) await click('#toggle-all-tasks');
+    await click(catalogRow(id));
+    await click('#task-details [data-edit]');
   }
-  await openRoutine(savedWeekly.id);
+  await openCatalogEditor(savedWeekly.id);
   assert.deepEqual(await selectedDays(),['Monday','Wednesday','Friday']);
   assert.match(await js("document.querySelector('#weekly-preview').textContent"),/Next 3:/);
   assert.deepEqual(await previewDates(),[1,11,13].map(fixtureDate));
@@ -872,7 +934,7 @@ acceptance: try {
   }
   await refreshBrowser();
   await wait("document.querySelector('#task-editor').hidden && document.querySelector('#notice').textContent==='Task updated.'");
-  await openRoutine(savedWeekly.id);
+  await openCatalogEditor(savedWeekly.id);
   assert.deepEqual(await selectedDays(),['Monday','Friday','Sunday']);
   await setField('repeat','daily');
   omitWeekdayCapability=true;
@@ -888,7 +950,7 @@ acceptance: try {
   const legacy=await api('/api/tasks',{title:'Legacy weekly fixture',repeat:'weekly',interval:1,startDate:today},token);
   await api('/api/occurrences/complete',{taskId:legacy.id,dueDate:today,date:today},token);
   await refreshBrowser();
-  await openRoutine(legacy.id);
+  await openCatalogEditor(legacy.id);
   const legacyDay=(todayUTC.getUTCDay()+6)%7;
   assert.deepEqual(await selectedDays(),[dayNames[legacyDay]],'legacy weekly task opens with its original start weekday');
   await pointer(`${dayBox(dayNames[(legacyDay+2)%7])} + .weekday-abbr`);
@@ -897,7 +959,7 @@ acceptance: try {
   assert.ok((await api('/api/export',undefined,token)).completions.some(row=>row.taskId===legacy.id && row.dueDate===today),'editing a legacy schedule retains existing completion');
   checks.push('320px inline weekly editor, default and explicit days, capability guard, canonical UTF-8 create/edit, mismatched schedule rejected until real readback, legacy history and nonweekly payload');
   const windowTitle='Weekly completion window';
-  await click('[data-view=today]');
+  await showChecklist();
   await js("document.querySelector('#add-task').click()");
   await setField('title',windowTitle);
   await setField('repeat','weekly');
@@ -920,7 +982,7 @@ acceptance: try {
   weeklyWrites=null;
   const storedWindow=await readTask(windowTitle);
   assert.equal(storedWindow?.completionWindow,true);
-  await openRoutine(storedWindow.id);
+  await openCatalogEditor(storedWindow.id);
   assert.equal(await js("document.querySelector('#completionWindow').value==='window'"),true);
   await click('#task-editor .task-back');
   assert.ok(await exists('#task-details') && !await exists('#discard-dialog[open]'),'unchanged deadline mode returns without discard');
@@ -928,7 +990,7 @@ acceptance: try {
   await complete(storedWindow);
   assert.ok((await api(`/api/state?date=${reset}`,undefined,token)).calendar.some(row=>row.taskId===storedWindow.id && !row.completed && row.dueDate===reset));
   checks.push('explicit completion-window mode, timeline, old-server guard, exact persisted reset, confirmation-free unchanged edit');
-  await click('[data-view=today]'); await click('#add-task');
+  await showChecklist(); await click('#add-task');
   await setField('title','Yearly completion window'); await setField('repeat','yearly');
   await setField('completionWindow','window');
   weeklyWrites=[]; omitYearlyCapability=true;
@@ -946,14 +1008,17 @@ acceptance: try {
 
   omitCalendar=true;
   await cdp('Fetch.enable',{patterns:[{urlPattern:'*/api/state*',requestStage:'Response'}]});
-  await click('[data-view=today]'); await refreshBrowser();
+  await showChecklist(); await refreshBrowser();
   assert.deepEqual(await js("[...document.querySelectorAll('[data-group]')].map(g=>g.dataset.group)"),['overdue','today','soon','later']);
   assert.ok(await exists(`[data-group=soon] ${pick(`${near.id}@${today}`)}`));
   assert.ok(await exists(`[data-group=later] ${pick(`${far.id}@${today}`)}`));
   assert.equal(await exists(`#completed ${restore(`${superseded.id}@${dateAt(-1)}`)}`),false);
+  await click('#toggle-all-tasks'); await click(catalogRow(superseded.id));
+  assert.ok(await exists(`#task-details ${check(`${superseded.id}@${today}`)}`),'legacy catalog details prefer the actionable current cycle over superseded history');
+  assert.equal(await exists(`#task-details ${restore(`${superseded.id}@${dateAt(-1)}`)}`),false);
   omitCalendar=false; await cdp('Fetch.disable'); await refreshBrowser();
   checks.push('legacy state response without calendar still shows started windows and keeps superseded history read-only');
-  await js("document.querySelector('[data-view=today]').click()");
+  await showChecklist();
   for(const [width,height] of [[320,740],[390,844],[1440,1000]]) {
     await cdp('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:width<760});
     assert.equal(await js('document.documentElement.scrollWidth>innerWidth'),false,`horizontal overflow at ${width}`);
@@ -986,7 +1051,7 @@ acceptance: try {
   assert.equal(await exists('#task-details,#checklist'),false,'sign-out clears task pages');
   checks.push('offline logout survives reload, explicit re-login and server logout revokes cookie');
   assert.deepEqual(runtimeErrors,[],'no uncaught browser exceptions');
-  const result={passed:true,scope:'Actual Go HTTP API and real Chromium; isolated accounts/database only',checks,screenshot,captureDetails,phoneChecklist,detailMenu,settingsScreenshots,unavailableScreenshot,weeklyScreenshot};
+  const result={passed:true,scope:'Actual Go HTTP API and real Chromium; isolated accounts/database only',checks,screenshot,catalogScreenshots,captureDetails,phoneChecklist,detailMenu,settingsScreenshots,unavailableScreenshot,weeklyScreenshot};
   await writeFile(join(root,'web-result.json'),JSON.stringify(result,null,2)+'\n');
   console.log(JSON.stringify(result,null,2));
 } finally {

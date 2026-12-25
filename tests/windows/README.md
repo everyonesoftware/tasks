@@ -22,6 +22,8 @@ For focused native Burndown acceptance, publish `Tasks.App` into a scratch direc
 
 Use `TASKS_PARITY_REFRESH_ONLY=1` instead for focused checklist refresh acceptance. The fixture holds real state requests, checks manual versus periodic indicators and retained row/focus/scroll, then verifies serialized completion, stale-click rejection, and private-view cleanup on a state failure.
 
+Use `TASKS_PARITY_CATALOG_ONLY=1` for focused All tasks acceptance. It activates the production toolbar, checks the real catalog and its schedule subtitles, opens and edits a filtered row, independently reads the exact saved task, and checks search, scroll and focus on Back and when switching lists.
+
 The smoke's `MemoryVault` tests the protocol/state core only. Actual Windows LOCAL=user encryption and native UI rendering require Windows acceptance; see `apps/windows/README.md`. Rendering-source contracts are not native screenshot or runtime-XAML tests.
 
 ## Core guarantees

@@ -111,10 +111,17 @@ test('Today rows show relative calendar days and the absolute due date',()=>{
   assert.match(display.checklistMarkup(snapshot,options).html,/<small>No scheduled reset<\/small>/);
 });
 
-test('Upcoming labels distinguish a future window opening from its relative due day',()=>{
-  const planned=row('future-window','2026-12-20',{deadline:'2026-12-28'});
-  const label=display.upcomingTiming(planned,true,day);
-  assert.match(label ?? '',/Opens <time datetime="2026-12-20">Dec 20<\/time>/);
-  assert.match(label,/Due in 14 days - <time datetime="2026-12-27">Dec 27<\/time>/);
-  assert.equal(display.upcomingTiming(future,false,day),'Due in 1 day - <time datetime="2026-12-14">Dec 14</time>');
+test('catalog renders one saved task, not its occurrences, and marks matching title spans only',()=>{
+  const daily={id:'daily',title:'Replace 🦊 <filter>',repeat:'daily',interval:2,startDate:day,completionWindow:true};
+  const once={id:'once',title:'Current filter',repeat:'once',interval:1,startDate:'2026-12-12'};
+  const finished={...row(once.id,once.startDate,{repeat:'once'}),completed:true};
+  const snapshot={date:day,tasks:[daily,once],calendar:[finished],today:[],upcoming:[future,future]};
+  const html=display.catalogMarkup(snapshot,'fitler');
+  assert.deepEqual([...html.matchAll(/data-task-open="([^"]+)"/g)].map(match=>match[1]),['once','daily']);
+  assert.match(html,/One time · Completed · Originally due/);
+  assert.match(html,/Replace 🦊 &lt;<mark>filter<\/mark>&gt;/);
+  assert.match(html,/Every 2 days · Started <time[^>]*>[^<]+<\/time> · Completion window/);
+  assert.doesNotMatch(html,/<button[^>]+(?:data-complete|data-undo|data-menu-trigger)/);
+  assert.match(display.catalogMarkup(snapshot,'other things'),/No tasks match your search\./);
+  assert.match(display.catalogMarkup({...snapshot,tasks:[]},''),/No tasks yet\./);
 });

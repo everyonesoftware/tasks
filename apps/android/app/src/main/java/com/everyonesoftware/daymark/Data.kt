@@ -15,14 +15,21 @@ import kotlin.coroutines.resume
 data class Task(val id: String, val title: String, val notes: String, val category: String, val repeat: String, val interval: Int, val startDate: String, val priority: Int, val createdAt: String = "", val weekdays: List<Int>? = null, val completionWindow: Boolean = false) : java.io.Serializable
 data class Occurrence(val occurrenceId: String, val taskId: String, val title: String, val notes: String, val category: String, val repeat: String, val interval: Int, val priority: Int, val dueDate: String, val completed: Boolean, val overdue: Boolean, val completedAt: String? = null, val deadline: String? = null)
 data class DayState(val date: String, val tasks: List<Task>, val today: List<Occurrence>, val upcoming: List<Occurrence>, val completed: Int, val total: Int, val supportsWeekdays: Boolean = false, val supportsCompletionWindows: Boolean = false, val calendar: List<Occurrence>? = null, val supportsYearlyCompletionWindows: Boolean = false)
-fun DayState.detailsOccurrence(taskId: String, selectedOccurrence: String?, origin: String): Occurrence? {
- val candidates=if(origin=="Upcoming") upcoming+today else today+upcoming
+fun DayState.detailsOccurrence(taskId: String, selectedOccurrence: String?): Occurrence? {
+ val candidates=today+upcoming
  return candidates.find {it.taskId==taskId && it.occurrenceId==selectedOccurrence}
-  ?: calendar.takeUnless {origin=="Upcoming"}?.let {items ->
+  ?: calendar?.let {items ->
    items.find {it.taskId==taskId && it.occurrenceId==selectedOccurrence}
     ?: items.filter {it.taskId==taskId && it.isOpenOn(date)}.maxByOrNull {it.dueDate}
   }
   ?: candidates.firstOrNull {it.taskId==taskId}
+}
+internal fun DayState.catalogOccurrence(task: Task): Occurrence? {
+ // Legacy Today may include history without the current cycle, so completed
+ // repeats need positive evidence before being selected as the current one.
+ val current=calendar ?: today.filter { !it.completed || it.isCurrentLegacyRow(date) }
+ return current.filter {it.taskId==task.id && it.dueDate>=task.startDate && it.isOpenOn(date)}.maxByOrNull {it.dueDate}
+  ?: upcoming.firstOrNull {it.taskId==task.id && it.dueDate>date && it.dueDate>=task.startDate}
 }
 data class Snapshot(val data: DayState? = null, val online: Boolean = false, val error: String? = null, val expired: Boolean = false)
 fun Occurrence.isOpenOn(date: String): Boolean = dueDate<=date && (deadline==null || date<deadline)

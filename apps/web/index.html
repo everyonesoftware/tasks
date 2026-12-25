@@ -14,12 +14,12 @@
 <header class="app-top" hidden>
 <a class="brand" href="/" aria-label="Tasks home"><svg viewBox="33 33 126 126" aria-hidden="true"><path d="M96 38a58 58 0 1 0 58 58H96Z M112 38v42h42a58 58 0 0 0-42-42Z"/></svg>Tasks</a>
 <div class="header-actions">
-<button id="add-task" class="primary add-task" aria-label="Add task" data-focus-key="add" disabled></button>
+<button id="add-task" type="button" class="icon-button bare-icon" aria-label="Add task" title="Add task" data-focus-key="add" disabled></button>
 <button id="open-burndown" type="button" class="icon-button" aria-label="Burndown" title="Burndown" aria-pressed="false" data-focus-key="burndown" hidden disabled></button>
+<button id="toggle-all-tasks" type="button" class="icon-button bare-icon" aria-label="All tasks" title="All tasks" aria-pressed="false" data-focus-key="all-tasks" hidden></button>
 <button id="toggle-search" class="icon-button" aria-label="Find a task" title="Find a task" aria-controls="search-bar" aria-expanded="false" hidden></button>
 <button id="settings" class="icon-button" aria-label="Settings" title="Settings" data-view="settings" data-focus-key="settings"></button>
 </div></header>
-<aside class="sidebar"><nav aria-label="Main navigation" id="navigation"></nav></aside>
 <main class="workspace" id="content" tabindex="-1">
 <div id="search-bar" hidden><div class="search-field">
 <input id="query" type="search" placeholder="Find a task" aria-label="Find a task" autocomplete="off">

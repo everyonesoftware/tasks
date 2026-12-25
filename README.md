@@ -27,7 +27,7 @@ The download tables refresh automatically from verified platform publications; s
 - One-time, daily, weekly, monthly, and yearly tasks, including every-N intervals.
 - Anchored schedules, including month-end and leap-day behavior.
 - Today, Soon, and Later checklists with progress and required pace, plus separate Overdue and Completed today sections. Later starts eight days out with no cutoff. Active windows use their finish-by dates; windows with no known finish date appear last in Later without affecting pace. Uncheck an eligible completion to restore it.
-- Today, Upcoming, Routines, and Settings; create/edit/archive tasks.
+- Today opens as a checklist. Use the **All tasks** toolbar icon to browse and search saved tasks, including future tasks, routines, and completed one-offs. Open any task to edit or archive it.
 - Authenticated server accounts with private, per-user tasks and completion history.
 - First-run web welcome creates the first account using one form and an operator-issued one-time setup key. Later visits restore your session or show sign-in.
 - First-install Android setup asks for server URL, username, and password. Settings reviews/tests/updates that connection and signs out.

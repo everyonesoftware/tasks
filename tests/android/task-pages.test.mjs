@@ -2,8 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 const screen = readFileSync(new URL('../../apps/android/app/src/main/java/com/everyonesoftware/daymark/TasksScreen.kt', import.meta.url), 'utf8');
-test('navigation and calendar completion bars retain the slate and mint palette', () => {
- assert.ok(screen.includes('NavigationBarItemDefaults.colors(selectedIconColor=Mint,selectedTextColor=Mint,indicatorColor=Color(0xFF344B41),unselectedIconColor=Muted,unselectedTextColor=Muted)'), 'explicit navigation palette');
+test('the checklist is not displaced by a navigation bar', () => {
+ assert.doesNotMatch(screen, /\bNavigationBar(?:Item)?\(/);
+ assert.match(screen, /Back to checklist/);
+});
+test('calendar completion bars retain the slate and mint palette', () => {
  assert.ok(screen.includes('private val ChecklistTrack = Color(0xFF3B4B50)'));
  const progress=screen.slice(screen.indexOf('private fun ChecklistProgress'),screen.indexOf('private fun shortChecklistDate'));
  assert.match(progress,/drawRoundRect\(Mint,/,'mint completion fill');

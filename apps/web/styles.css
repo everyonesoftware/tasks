@@ -19,18 +19,15 @@ h2 { font-size:18px; }
 .brand svg { display:block; width:28px; height:28px; fill:var(--accent); stroke:none; }
 .brand-mark { color:var(--accent); }
 svg { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.65; stroke-linecap:round; stroke-linejoin:round; flex:none; }
-.shell { display:grid; height:100dvh; grid-template: auto minmax(0,1fr) / 179px minmax(0,1fr); }
+.shell { display:grid; height:100dvh; grid-template: auto minmax(0,1fr) / minmax(0,1fr); }
 .app-top { grid-column:1/-1; display:flex; align-items:center; justify-content:space-between; gap:6px; padding:7px 20px; border-bottom:1px solid var(--line); min-height:59px; }
 .header-actions,.detail-actions { display:flex; align-items:center; gap:5px; }
 .primary { background:var(--accent); color:var(--on); border-color:var(--accent); font-weight:650; }
 .primary:hover:not(:disabled) { background:#d7efdb; }
-.add-task { display:flex; align-items:center; gap:6px; }
 .icon-button,.menu-trigger { display:grid; place-items:center; width:44px; height:44px; padding:0; border:0; color:var(--accent); flex:none; }
 .icon-button[aria-current] { background:var(--soft); }
-.sidebar { background:var(--sidebar); border-right:1px solid var(--line); padding:14px 10px; }
-.sidebar nav { display:flex; flex-direction:column; gap:3px; }
-.sidebar nav button { display:flex; align-items:center; gap:11px; min-width:0; border:0; padding:8px 11px; color:var(--muted); }
-.sidebar nav button[aria-current=page] { background:var(--soft); color:var(--accent); font-weight:650; }
+.icon-button.bare-icon:is(:hover,:active,[aria-pressed=true]) { background:transparent; }
+.bare-icon[aria-pressed=true] svg { stroke-width:2.5; }
 .workspace { display:flex; flex-direction:column; min-width:0; min-height:0; }
 #scroll { overflow:auto; min-height:0; flex:1; scrollbar-gutter:stable; }
 #view,#search-bar,.connection,.notice,#task-editor { width:min(100%,872px); margin-inline:auto; }
@@ -116,8 +113,12 @@ mark { color:var(--ink); background:#526d58; border-radius:2px; }
 .schedule-card dl div { display:grid; grid-template-columns:minmax(95px,1fr) 2fr; gap:8px; padding:6px 0; }
 .schedule-card dt { color:var(--muted); }
 .schedule-card dd { margin:0; overflow-wrap:anywhere; }
-.list-heading { color:var(--muted); font-size:15px; margin:18px 0 4px; }
-.task-row { display:grid; grid-template-columns:minmax(0,1fr) 44px; min-height:54px; align-items:center; border-bottom:1px solid var(--line); }
+.catalog-heading { display:flex; align-items:center; gap:10px; margin-bottom:5px; }
+.catalog-heading h1 { margin:0; }
+.catalog-row { border-bottom:1px solid var(--line); }
+.catalog-row .row-open { flex-direction:row; align-items:center; justify-content:space-between; gap:12px; min-height:54px; width:100%; }
+.catalog-row .row-copy > span { display:grid; gap:2px; min-width:0; }
+.catalog-row svg { color:var(--muted); }
 .task-menu { position:relative; }
 .menu-dropdown { position:absolute; right:0; top:calc(100% + 3px); width:170px; padding:4px; z-index:5; border:1px solid #607378; border-radius:8px; background:#1b282c; box-shadow:0 8px 26px #0007; }
 .menu-dropdown button { display:block; width:100%; text-align:left; border:0; }
@@ -148,20 +149,15 @@ dialog::backdrop { background:#060b0db5; }
 .skip-link { position:fixed; top:8px; left:8px; z-index:99; transform:translateY(-180%); padding:12px; background:var(--accent); color:var(--on); }
 .skip-link:focus { transform:none; }
 @media(max-width:620px) {
-  .shell { grid-template:auto minmax(0,1fr) auto / minmax(0,1fr); }
   .app-top { padding:4px 8px; min-height:54px; }
   .app-top .brand { gap:5px; font-size:22px; }
   .header-actions { gap:0; }
-  .add-task { width:44px; padding:0; justify-content:center; }
-  .add-task span { display:none; }
-  .sidebar { grid-row:3; border:0; border-top:1px solid var(--line); padding:3px 2px calc(3px + env(safe-area-inset-bottom)); }
-  .sidebar nav { flex-direction:row; }
-  .sidebar nav button { display:grid; justify-items:center; gap:1px; flex:1; padding:4px 1px; font-size:12px; }
-  .sidebar nav svg { width:18px; height:18px; }
   .workspace { grid-row:2; }
   #scroll { scrollbar-gutter:auto; }
   #view,#task-editor,#search-bar { padding-inline:11px; }
   .row-copy strong { font-size:17px; }
+  .catalog-row strong { font-size:18px; }
+  .catalog-row small { font-size:14px; }
   .group-toggle,.completed summary { font-size:16px; }
   .due-group + .due-group { margin-top:14px; }
   .settings-panel { padding:20px; }
@@ -176,7 +172,6 @@ dialog::backdrop { background:#060b0db5; }
 .version-card { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:22px 24px; }
 .version-card h3 { font-size:23px; font-weight:600; color:var(--accent); margin-bottom:5px; }
 .version-card p { font-size:16px; color:var(--muted); margin-bottom:0; }
-.welcome-screen .sidebar { display:none; }
 .welcome-screen .app-top { display:none; }
 .welcome-screen .shell { display:block; }
 .welcome-screen .workspace { max-width:none; padding:0 0 60px; }

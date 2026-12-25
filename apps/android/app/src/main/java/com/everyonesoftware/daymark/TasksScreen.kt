@@ -45,7 +45,9 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -54,6 +56,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -65,7 +68,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -100,7 +102,6 @@ private val CompactWeekdays = listOf("M","Tu","W","Th","F","Sa","Su")
 private val PreviewDateFormat = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US)
 private val ChecklistDateFormat = DateTimeFormatter.ofPattern("MMM d", Locale.US)
 private const val CompletionNoticeMillis = 3_000L
-private const val CompactNavigationKey = "compact-navigation"
 
 internal class CompletionNotices {
  private var dismissed by mutableStateOf(emptySet<Pair<String,String?>>())
@@ -110,6 +111,22 @@ internal class CompletionNotices {
 }
 
 private data class ChecklistUndo(val occurrenceId: String,val source: DayState,val keyboard: Boolean)
+
+private enum class TaskListPage(val label: String) { TODAY("Today"), ALL("All tasks") }
+
+private class TaskListViewState {
+ var searchOpen by mutableStateOf(false)
+ var query by mutableStateOf("")
+  private set
+ val list = LazyListState()
+ var results by mutableStateOf(LazyListState())
+  private set
+
+ fun search(value: String) {
+  if(query.trim()!=value.trim()) results=LazyListState()
+  query=value
+ }
+}
 
 @Composable fun TasksTheme(content: @Composable () -> Unit) {
  MaterialTheme(colorScheme=darkColorScheme(primary=Mint,onPrimary=Color(0xFF1F392B),background=Slate,onBackground=Ink,surface=Panel,onSurface=Ink,surfaceVariant=Color(0xFF344B41),onSurfaceVariant=Muted,outline=Color(0xFF647579)),
@@ -124,6 +141,13 @@ private fun schedule(repeat: String, interval: Int): String = when(repeat) {
  else -> repeat
 }
 
+private fun savedScheduleLabel(task: Task, supportsWeekdays: Boolean): String {
+ val repeat=schedule(task.repeat,task.interval)
+ if(task.repeat!="weekly") return repeat
+ val weekdays=TaskDraft.fromTask(task,supportsWeekdays).selectedWeekdays.sorted().joinToString(", ") {Weekdays[it-1].take(3)}
+ return if(weekdays.isEmpty()) repeat else "$repeat on $weekdays"
+}
+
 // A clock change source emits once after subscribing, then on each clock or zone change.
 internal class DueTodayClock(val now: () -> ZonedDateTime, val changes: Flow<Unit>?=null, val waitForTick: suspend (Long) -> Unit)
 private val SystemDueTodayClock = DueTodayClock(ZonedDateTime::now) {delay(it.coerceAtLeast(16L))}
@@ -132,7 +156,8 @@ private val SystemDueTodayClock = DueTodayClock(ZonedDateTime::now) {delay(it.co
 @Composable internal fun TasksScreen(state: UiState, actions: Actions, completedSection: MutableState<Boolean>? = null, completionNotices: CompletionNotices? = null, paceClock: DueTodayClock = SystemDueTodayClock) {
  // Deliberately memory-only: task IDs, editor fields and list position are never saveable.
  key(state.session?.endpoint,state.session?.username,state.session?.token) {
-  var page by remember { mutableStateOf("Today") }
+  var page by remember { mutableStateOf(TaskListPage.TODAY) }
+  val isToday=page==TaskListPage.TODAY
   var burndown by remember { mutableStateOf(false) }
   var selectedId by remember { mutableStateOf<String?>(null) }
   var occurrenceId by remember { mutableStateOf<String?>(null) }
@@ -151,12 +176,15 @@ private val SystemDueTodayClock = DueTodayClock(ZonedDateTime::now) {delay(it.co
   val windowTaskIds=remember(data?.tasks) {data?.tasks.orEmpty().filter {it.completionWindow}.map {it.id}.toSet()}
   fun dueSubtitle(item: Occurrence)=item.relativeDueSubtitle(checkNotNull(checklistDate),item.taskId in windowTaskIds)
   val expanded=completedSection ?: remember(day) { mutableStateOf(false) }
-  var searchOpen by remember(day) { mutableStateOf(false) }
-  var query by remember(day) { mutableStateOf("") }
+  val todayView=remember(day) {TaskListViewState()}
+  val allView=remember(day) {TaskListViewState()}
+  val view=if(isToday) todayView else allView
+  val query=view.query
   val search=remember(query) {TaskTitleSearch(query)}
-  var matchesExpanded by remember(day,query.trim()) { mutableStateOf(true) }
-  val listState=remember(page,day) { LazyListState() }
-  val searchState=remember(day,query.trim()) { LazyListState() }
+  var matchesExpanded by remember(day,todayView.query.trim()) { mutableStateOf(true) }
+  var focusSearch by remember {mutableStateOf(false)}
+  val focusManager=LocalFocusManager.current
+  val keyboardController=LocalSoftwareKeyboardController.current
   val grouped=remember(data) {data?.checklistGroups().orEmpty()}
   val done=remember(data) {data?.today.orEmpty().filter {it.completed}.sortedByDescending {item ->
    item.completedAt?.let {runCatching {Instant.parse(it)}.getOrNull()}
@@ -164,7 +192,7 @@ private val SystemDueTodayClock = DueTodayClock(ZonedDateTime::now) {delay(it.co
   val notices=completionNotices ?: remember(day) { CompletionNotices() }
   val latest=done.firstOrNull()
   val recent=latest?.takeUnless(notices::isDismissed)
-  val showingNotice=page=="Today" && !burndown && !editor && selectedId==null
+  val showingNotice=isToday && !burndown && !editor && selectedId==null
   val noticeVisible by rememberUpdatedState(showingNotice)
   LaunchedEffect(recent?.let(notices::key)) {
    if(recent!=null) {
@@ -181,11 +209,13 @@ private val SystemDueTodayClock = DueTodayClock(ZonedDateTime::now) {delay(it.co
    current.mapTo(hashSetOf()) {it.occurrenceId}
   }
   fun canAct(item: Occurrence)=data!=null && item.isOpenOn(data.date) && item.taskId in taskIds
-  val searching=page=="Today" && !search.isEmpty
+  val searching=!search.isEmpty
   var checklistUndo by remember(day,page,query) {mutableStateOf<ChecklistUndo?>(null)}
-  fun closeSearch() {searchOpen=false;query=""}
+  fun leaveSearchInput() {focusSearch=false;focusManager.clearFocus();keyboardController?.hide()}
+  fun closeSearch() {leaveSearchInput();view.searchOpen=false;view.search("")}
+  fun showPage(value: TaskListPage) {leaveSearchInput();page=value}
   val task=data?.tasks?.find { it.id==selectedId }
-  fun open(id: String, occurrence: String?=null) { selectedId=id;occurrenceId=occurrence }
+  fun open(id: String, occurrence: String?=null) {leaveSearchInput();selectedId=id;occurrenceId=occurrence}
   fun edit(value: Task?) {
    if(value==null) actions.onFinishCreateEditor()
    createSubmitted=false
@@ -203,8 +233,8 @@ private val SystemDueTodayClock = DueTodayClock(ZonedDateTime::now) {delay(it.co
    if(originalDraft!=null && draft!=originalDraft) discardChanges=true
    else { if(original==null) actions.onFinishCreateEditor();closeEditor() }
   }
-  BackHandler(enabled=burndown || editor || selectedId!=null || (page=="Today" && (searchOpen || expanded.value))) {
-   if(burndown) burndown=false else if(editor || selectedId!=null) back() else if(searchOpen) closeSearch() else expanded.value=false
+  BackHandler(enabled=burndown || editor || selectedId!=null || !isToday || view.searchOpen || expanded.value) {
+   if(burndown) burndown=false else if(editor || selectedId!=null) back() else if(!isToday) showPage(TaskListPage.TODAY) else if(view.searchOpen) closeSearch() else expanded.value=false
   }
   LaunchedEffect(data,pendingCreate,state.savedTaskId) {
    val expectedWindow=draft.completionWindow.takeIf {draft.canUseCompletionWindow}
@@ -215,7 +245,7 @@ private val SystemDueTodayClock = DueTodayClock(ZonedDateTime::now) {delay(it.co
    }
   }
   if(editor || selectedId!=null) {
-   TaskPage(page,editor,editor && original==null,state.busy,writable && task!=null,state.refreshing,onBack=::back,
+   TaskPage(page.label,editor,editor && original==null,state.busy,writable && task!=null,state.refreshing,onBack=::back,
     onEdit={task?.let {edit(it)}},onArchive={archiving=task}) {
     if(editor) TaskEditor(original,draft,{draft=it},state.busy,writable && !pendingCreate && (original==null || task!=null),state.snapshot.error,pendingCreate,data?.supportsWeekdays,data?.supportsCompletionWindows==true,data?.supportsYearlyCompletionWindows==true,data?.date?.let(LocalDate::parse) ?: LocalDate.now(),calendarAvailable=data?.calendar!=null,onRefresh=actions.onRefresh,onDismiss=::back,onSave={ value ->
      val editingTask=original
@@ -230,63 +260,62 @@ private val SystemDueTodayClock = DueTodayClock(ZonedDateTime::now) {delay(it.co
     dismissButton={TextButton(onClick={discardChanges=false}) {Text("Keep editing")}},
     confirmButton={TextButton(onClick=::closeEditor,enabled=!state.busy) {Text("Discard")}})
   } else BoxWithConstraints(Modifier.fillMaxSize().imePadding()) {
-  // In short windows, keep the footer scrollable so the pinned search still leaves room for results.
-  val compact=!burndown && maxHeight<420.dp*maxOf(1f,LocalDensity.current.fontScale) && page=="Today" && data!=null
-  val activeListState=if(searching) searchState else listState
-  val isToday=page=="Today"
+  val activeListState=if(searching) view.results else view.list
   val pullState=rememberPullToRefreshState()
   val canRefresh=state.session!=null && !state.busy && !state.refreshing
-  val footer: @Composable () -> Unit = {
-   NavigationBar(containerColor=Color(0xFF192328)) {
-     listOf("Today" to "◉","Upcoming" to "▦","Routines" to "↻").forEach { (label,symbol) ->
-      NavigationBarItem(selected=!burndown && page==label,onClick={burndown=false;page=label},icon={Text(symbol,fontSize=22.sp)},label={Text(label,fontSize=14.sp)},colors=NavigationBarItemDefaults.colors(selectedIconColor=Mint,selectedTextColor=Mint,indicatorColor=Color(0xFF344B41),unselectedIconColor=Muted,unselectedTextColor=Muted))
-     }
-   }
-  }
   val appHeader: @Composable () -> Unit = {
-    val narrowToday=isToday && maxWidth<360.dp
-    Row(Modifier.fillMaxWidth().padding(start=if(narrowToday) 8.dp else 16.dp,end=if(narrowToday) 4.dp else 12.dp),verticalAlignment=Alignment.CenterVertically) {
-     Icon(painterResource(R.drawable.ic_tasks),contentDescription=null,modifier=Modifier.size(44.dp),tint=Color.Unspecified)
-     Text("Tasks",style=MaterialTheme.typography.titleLarge,fontSize=24.sp,fontWeight=FontWeight.SemiBold,
-      maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.weight(1f))
-     if(page=="Today") {
-      IconButton(onClick={edit(null)},enabled=writable && !burndown,colors=IconButtonDefaults.iconButtonColors(contentColor=Mint)) {HeaderActionGlyph("Add task")}
-      IconButton(onClick={burndown=!burndown},enabled=burndown || data!=null,
-       colors=IconButtonDefaults.iconButtonColors(contentColor=Mint,containerColor=if(burndown) Focus else Color.Transparent),
-       modifier=Modifier.semantics { if(burndown) stateDescription="Open" }) {HeaderActionGlyph("Burndown")}
-      if(data!=null || burndown) IconButton(onClick={if(searchOpen) closeSearch() else searchOpen=true},enabled=!burndown,colors=IconButtonDefaults.iconButtonColors(contentColor=Mint)) {
-       HeaderActionGlyph(if(searchOpen) "Close search" else "Open search")
-      }
+    val compact=maxWidth<300.dp+65.dp*LocalDensity.current.fontScale
+    val taskActions: @Composable () -> Unit = {
+     TooltipAction("Add task",writable && !burndown) {leaveSearchInput();edit(null)}
+     IconButton(onClick={leaveSearchInput();burndown=!burndown},enabled=burndown || data!=null,
+      colors=IconButtonDefaults.iconButtonColors(contentColor=Mint,containerColor=if(burndown) Focus else Color.Transparent),
+      modifier=Modifier.semantics { if(burndown) stateDescription="Open" }) {HeaderActionGlyph("Burndown")}
+     TooltipAction("All tasks",data!=null && !burndown,Modifier.semantics {if(!isToday) stateDescription="Open"}) {
+      showPage(if(isToday) TaskListPage.ALL else TaskListPage.TODAY)
      }
-     IconButton(onClick=actions.onSettings,enabled=!state.busy) {
-      Icon(painterResource(R.drawable.ic_settings_gear),contentDescription="Settings",tint=Mint)
+     if(data!=null || burndown) IconButton(onClick={if(view.searchOpen) closeSearch() else {focusSearch=true;view.searchOpen=true}},
+      enabled=!burndown,colors=IconButtonDefaults.iconButtonColors(contentColor=Mint)) {
+      HeaderActionGlyph(if(view.searchOpen) "Close search" else "Open search")
      }
     }
+    Column {
+     Row(Modifier.fillMaxWidth().padding(start=if(compact) 8.dp else 12.dp,end=8.dp),verticalAlignment=Alignment.CenterVertically) {
+      Icon(painterResource(R.drawable.ic_tasks),contentDescription=null,modifier=Modifier.size(40.dp),tint=Color.Unspecified)
+      Text("Tasks",style=MaterialTheme.typography.titleLarge,fontSize=24.sp,fontWeight=FontWeight.SemiBold,
+       maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.weight(1f))
+      if(!compact) taskActions()
+      IconButton(onClick=actions.onSettings,enabled=!state.busy) {
+       Icon(painterResource(R.drawable.ic_settings_gear),contentDescription="Settings",tint=Mint)
+      }
+     }
+     if(compact) Row(Modifier.fillMaxWidth().padding(end=8.dp),horizontalArrangement=Arrangement.End) {taskActions()}
+    }
   }
-  Scaffold(containerColor=Slate,contentWindowInsets=WindowInsets.safeDrawing,bottomBar={if(!compact) footer()}) { padding ->
+  Scaffold(containerColor=Slate,contentWindowInsets=WindowInsets.safeDrawing) { padding ->
    Box(Modifier.fillMaxSize().padding(padding)) {
    Column(Modifier.fillMaxSize()) {
     appHeader()
     if(burndown) {
-     BurndownPage(state, actions, onBack={burndown=false})
+     BurndownPage(state, actions, origin=page.label, onBack={burndown=false})
      return@Column
     }
-    if(page=="Today") AnimatedVisibility(visible=searchOpen && data!=null,enter=expandVertically(expandFrom=Alignment.Top),exit=shrinkVertically(shrinkTowards=Alignment.Top)) {
+    if(!isToday) TextButton(onClick={showPage(TaskListPage.TODAY)},modifier=Modifier.padding(start=8.dp)) {
+     Text("←  ",modifier=Modifier.clearAndSetSemantics {})
+     Text("Back to checklist")
+    }
+    key(page) {AnimatedVisibility(visible=view.searchOpen && data!=null,enter=expandVertically(expandFrom=Alignment.Top),exit=shrinkVertically(shrinkTowards=Alignment.Top)) {
      val focus=remember {FocusRequester()}
-     OutlinedTextField(query,{query=it},label={Text("Find a task")},singleLine=true,shape=RoundedCornerShape(12.dp),
+     OutlinedTextField(query,view::search,label={Text("Find a task")},singleLine=true,shape=RoundedCornerShape(12.dp),
       modifier=Modifier.fillMaxWidth().padding(horizontal=16.dp).focusRequester(focus),trailingIcon={
-       if(query.isNotEmpty()) IconButton(onClick={query=""},modifier=Modifier.semantics {contentDescription="Clear search"}) {Text("×",fontSize=24.sp)}
+       if(query.isNotEmpty()) IconButton(onClick={view.search("")},modifier=Modifier.semantics {contentDescription="Clear search"}) {Text("×",fontSize=24.sp)}
       })
-     LaunchedEffect(searchOpen) {if(searchOpen) focus.requestFocus()}
-    } else {
-     Row(Modifier.fillMaxWidth().padding(horizontal=16.dp),horizontalArrangement=Arrangement.End) {
-      TextButton(onClick={edit(null)},enabled=writable) {Text("Add task")}
+     LaunchedEffect(focusSearch) {if(focusSearch) {focus.requestFocus();focusSearch=false}}
      }
     }
     if(state.busy && !state.refreshing) LinearProgressIndicator(Modifier.fillMaxWidth())
     if(!writable && !state.busy || state.snapshot.error!=null) Row(Modifier.fillMaxWidth().padding(horizontal=16.dp),verticalAlignment=Alignment.CenterVertically) {
      val message=state.snapshot.error ?: "Connection required"
-     Text(if(isToday && state.session!=null) "$message\nPull down to retry." else message,color=Mint,modifier=Modifier.weight(1f))
+     Text(if(state.session!=null) "$message\nPull down to retry." else message,color=Mint,modifier=Modifier.weight(1f))
      if(!isToday) TextButton(onClick=actions.onRefresh,enabled=!state.busy) {Text("Refresh")}
     }
     fun matching(items: List<Occurrence>)=items.mapNotNull {item ->
@@ -295,6 +324,11 @@ private val SystemDueTodayClock = DueTodayClock(ZonedDateTime::now) {delay(it.co
     }
     val completedRows=remember(done,search,searching) {matching(done)}
     val waitingRows=remember(grouped,search,searching) {grouped.mapValues {(_,items) -> matching(items.filterNot {it.completed})}}
+    val catalogRows=remember(data?.tasks,search,isToday) {
+     if(isToday) emptyList() else data?.tasks.orEmpty()
+      .sortedWith(compareBy<Task,String>(String.CASE_INSENSITIVE_ORDER) {it.title}.thenBy {it.id})
+      .mapNotNull {item -> search.match(item.title)?.let {item to it}}
+    }
     val undoFocus=remember {FocusRequester()}
     val inputMode=LocalInputModeManager.current
     LaunchedEffect(state.snapshot,state.busy) {
@@ -321,15 +355,13 @@ private val SystemDueTodayClock = DueTodayClock(ZonedDateTime::now) {delay(it.co
      }
      checklistUndo=null
     }
-    val pullModifier=if(isToday) Modifier.pullToRefresh(state.refreshing,pullState,enabled=canRefresh,onRefresh=actions.onRefresh)
+    val pullModifier=Modifier.pullToRefresh(state.refreshing,pullState,enabled=canRefresh,onRefresh=actions.onRefresh)
      .semantics {if(canRefresh) customActions=listOf(CustomAccessibilityAction("Refresh tasks") {actions.onRefresh();true})}
-    else Modifier
     Box(Modifier.weight(1f).fillMaxWidth().then(pullModifier)) {
     LazyColumn(Modifier.fillMaxSize(),state=activeListState,
-     contentPadding=PaddingValues(horizontal=16.dp,vertical=6.dp),verticalArrangement=Arrangement.spacedBy(if(page=="Today") 0.dp else 20.dp)) {
-    if(page!="Today") item {Text(if(page=="Upcoming") "Not for today." else "Your routines.",style=MaterialTheme.typography.headlineLarge)}
+     contentPadding=PaddingValues(horizontal=16.dp,vertical=6.dp)) {
     if(data!=null) when(page) {
-     "Today" -> {
+     TaskListPage.TODAY -> {
       if(if(searching) waitingRows.values.all {it.isEmpty()} && completedRows.isEmpty() else grouped.isEmpty()) item {
        Text(if(searching) "No tasks match your search" else "Nothing due today",color=Muted)
       }
@@ -365,37 +397,30 @@ private val SystemDueTodayClock = DueTodayClock(ZonedDateTime::now) {delay(it.co
        item(key="completed-padding") {Spacer(Modifier.height(12.dp))}
       }
      }
-     "Upcoming" -> {
-      if(data.upcoming.isEmpty()) item {Text("No upcoming tasks",color=Muted)}
-      items(data.upcoming,key={it.occurrenceId}) {item ->
-       val additional=if(item.deadline!=null || item.taskId in windowTaskIds) "Opens ${shortChecklistDate(item.dueDate)}" else schedule(item.repeat,item.interval)
-       TaskRow(item.title,"${dueSubtitle(item)}\n$additional") {open(item.taskId,item.occurrenceId)}
+     TaskListPage.ALL -> {
+      val rows=catalogRows
+      item(key="catalog-heading") {
+       Row(Modifier.fillMaxWidth().padding(bottom=8.dp),verticalAlignment=Alignment.CenterVertically) {
+        Text("All tasks",style=MaterialTheme.typography.headlineLarge,modifier=Modifier.weight(1f).semantics {heading()})
+        val noun=if(searching) (if(rows.size==1) "match" else "matches") else (if(rows.size==1) "task" else "tasks")
+        Text("${rows.size} $noun",color=Muted,style=MaterialTheme.typography.bodySmall)
+       }
+      }
+      if(rows.isEmpty()) item {Text(if(searching) "No tasks match your search" else "No tasks yet",color=Muted)}
+      items(rows,key={"catalog:${it.first.id}"}) {(item,highlights) ->
+       val label=savedScheduleLabel(item,data.supportsWeekdays)
+       val date=if(item.repeat=="once") "Due" else "Starts"
+       TaskRow(item.title,highlights,"$label · $date ${item.startDate}") {open(item.id)}
       }
      }
-     "Routines" -> {
-      if(data.tasks.isEmpty()) item {Text("No tasks yet",color=Muted)}
-      items(data.tasks,key={it.id}) {item -> TaskRow(item.title,"${schedule(item.repeat,item.interval)} · Starts ${item.startDate}") {open(item.id)} }
-     }
-    }
-    if(page!="Today" && state.snapshot.online && state.snapshot.error==null && (writable || state.busy)) item {
-     TextButton(onClick=actions.onRefresh,enabled=!state.busy) {Text("Refresh")}
-    }
-    if(compact) {
-     item(key=CompactNavigationKey) {footer()}
     }
     }
-    if(isToday || state.refreshing) PullToRefreshDefaults.Indicator(state=pullState,isRefreshing=state.refreshing,
+    PullToRefreshDefaults.Indicator(state=pullState,isRefreshing=state.refreshing,
      modifier=Modifier.align(Alignment.TopCenter).semantics {if(state.refreshing) contentDescription="Refreshing tasks"},
      containerColor=Panel,color=Mint)
     }
    }
-   AnimatedVisibility(visible=recent!=null && showingNotice,modifier=Modifier.align(Alignment.BottomCenter).offset {
-    // When the compact tabs scroll into view, follow their top without remeasuring the checklist.
-    val overlap=if(compact) activeListState.layoutInfo.let { layout ->
-     layout.visibleItemsInfo.find {it.key==CompactNavigationKey}?.let {(layout.viewportEndOffset-it.offset).coerceAtLeast(0)} ?: 0
-    } else 0
-    IntOffset(0,-overlap)
-   }.fillMaxWidth().padding(horizontal=16.dp,vertical=8.dp),
+   AnimatedVisibility(visible=recent!=null && showingNotice,modifier=Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal=16.dp,vertical=8.dp),
     enter=EnterTransition.None,exit=fadeOut(tween(200))) {
     latest?.let { item ->
      RecentCompletion(item,canAct(item),writable && recent!=null,{if(recent!=null) actions.onUndo(item)},{notices.dismiss(item)})
@@ -418,11 +443,24 @@ private val SystemDueTodayClock = DueTodayClock(ZonedDateTime::now) {delay(it.co
  }
 }
 
-@Composable private fun TaskRow(title: String, metadata: String, onOpen: ()->Unit) {
- Column(Modifier.fillMaxWidth().clickable(onClick=onOpen).padding(vertical=12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
-  Text(title,style=MaterialTheme.typography.titleLarge)
-  Text(metadata,style=MaterialTheme.typography.bodySmall,color=Muted)
-  HorizontalDivider(color=Color(0xFF3B4B50),modifier=Modifier.padding(top=10.dp))
+@Composable private fun TaskRow(title: String, highlights: List<IntRange>, metadata: String, onOpen: ()->Unit) {
+ Column {
+  Row(Modifier.fillMaxWidth().clickable(role=Role.Button,onClick=onOpen).padding(vertical=10.dp),verticalAlignment=Alignment.CenterVertically) {
+   Column(Modifier.weight(1f)) {
+    TaskTitle(title,highlights)
+    Text(metadata,style=MaterialTheme.typography.bodySmall,color=Muted)
+   }
+   Text("›",color=Mint,fontSize=24.sp,modifier=Modifier.padding(start=12.dp,end=4.dp).clearAndSetSemantics {})
+  }
+  HorizontalDivider(color=ChecklistTrack)
+ }
+}
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable private fun TooltipAction(label: String, enabled: Boolean, modifier: Modifier=Modifier, onClick: ()->Unit) {
+ TooltipBox(positionProvider=TooltipDefaults.rememberPlainTooltipPositionProvider(),
+  tooltip={PlainTooltip {Text(label)}},state=rememberTooltipState()) {
+  IconButton(onClick=onClick,enabled=enabled,modifier=modifier,
+   colors=IconButtonDefaults.iconButtonColors(contentColor=Mint,containerColor=Color.Transparent)) {HeaderActionGlyph(label)}
  }
 }
 @Composable private fun HeaderActionGlyph(label: String) {
@@ -432,6 +470,7 @@ private val SystemDueTodayClock = DueTodayClock(ZonedDateTime::now) {delay(it.co
   fun line(x: Float,y: Float,x2: Float,y2: Float)=drawLine(color,point(x,y),point(x2,y2),2.dp.toPx())
   when(label) {
    "Add task" -> {line(.5f,.2f,.5f,.8f);line(.2f,.5f,.8f,.5f)}
+   "All tasks" -> for(y in listOf(.24f,.5f,.76f)) {drawCircle(color,1.2.dp.toPx(),point(.2f,y));line(.36f,y,.84f,y)}
    "Burndown" -> {
     line(.16f,.17f,.16f,.82f);line(.16f,.82f,.84f,.82f)
     line(.30f,.30f,.44f,.30f);line(.44f,.30f,.55f,.56f);line(.55f,.56f,.70f,.56f);line(.70f,.56f,.84f,.70f)
@@ -560,20 +599,21 @@ private fun Occurrence.relativeDueSubtitle(snapshotDate: LocalDate, completionWi
     Checkbox(true,null,modifier=Modifier.clearAndSetSemantics {})
    } else Checkbox(false,{actions.onComplete(item)},enabled=enabled,modifier=checkboxModifier.semantics {contentDescription="Mark ${item.title} done"})
    Column(Modifier.weight(1f).clickable(role=Role.Button,onClick=onOpen).heightIn(min=56.dp).padding(vertical=7.dp),verticalArrangement=Arrangement.Center) {
-    val highlightStyle=SpanStyle(color=MaterialTheme.colorScheme.onPrimary,background=MaterialTheme.colorScheme.primary)
-    val title=remember(item.title,highlights,highlightStyle) {
-     buildAnnotatedString {
-      append(item.title)
-      highlights.forEach {addStyle(highlightStyle,it.first,it.last+1)}
-     }
-    }
-    Text(title,style=MaterialTheme.typography.titleLarge)
+    TaskTitle(item.title,highlights)
     Text(dueText,style=MaterialTheme.typography.bodySmall,color=Muted)
    }
   }
   HorizontalDivider(color=Color(0xFF3B4B50))
  }
 }
+@Composable private fun TaskTitle(title: String, highlights: List<IntRange>) {
+ val highlightStyle=SpanStyle(color=MaterialTheme.colorScheme.onPrimary,background=MaterialTheme.colorScheme.primary)
+ val marked=remember(title,highlights,highlightStyle) {
+  buildAnnotatedString {append(title);highlights.forEach {addStyle(highlightStyle,it.first,it.last+1)}}
+ }
+ Text(marked,style=MaterialTheme.typography.titleLarge)
+}
+
 @Composable private fun RecentCompletion(item: Occurrence, canUndo: Boolean, writable: Boolean, onUndo: ()->Unit, onDismiss: ()->Unit) {
  Surface(color=Focus,shape=RoundedCornerShape(8.dp),shadowElevation=6.dp) {
   Row(Modifier.fillMaxWidth().padding(start=10.dp,end=4.dp),verticalAlignment=Alignment.CenterVertically) {
@@ -624,7 +664,7 @@ private fun Occurrence.relativeDueSubtitle(snapshotDate: LocalDate, completionWi
  }
 }
 
-@Composable private fun TaskDetails(task: Task?, data: DayState?, selectedOccurrence: String?, writable: Boolean, busy: Boolean, error: String?, origin: String, actions: Actions) {
+@Composable private fun TaskDetails(task: Task?, data: DayState?, selectedOccurrence: String?, writable: Boolean, busy: Boolean, error: String?, origin: TaskListPage, actions: Actions) {
  var historyOpen by remember(task?.id) {mutableStateOf(false)}
  Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {
   if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -634,12 +674,11 @@ private fun Occurrence.relativeDueSubtitle(snapshotDate: LocalDate, completionWi
    Text("Schedule",style=MaterialTheme.typography.titleLarge)
    Surface(color=Panel,shape=RoundedCornerShape(12.dp)) {
     Column(Modifier.fillMaxWidth().padding(14.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
-     val weekdays=if(task.repeat=="weekly") savedSchedule.selectedWeekdays.sorted().joinToString(", ") {Weekdays[it-1].take(3)} else ""
-     Text(schedule(task.repeat,task.interval)+if(weekdays.isEmpty()) "" else " on $weekdays",color=Mint)
+     Text(savedScheduleLabel(task,data?.supportsWeekdays==true),color=Mint)
      Text("Starts ${task.startDate}",color=Muted,style=MaterialTheme.typography.bodySmall)
     }
    }
-   val occurrence=data?.detailsOccurrence(task.id,selectedOccurrence,origin)
+   val occurrence=data?.let {if(origin==TaskListPage.ALL) it.catalogOccurrence(task) else it.detailsOccurrence(task.id,selectedOccurrence)}
    if(data!=null && occurrence!=null) {
     val opens=LocalDate.parse(occurrence.dueDate)
     val reset=occurrence.deadline?.let(LocalDate::parse)

@@ -30,7 +30,8 @@ test('first paint hides the inactive task shell and uses a responsive slate welc
   assert.match(html,/<body class="welcome-screen">/);
   assert.match(html,/Checking this server/);
   assert.match(html,/<header class="app-top" hidden>/);
-  assert.match(css,/\.welcome-screen \.sidebar\s*\{[^}]*display:none/);
+  assert.doesNotMatch(html,/class="sidebar"|id="navigation"/);
+  assert.match(html,/<button id="toggle-all-tasks"[^>]*hidden/);
   assert.match(css,/\.welcome-screen \.app-top\s*\{[^}]*display:none/);
   assert.match(css,/\.welcome-layout\s*\{[^}]*grid-template-columns/);
   assert.match(css,/@media\s*\(max-width:760px\)[\s\S]*\.welcome-layout\s*\{[^}]*grid-template-columns:1fr/);

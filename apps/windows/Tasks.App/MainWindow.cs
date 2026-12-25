@@ -116,18 +116,6 @@ internal sealed partial class MainWindow : Window
             updatesPanel.Dispose();
             updates.Dispose();
         };
-        root.SizeChanged += (_, args) =>
-        {
-            var compactRail = args.NewSize.Width <= 550;
-            Find<ColumnDefinition>("SidebarWidth").Width = new GridLength(compactRail ? 43 : 145);
-            foreach (var name in new[] { "Today", "Upcoming", "Routines" })
-            {
-                Find<TextBlock>(name + "NavLabel").Visibility = Visible(!compactRail);
-                var nav = Find<Button>(name + "Nav");
-                nav.HorizontalContentAlignment = compactRail ? HorizontalAlignment.Center : HorizontalAlignment.Left;
-                nav.Padding = new Thickness(compactRail ? 4 : 8, 4, compactRail ? 4 : 8, 4);
-            }
-        };
         var addShortcut = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = VirtualKey.N, Modifiers = VirtualKeyModifiers.Control };
         addShortcut.Invoked += async (_, args) =>
         {
@@ -151,12 +139,13 @@ internal sealed partial class MainWindow : Window
         Find<StackPanel>("TodayControls").MaxWidth = ChecklistMaxWidth;
         Find<TextBox>("TodaySearch").TextChanged += (_, _) =>
         {
-            if (!resettingSearch && page == "today" && workspace.Mode == "list" && client.IsConnected) Render();
+            if (!resettingSearch && page is "today" or Catalog && workspace.Mode == "list" && client.IsConnected) Render();
         };
+        Find<TextBox>("TodaySearch").GotFocus += (_, _) => { if (page == Catalog) catalogFocus = CatalogSearchFocus; };
         Find<Button>("SearchToggle").Click += (_, _) => ToggleSearch();
         Find<TextBox>("TodaySearch").KeyDown += (_, args) =>
         {
-            if (args.Key == VirtualKey.Escape && searchOpen) { args.Handled = true; ToggleSearch(); }
+            if (args.Key == VirtualKey.Escape && (page == Catalog ? catalogSearchOpen : searchOpen)) { args.Handled = true; ToggleSearch(); }
         };
         Find<Button>("CompletedToggle").Click += (_, _) =>
         {
@@ -174,13 +163,10 @@ internal sealed partial class MainWindow : Window
         };
         Find<TextBox>("ServerUrl").TextChanged += (_, _) =>
             Find<TextBlock>("DevelopmentWarning").Visibility = Visible(Find<TextBox>("ServerUrl").Text.Trim().StartsWith("http:", StringComparison.OrdinalIgnoreCase));
-        foreach (var (name, route) in new[] { ("TodayNav", "today"), ("UpcomingNav", "upcoming"), ("RoutinesNav", "routines"), ("SettingsNav", "settings") })
-            Find<Button>(name).Click += (_, _) =>
-            {
-                if (!CanAct) return;
-                if (page == "burndown" && route == "today") { BackFromBurndown(); return; }
-                workspace.Back(); page = route; Render();
-            };
+        Find<Button>("AllTasksToggle").Click += (_, _) => SwitchCatalog();
+        Find<Button>("CatalogBack").Click += (_, _) => { if (page == Catalog) SwitchCatalog(); };
+        Find<Button>("SettingsNav").Click += (_, _) => SwitchSettings();
+        Find<Button>("SettingsBack").Click += (_, _) => { if (page == "settings") SwitchSettings(); };
         Find<Button>("AddTask").Click += async (_, _) => await AddAsync();
         Find<Button>("RefreshTasks").Click += async (_, _) => await RefreshTasksAsync();
         Find<Button>("Refresh").Click += async (_, _) => await RunAsync(ct => client.RefreshAsync(Today, ct), "Connection verified.");
@@ -324,60 +310,27 @@ internal sealed partial class MainWindow : Window
 
     private void ToggleSearch()
     {
-        if (page != "today" || workspace.Mode != "list" || !client.IsConnected) return;
-        searchOpen = !searchOpen;
+        if (page is not ("today" or Catalog) || workspace.Mode != "list" || !client.IsConnected) return;
+        ref var open = ref (page == Catalog ? ref catalogSearchOpen : ref searchOpen);
+        open = !open;
         var search = Find<TextBox>("TodaySearch");
-        if (!searchOpen)
+        if (!open)
         {
             resettingSearch = true;
             search.Text = string.Empty;
             resettingSearch = false;
         }
         Render();
-        (searchOpen ? (Control)search : Find<Button>("SearchToggle")).Focus(FocusState.Programmatic);
-    }
-
-    private void AttachTaskMenu(Button button, Button options, string taskId, Occurrence? occurrence)
-    {
-        var menu = new MenuFlyout();
-        var session = client.Session;
-        var origin = page;
-        var date = Today;
-        bool IsMenuTargetLive() => CanAct && workspace.Mode == "list" && page == origin && Today == date
-            && ReferenceEquals(session, client.Session) && client.State?.Tasks.Any(task => task.Id == taskId) == true
-            && button.IsLoaded && options.IsLoaded && options.Flyout == menu;
-        bool CanMarkDone() => occurrence is not null && TaskActions.CanComplete(client.State, occurrence, date);
-        var markDone = new MenuFlyoutItem { Text = "Mark Done", IsEnabled = CanMarkDone() };
-        markDone.Click += async (_, _) =>
-        {
-            if (!IsMenuTargetLive() || occurrence is null) return;
-            await RunAsync(ct => ChangeCompletionAsync(session, occurrence, date, undo: false, ct), "Task completed.");
-        };
-        var view = new MenuFlyoutItem { Text = "View" };
-        view.Click += (_, _) => { if (IsMenuTargetLive()) OpenDetails(taskId, occurrence?.OccurrenceId); };
-        var edit = new MenuFlyoutItem { Text = "Edit" };
-        edit.Click += async (_, _) => { if (IsMenuTargetLive()) await EditAsync(taskId, occurrence?.OccurrenceId); };
-        var delete = new MenuFlyoutItem { Text = "Delete" };
-        delete.Click += async (_, _) => { if (IsMenuTargetLive()) await ArchiveAsync(taskId); };
-        menu.Items.Add(markDone);
-        menu.Items.Add(view);
-        menu.Items.Add(edit);
-        menu.Items.Add(delete);
-        options.Flyout = menu;
+        (open ? (Control)search : Find<Button>("SearchToggle")).Focus(FocusState.Programmatic);
     }
 
     private static void NameTaskOptions(Button options, string title) =>
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(options, $"Task actions for {title}");
 
-    private Task EditAsync(string taskId, string? occurrenceId = null)
+    private Task EditAsync(string taskId)
     {
         var task = client.State?.Tasks.FirstOrDefault(t => t.Id == taskId);
-        if (closed || task is null || !CanAct || !operations.TryOpenEditor()) return Task.CompletedTask;
-        if (workspace.Mode != "details" || workspace.TaskId != taskId)
-        {
-            returnFocus = FocusKey(taskId, occurrenceId);
-            workspace.OpenTask(taskId, page, occurrenceId);
-        }
+        if (closed || task is null || workspace.Mode != "details" || workspace.TaskId != taskId || !CanAct || !operations.TryOpenEditor()) return Task.CompletedTask;
         if (!workspace.BeginEdit(client.State)) { operations.CloseEditor(); return Task.CompletedTask; }
         workspaceEditorOpen = true;
         Render();
@@ -569,8 +522,6 @@ internal sealed partial class MainWindow : Window
     private void Render(bool refreshing = false)
     {
         CaptureWorkspaceFocus();
-        var focusedListAction = refreshing && workspace.Mode == "list" && page is "upcoming" or "routines" && root.XamlRoot is { } xamlRoot
-            ? FocusManager.GetFocusedElement(xamlRoot) as Control : null;
         RenderUpdates();
         var connected = client.IsConnected && client.State is not null && !operations.IsSigningOut
             && client.State.Date == Today.ToString("yyyy-MM-dd");
@@ -579,10 +530,12 @@ internal sealed partial class MainWindow : Window
         completedDisclosure.Update(operations.IsSigningOut ? null : client.Session, Today);
         workspace.Update(operations.IsSigningOut ? null : client.Session, Today, client.State);
         var todayListing = connected && workspace.Mode == "list" && page == "today";
+        var catalogListing = connected && workspace.Mode == "list" && page == Catalog;
+        var taskListing = todayListing || catalogListing;
         var content = Find<StackPanel>("MainContent");
-        content.MaxWidth = todayListing ? ChecklistMaxWidth : 872;
-        content.HorizontalAlignment = todayListing ? HorizontalAlignment.Left : HorizontalAlignment.Stretch;
-        if (todayListing) SizeChecklist(Find<Grid>("PagePane").ActualWidth);
+        content.MaxWidth = taskListing ? ChecklistMaxWidth : 872;
+        content.HorizontalAlignment = taskListing ? HorizontalAlignment.Left : HorizontalAlignment.Stretch;
+        if (taskListing) SizeChecklist(Find<Grid>("PagePane").ActualWidth);
         else
         {
             content.ClearValue(FrameworkElement.WidthProperty);
@@ -595,7 +548,7 @@ internal sealed partial class MainWindow : Window
             checklistGroups.Clear();
             Find<StackPanel>("QueueList").Children.Clear();
             Find<Grid>("CompletedList").Children.Clear();
-            Find<StackPanel>("ListPanel").Children.Clear();
+            ResetCatalog();
             renderedDetails = null;
             resettingSearch = true;
             Find<TextBox>("TodaySearch").Text = string.Empty;
@@ -606,16 +559,25 @@ internal sealed partial class MainWindow : Window
             checklistKeyboardGroup = null;
             searchArchiveOpen = true;
             searchOpen = false;
+            returnFocus = null;
         }
-        Find<StackPanel>("TodayControls").Visibility = Visible(todayListing && searchOpen);
-        Find<Button>("SearchToggle").Visibility = Visible(todayListing || burndownVisible);
+        UpdateSearchRoute();
+        var listSearchOpen = page == Catalog ? catalogSearchOpen : searchOpen;
+        Find<StackPanel>("TodayControls").Visibility = Visible(taskListing && listSearchOpen);
+        Find<Button>("SearchToggle").Visibility = Visible(taskListing || burndownVisible);
+        var catalogToggle = Find<Button>("AllTasksToggle");
+        catalogToggle.Visibility = Visible(taskListing);
+        AutomationProperties.SetItemStatus(catalogToggle, catalogListing ? "Selected" : string.Empty);
+        if (catalogToggle.Content is Microsoft.UI.Xaml.Shapes.Path catalogIcon)
+            catalogIcon.Stroke = (SolidColorBrush)root.Resources[catalogListing ? "Ink" : "Mint"];
         Find<Button>("BurndownLaunch").Visibility = Visible(todayListing || burndownVisible);
-        var searchLabel = searchOpen ? "Close search" : "Find a task";
+        var searchLabel = listSearchOpen ? "Close search" : "Find a task";
         AutomationProperties.SetName(Find<Button>("SearchToggle"), searchLabel);
         ToolTipService.SetToolTip(Find<Button>("SearchToggle"), searchLabel);
         var search = Find<TextBox>("TodaySearch").Text.Trim();
-        if (search.Length == 0) searchArchiveOpen = true;
+        if (todayListing && search.Length == 0) searchArchiveOpen = true;
         UpdateChecklistScroll(todayListing ? (search.Length == 0 ? "" : "search:" + search) : null);
+        UpdateCatalogScroll(catalogListing ? search : null, resetOnExit: !todayListing);
         if (workspace.Mode != "details" || detailFocusTaskId != workspace.TaskId)
         {
             detailFocusTaskId = null;
@@ -652,7 +614,7 @@ internal sealed partial class MainWindow : Window
             Find<StackPanel>("QueueList").Children.Clear();
             Find<Button>("CompletedToggle").Content = string.Empty;
         }
-        if (!connected || !listing || page is not ("upcoming" or "routines")) Find<StackPanel>("ListPanel").Children.Clear();
+        if (!catalogListing) Find<StackPanel>("CatalogRows").Children.Clear();
         if (!connected || workspace.Mode != "details")
         {
             Find<StackPanel>("TaskDetailsPanel").Children.Clear();
@@ -661,17 +623,16 @@ internal sealed partial class MainWindow : Window
         if (!connected) Find<TextBlock>("ConnectionDetails").Text = string.Empty;
         if (!connected) { Find<TextBlock>("PageTitle").Text = string.Empty; Find<TextBlock>("PageSubtitle").Text = string.Empty; SetBusy(busy); return; }
         var state = client.State!;
-        Find<TextBlock>("PageTitle").Text = page switch { "upcoming" => "Upcoming", "routines" => "Routines", "settings" => "Settings", _ => "Today" };
+        Find<TextBlock>("PageTitle").Text = page == "settings" ? "Settings" : "Today";
         Find<TextBlock>("PageSubtitle").Text = page switch
         {
-            "upcoming" => "The next scheduled occurrence of each task",
-            "routines" => "All active tasks and their schedules",
             "settings" => "Your connection, account and app updates",
             _ => Today.ToDateTime(TimeOnly.MinValue).ToString("dddd, MMMM d")
         };
-        Find<StackPanel>("PageHeading").Visibility = Visible(!todayListing && !burndownVisible && workspace.Mode != "details");
+        Find<StackPanel>("PageHeading").Visibility = Visible(!taskListing && !burndownVisible && workspace.Mode != "details");
         Find<StackPanel>("TodayPanel").Visibility = Visible(todayListing);
-        Find<StackPanel>("ListPanel").Visibility = Visible(listing && page is "upcoming" or "routines");
+        Find<StackPanel>("ListPanel").Visibility = Visible(catalogListing);
+        Find<Button>("SettingsBack").Visibility = Visible(listing && page == "settings");
         Find<StackPanel>("SettingsPanel").Visibility = Visible(listing && page == "settings");
         Find<StackPanel>("TaskDetailsPanel").Visibility = Visible(workspace.Mode == "details");
         Find<StackPanel>("TaskEditorPanel").Visibility = Visible(workspace.Mode == "edit");
@@ -689,47 +650,11 @@ internal sealed partial class MainWindow : Window
             }
             taskEditor.UpdateScheduleSupport(state.SupportsWeekdays, state.SupportsCompletionWindows, state.SupportsYearlyCompletionWindows);
         }
-        foreach (var (name, route, label) in new[] { ("TodayNav", "today", "Today"), ("UpcomingNav", "upcoming", "Upcoming"), ("RoutinesNav", "routines", "Routines"), ("SettingsNav", "settings", "Settings") })
-        {
-            var nav = Find<Button>(name);
-            nav.Background = route == page ? Brush(52, 75, 65) : new SolidColorBrush(Colors.Transparent);
-            nav.Foreground = route == page ? Brush(190, 223, 199) : Brush(178, 192, 192);
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(nav, label + (route == page ? ", selected" : string.Empty));
-        }
+        AutomationProperties.SetItemStatus(Find<Button>("SettingsNav"), page == "settings" ? "Selected" : string.Empty);
         if (todayListing) RenderChecklist(state, search);
-        if (listing && page == "upcoming")
-        {
-            var rows = state.Upcoming.Select(occurrence => new RowView(occurrence.TaskId, occurrence.Title, ChecklistMetadata(state, occurrence) +
-                (occurrence.Deadline is null ? $"  ·  {Schedule(occurrence.Repeat, occurrence.Interval)}"
-                    : $"  ·  Opens {occurrence.DueDate}  ·  Resets {occurrence.Deadline}"), occurrence))
-                .Select(view => ((object)("upcoming", view), (Func<FrameworkElement>)(() => OccurrenceRow(view.Occurrence!, view.Metadata))));
-            SyncChildren(Find<StackPanel>("ListPanel").Children, rows.DefaultIfEmpty(("No upcoming tasks.", () => Secondary("No upcoming tasks."))));
-        }
-        if (listing && page == "routines")
-        {
-            var rows = state.Tasks.Select(task =>
-            {
-                var occurrence = (state.Calendar ?? state.Today).FirstOrDefault(o => o.TaskId == task.Id) ?? state.Upcoming.FirstOrDefault(o => o.TaskId == task.Id);
-                var metadata = $"{Schedule(task.Repeat, task.Interval)}  ·  {(task.CompletionWindow ? "Starts" : "First due")} {task.StartDate}";
-                var key = new RowView(task.Id, task.Title, metadata, occurrence, CompletionEligible:
-                    occurrence is not null && TaskActions.CanComplete(state, occurrence, Today));
-                FrameworkElement Create()
-                {
-                    var row = Row(task.Title, metadata);
-                    row.Tag = FocusKey(task.Id, occurrence?.OccurrenceId);
-                    row.Click += (_, _) => OpenDetails(task.Id, occurrence?.OccurrenceId);
-                    return TaskRow(row, task.Title, task.Id, occurrence);
-                }
-                return ((object)("routines", key), (Func<FrameworkElement>)Create);
-            });
-            const string empty = "No tasks yet. Add your first task to get started.";
-            SyncChildren(Find<StackPanel>("ListPanel").Children, rows.DefaultIfEmpty((empty, () => Secondary(empty))));
-        }
+        if (catalogListing) RenderCatalog(state, search);
         Find<TextBlock>("ConnectionDetails").Text = client.Session!.Endpoint + "\n" + client.Session.Username;
         SetBusy(busy);
-        if (focusedListAction is { Tag: string listKey, FocusState: FocusState.Unfocused } &&
-            FindControl(Find<StackPanel>("ListPanel"), listKey) is { } listReplacement)
-            listReplacement.Focus(FocusState.Programmatic);
         RestoreChecklistFocus(todayListing);
         if (!busy && restoreWorkspaceFocus)
         {
@@ -832,7 +757,7 @@ internal sealed partial class MainWindow : Window
                 var metadata = ChecklistMetadata(state, occurrence);
                 var eligible = occurrence.Completed ? TaskActions.CanUndo(state, occurrence, date) : TaskActions.CanComplete(state, occurrence, date);
                 yield return (new RowView(occurrence.TaskId, occurrence.Title, metadata, occurrence, search, eligible),
-                    () => OccurrenceRow(occurrence, metadata, checklist: true, highlights: highlights, group: group));
+                    () => OccurrenceRow(occurrence, metadata, highlights: highlights, group: group));
             }
         }
         if (SyncChildren(history.Children, Rows(showCompleted ? shownCompleted : [])))
@@ -982,13 +907,12 @@ internal sealed partial class MainWindow : Window
 
     private bool CanAct => !closed && !busy && !operations.IsEditorOpen && !operations.IsRestarting && client.IsConnected;
 
-    private Border OccurrenceRow(Occurrence occurrence, string metadata, bool checklist = false,
+    private Border OccurrenceRow(Occurrence occurrence, string metadata,
         IReadOnlyList<TaskTitleSearch.Span>? highlights = null, DueGroup? group = null)
     {
-        var button = Row(occurrence.Title, metadata, highlights, compact: checklist);
+        var button = Row(occurrence.Title, metadata, highlights, compact: true);
         button.Tag = FocusKey(occurrence.TaskId, occurrence.OccurrenceId);
         button.Click += (_, _) => OpenDetails(occurrence.TaskId, occurrence.OccurrenceId);
-        if (!checklist) return TaskRow(button, occurrence.Title, occurrence.TaskId, occurrence);
         AutomationProperties.SetName(button, occurrence.Title);
         if (metadata.Length != 0) AutomationProperties.SetHelpText(button, metadata);
         var layout = RowLayout();
@@ -1010,18 +934,6 @@ internal sealed partial class MainWindow : Window
     }
 
     private static Border RowBorder(Grid layout) => new() { Child = layout, BorderBrush = Brush(59, 75, 80), BorderThickness = new Thickness(0, 0, 0, 1) };
-
-    private Border TaskRow(Button button, string title, string taskId, Occurrence? occurrence)
-    {
-        var options = new Button { Style = (Style)root.Resources["TaskOptionsButton"], Tag = "menu:" + button.Tag };
-        NameTaskOptions(options, title);
-        AttachTaskMenu(button, options, taskId, occurrence);
-        var layout = RowLayout();
-        Grid.SetColumn(options, 1);
-        layout.Children.Add(button);
-        layout.Children.Add(options);
-        return RowBorder(layout);
-    }
 
     private CheckBox CompletionCheckbox(Occurrence occurrence, bool details, DueGroup? group = null)
     {
@@ -1084,10 +996,14 @@ internal sealed partial class MainWindow : Window
         if (busy) return;
         page = workspace.Back();
         Render();
+        if (page == Catalog) return; // Catalog restores by saved task ID, not occurrence ID.
+        var context = checklistContext;
+        var key = returnFocus;
         DispatcherQueue.TryEnqueue(() =>
         {
-            var target = FindControl(Find<StackPanel>("MainContent"), returnFocus);
-            (target ?? Find<Button>(page switch { "upcoming" => "UpcomingNav", "routines" => "RoutinesNav", _ => "TodayNav" })).Focus(FocusState.Programmatic);
+            if (!CanAct || page != "today" || workspace.Mode != "list" || context != checklistContext) return;
+            var target = FindControl(Find<StackPanel>("MainContent"), key);
+            (target ?? Find<Button>("SearchToggle")).Focus(FocusState.Programmatic);
         });
     }
 

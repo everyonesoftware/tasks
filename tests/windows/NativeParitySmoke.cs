@@ -91,9 +91,17 @@ internal sealed partial class ParityApplication : Application, IXamlMetadataProv
             var queue = Find<StackPanel>("QueueList");
             var archive = Find<Grid>("CompletedList");
             var scroll = Find<ScrollViewer>("PageScroll");
-            var upcoming = Find<StackPanel>("ListPanel");
-            bool HasUpcomingSubtitle(string title, string subtitle) => Tree(upcoming).OfType<Button>().Any(button =>
-                button.Content is StackPanel row && row.Children.OfType<TextBlock>().Select(text => text.Text).SequenceEqual(new[] { title, subtitle }));
+            var catalog = Find<StackPanel>("ListPanel");
+            bool HasCatalogSubtitle(string title, string subtitle) => Tree(catalog).OfType<Button>().Any(button =>
+                AutomationProperties.GetName(button) == title && AutomationProperties.GetHelpText(button) == subtitle &&
+                Tree(button).OfType<TextBlock>().Any(text => text.Text == subtitle));
+            if (Environment.GetEnvironmentVariable("TASKS_PARITY_CATALOG_ONLY") == "1")
+            {
+                Check(root.FindName("AllTasksToggle") is Button, "All tasks is available in the native toolbar");
+                await CheckCatalog();
+                Environment.ExitCode = 0;
+                return;
+            }
             if (Environment.GetEnvironmentVariable("TASKS_PARITY_BURNDOWN_ONLY") == "1")
             {
                 await CheckBurndown();
@@ -147,6 +155,8 @@ internal sealed partial class ParityApplication : Application, IXamlMetadataProv
             CheckStack(queue, "Spare keys unique", "Due 1 day ago - " + CalendarChecklist.FormatDate(date.AddDays(-1)));
             CheckStack(queue, "Later camera", "Due in 8 days - " + CalendarChecklist.FormatDate(date.AddDays(8)));
             Check(checks[0].Focus(FocusState.Keyboard), "focus a Today checkbox before resizing");
+            Resize(730);
+            await Wait(() => InColumns(2) && Find<Grid>("PagePane").ActualWidth < 760, "medium checklist is below the width cap before widening");
             var mediumWidth = origin.ActualWidth;
             Resize(1440);
             await Wait(() => InColumns(2) && origin.ActualWidth > mediumWidth + 5, "widened window keeps two row-major columns");
@@ -158,7 +168,7 @@ internal sealed partial class ParityApplication : Application, IXamlMetadataProv
             var paneWidth = Find<Grid>("PagePane").ActualWidth;
             var inset = Math.Clamp(paneWidth * 0.025, 12, 24);
             Check(Math.Abs(origin.ActualWidth - (Math.Min(paneWidth, 1040) - 2 * inset)) < 2 && Math.Abs(cardX - inset) < 2,
-                $"wide checklist remains bounded beside the sidebar: {origin.ActualWidth} wide at x={cardX}, pane={paneWidth}");
+                $"wide checklist remains bounded: {origin.ActualWidth} wide at x={cardX}, pane={paneWidth}");
             Console.WriteLine($"PASS: native two-column layout at {paneWidth:F1} DIP, with the cap also verified at a synthetic width above the former breakpoint.");
             var search = Find<TextBox>("TodaySearch");
             Invoke(Find<Button>("SearchToggle"));
@@ -172,11 +182,11 @@ internal sealed partial class ParityApplication : Application, IXamlMetadataProv
             origin = (FrameworkElement)queue.Children[1];
             checks = Tree(origin).OfType<CheckBox>().Take(4).ToArray();
             Resize(510);
-            await Wait(() => InColumns(1) && Find<TextBlock>("TodayNavLabel").Visibility == Visibility.Collapsed, "compact rail fits alongside the single checklist column");
+            await Wait(() => InColumns(1) && Visible(Find<Button>("AllTasksToggle")), "catalog toolbar fits above the single checklist column");
             CheckStack(queue, "Due fixture", "Due today - " + CalendarChecklist.FormatDate(date));
-            Check(AutomationProperties.GetName(Find<Button>("TodayNav")) == "Today, selected", "icon-only navigation keeps its accessible label");
-            Resize(640);
-            await Wait(() => InColumns(1) && Visible(Find<TextBlock>("TodayNavLabel")), "widening restores navigation labels without replacing rows");
+            Check(AutomationProperties.GetName(Find<Button>("AllTasksToggle")) == "All tasks", "icon-only navigation keeps its accessible label");
+            Resize(580);
+            await Wait(() => InColumns(1) && Find<Grid>("PagePane").ActualWidth > 550, "widening preserves one column without replacing rows");
 
             Invoke(Find<Button>("SearchToggle"));
             await Wait(() => Visible(search) && search.FocusState != FocusState.Unfocused, "sticky search field is visible and focused");
@@ -344,12 +354,10 @@ internal sealed partial class ParityApplication : Application, IXamlMetadataProv
             Check(readback.State!.Tasks.Single(task => task.Id == monthlyId) is { Repeat: "monthly", CompletionWindow: false }, "monthly -> yearly -> monthly saves the displayed fixed due day to Go");
             Invoke(Tree(details).OfType<Button>().Single(button => (button.Content as string) == "← Back"));
             await Wait(() => Visible(today), "back from monthly details returns to Today");
-            Invoke(Find<Button>("UpcomingNav"));
-            await Wait(() => Visible(upcoming) && Tree(upcoming).OfType<TextBlock>().Any(text => text.Text == "Future window"), "upcoming rows are rendered");
-            Check(HasUpcomingSubtitle("Future title", "Due in 2 days - " + CalendarChecklist.FormatDate(date.AddDays(2)) + "  ·  Does not repeat"), "Upcoming fixed-date subtitle retains its schedule");
-            Check(HasUpcomingSubtitle("Future window", "Due in 3 days - " + CalendarChecklist.FormatDate(date.AddDays(3)) +
-                $"  ·  Opens {date.AddDays(1):yyyy-MM-dd}  ·  Resets {date.AddDays(4):yyyy-MM-dd}"), "Upcoming window subtitle distinguishes its inclusive due day from opening and reset");
-            Invoke(Find<Button>("TodayNav"));
+            Invoke(Find<Button>("AllTasksToggle"));
+            await Wait(() => Visible(catalog) && HasCatalogSubtitle("Future window", "Every 3 days · Starts " + CalendarChecklist.FormatDate(date.AddDays(1))), "catalog renders the future window schedule");
+            Check(HasCatalogSubtitle("Future title", "One time · Due " + CalendarChecklist.FormatDate(date.AddDays(2))), "catalog fixed-date subtitle uses its saved date");
+            Invoke(Find<Button>("CatalogBack"));
             await Wait(() => Visible(today), "return to Today for toolbar acceptance");
             await CheckToolbarRefresh();
             Console.WriteLine("PASS: native WinUI one- and two-column reflow and focus, calendar groups, history, search, completion/undo/edit/archive, deadlines, toolbar refresh and confirmation dialogs with independent Go readback; automation peers, not physical gestures.");
@@ -452,34 +460,140 @@ internal sealed partial class ParityApplication : Application, IXamlMetadataProv
                 Console.WriteLine("PASS: native manual and periodic task refresh preserve controls, row identity, focus and scroll; queued and stale clicks serialize; failure hides private UI.");
             }
 
+            async Task CheckCatalog()
+            {
+                var all = Find<Button>("AllTasksToggle");
+                var back = Find<Button>("CatalogBack");
+                var search = Find<TextBox>("TodaySearch");
+                var details = Find<StackPanel>("TaskDetailsPanel");
+                var editor = Find<StackPanel>("TaskEditorPanel");
+                string Name(Button button) => AutomationProperties.GetName(button);
+                Button[] Rows() => Find<StackPanel>("CatalogRows").Children.OfType<Border>().Select(row => (Button)row.Child).ToArray();
+                Button Row(string title) => Rows().Single(button => Name(button) == title);
+                Button Action(DependencyObject scope, string key) => Tree(scope).OfType<Button>().Single(button => Equals(button.Tag, key));
+                await Wait(() => Visible(today) && !Visible(catalog), "Today checklist is the default");
+                Check(root.FindName("TodayNav") is null && root.FindName("UpcomingNav") is null && root.FindName("RoutinesNav") is null,
+                    "Today is default, with no old navigation");
+                var archived = await Add("Archived fixture", 0);
+                await seed.ArchiveTaskAsync(archived, date);
+                Invoke(Find<Button>("RefreshTasks"));
+                await Wait(() => !Find<ProgressRing>("RefreshTasksProgress").IsActive, "catalog snapshot refresh completes");
+                Invoke(all);
+                await Wait(() => Visible(catalog) && Rows().Length == seed.State!.Tasks.Count, "all active saved tasks rendered once");
+                Check(AutomationProperties.GetItemStatus(all) == "Selected", "catalog announces selection without renaming the toolbar action");
+                foreach (var bare in new[] { all, Find<Button>("AddTask") })
+                {
+                    bare.ApplyTemplate();
+                    var presenter = Tree(bare).OfType<ContentPresenter>().First(part => part.Name == "ContentPresenter");
+                    foreach (var visualState in new[] { "Normal", "PointerOver", "Pressed" })
+                    {
+                        Check(VisualStateManager.GoToState(bare, visualState, false), "native toolbar resolves " + visualState);
+                        Check(presenter.Background is Microsoft.UI.Xaml.Media.SolidColorBrush brush && brush.Color.A == 0 &&
+                            presenter.BorderThickness == new Thickness(0), "native toolbar stays transparent and borderless in " + visualState);
+                    }
+                    VisualStateManager.GoToState(bare, "Normal", false);
+                }
+                Check(Rows().Select(Name).SequenceEqual(seed.State!.Tasks.OrderBy(t => t.Title, StringComparer.CurrentCultureIgnoreCase).ThenBy(t => t.Id, StringComparer.Ordinal).Select(t => t.Title)),
+                    "catalog is alphabetical and excludes archived tasks");
+                Check(!Tree(catalog).OfType<CheckBox>().Any() && Rows().All(row => row.Flyout is null && row.ContextFlyout is null), "catalog rows browse only");
+                Check(AutomationProperties.GetHelpText(Row("Already done")) == "One time · Completed " + CalendarChecklist.FormatDate(date), "completed one-off shows completion date");
+                Check(AutomationProperties.GetHelpText(Row("Future title")) == "One time · Due " + CalendarChecklist.FormatDate(date.AddDays(2)), "future fixed one-off shows its due date");
+                Check(AutomationProperties.GetHelpText(Row("Future window")) == "Every 3 days · Starts " + CalendarChecklist.FormatDate(date.AddDays(1)), "future recurring window shows its opening date, not its reset");
+                var future = Row("Future title");
+                await Wait(() => future.IsLoaded && future.IsEnabled && Visible(future), "future row is realized before invocation");
+                Invoke(future);
+                try { await Wait(() => Visible(details) && Tree(details).OfType<TextBlock>().Any(t => t.Text == "Future title"), "future task opens real details"); }
+                catch
+                {
+                    Console.Error.WriteLine($"Catalog transition: rowLoaded={future.IsLoaded}, rowEnabled={future.IsEnabled}, details={details.Visibility}, detailsHeight={details.ActualHeight}, catalog={catalog.Visibility}, scroll={scroll.VerticalOffset}");
+                    throw;
+                }
+                Check(!Tree(details).OfType<CheckBox>().Any(), "future task remains ineligible to complete");
+                Invoke(Action(details, "details:back"));
+                await Wait(() => Visible(catalog) && Rows().Any(button => Name(button) == "Future title" && button.FocusState != FocusState.Unfocused), "Back returns focus to the same saved task");
+                Invoke(Find<Button>("SearchToggle"));
+                await Wait(() => Visible(search) && search.FocusState != FocusState.Unfocused && scroll.ScrollableHeight > 130, "catalog search opens");
+                search.Text = "due filer";
+                await Wait(() => Rows().Length == 20 && scroll.ScrollableHeight > 130, "fuzzy search is scoped to the catalog");
+                var target = Row("Due filler 07");
+                target.Focus(FocusState.Programmatic);
+                await Task.Delay(80);
+                scroll.ChangeView(null, 330, null, true);
+                await Wait(() => Math.Abs(scroll.VerticalOffset - 330) < 1, "establish filtered catalog scroll");
+                Invoke(target);
+                await Wait(() => Visible(details), "filtered row opens details");
+                Invoke(Action(details, "details:edit"));
+                await Wait(() => Visible(editor), "catalog details reuse inline edit");
+                Tree(editor).OfType<TextBox>().First().Text = "Due filler 07 updated";
+                Invoke(Tree(editor).OfType<Button>().Single(button => Equals(button.Content, "Save")));
+                await Wait(() => Visible(details) && Tree(details).OfType<TextBlock>().Any(text => text.Text == "Due filler 07 updated"), "edit confirmed and returns to catalog details");
+                var state = await independent.GetFromJsonAsync<DayState>(endpoint + "/api/state?date=" + date.ToString("yyyy-MM-dd"), new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+                Check(state!.Tasks.Single(t => t.Id == seed.State!.Tasks.Single(t => t.Title == "Due filler 07").Id).Title == "Due filler 07 updated", "independent exact-ID edit readback");
+                Invoke(Action(details, "details:back"));
+                await Wait(() => Visible(catalog) && search.Text == "due filer" && Math.Abs(scroll.VerticalOffset - 330) < 1 && Row("Due filler 07 updated").FocusState != FocusState.Unfocused,
+                    "Back restores catalog query, position, and focus after a title edit");
+                Invoke(back);
+                await Wait(() => Visible(today) && Find<StackPanel>("TodayControls").Visibility == Visibility.Collapsed && search.Text == "", "Back to checklist leaves separate search state");
+                Invoke(Find<Button>("SearchToggle"));
+                await Wait(() => Find<StackPanel>("TodayControls").Visibility == Visibility.Visible, "Today search opens independently");
+                search.Text = "Spare keys";
+                await Wait(() => queue.Children.Count == 1, "Today search excludes the catalog's matches");
+                Invoke(all);
+                await Wait(() => Visible(catalog) && search.Text == "due filer" && Math.Abs(scroll.VerticalOffset - 330) < 1 && Row("Due filler 07 updated").FocusState != FocusState.Unfocused,
+                    "switching back restores catalog query, position, and focus");
+                Invoke(Find<Button>("SettingsNav"));
+                await Wait(() => Visible(Find<StackPanel>("SettingsPanel")), "Settings is still reachable from All tasks");
+                Invoke(Find<Button>("SettingsBack"));
+                await Wait(() => Visible(catalog) && search.Text == "due filer" && Math.Abs(scroll.VerticalOffset - 330) < 1 && Row("Due filler 07 updated").FocusState != FocusState.Unfocused,
+                    "Settings Back returns to the same catalog state");
+                Invoke(all);
+                await Wait(() => Visible(today) && search.Text == "Spare keys" && queue.Children.Count == 1, "Today retains its own query on returning");
+                Invoke(all);
+                await Wait(() => Visible(catalog) && search.Text == "due filer", "reopen the filtered catalog");
+                search.Text = "Soon feeder";
+                await Wait(() => Rows().Length == 1 && Row("Soon feeder").IsLoaded, "filtered recurring row realizes");
+                Invoke(Row("Soon feeder"));
+                await Wait(() => Visible(details) && Tree(details).OfType<CheckBox>().Any(box => box.IsEnabled && box.IsLoaded), "catalog details use the eligible current recurring occurrence");
+                var expected = seed.State!.Today.Single(item => item.Title == "Soon feeder");
+                async Task<bool> ReadCompleted() => (await independent.GetFromJsonAsync<DayState>(endpoint + "/api/state?date=" + date.ToString("yyyy-MM-dd"),
+                    new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)))!.Today.Single(item => item.OccurrenceId == expected.OccurrenceId).Completed;
+                Toggle(Tree(details).OfType<CheckBox>().Single());
+                await Wait(() => Tree(details).OfType<CheckBox>().Any(box => box.IsChecked == true && box.IsEnabled && box.IsLoaded), "catalog details complete the current occurrence");
+                Check(await ReadCompleted(), "independent readback verifies completion for that exact occurrence");
+                Toggle(Tree(details).OfType<CheckBox>().Single());
+                await Wait(() => Tree(details).OfType<CheckBox>().Any(box => box.IsChecked == false && box.IsEnabled && box.IsLoaded), "catalog details restore the current occurrence");
+                Check(!await ReadCompleted(), "independent readback verifies undo for that exact occurrence");
+                Console.WriteLine("PASS: native All tasks catalog, bare toolbar states, search, exact edit/completion/undo readback and navigation restoration.");
+            }
+
             async Task CheckToolbarRefresh()
             {
-                var toolbar = new[] { "SearchToggle", "AddTask", "BurndownLaunch", "RefreshTasks", "SettingsNav" }.Select(Find<Button>).ToArray();
+                var toolbar = new[] { "SearchToggle", "AllTasksToggle", "AddTask", "BurndownLaunch", "RefreshTasks", "SettingsNav" }.Select(Find<Button>).ToArray();
                 await Wait(() =>
                 {
                     if (!toolbar.All(button => Visible(button) && Math.Abs(button.ActualWidth - 34) < 1 && Math.Abs(button.ActualHeight - 34) < 1)) return false;
                     var xs = toolbar.Select(button => button.TransformToVisual(root).TransformPoint(new(0, 0)).X).ToArray();
                     return xs.SequenceEqual(xs.Order()) && xs.Distinct().Count() == toolbar.Length;
-                }, "native toolbar lays out five matching buttons in the approved order");
-                Invoke(Find<Button>("UpcomingNav"));
-                await Wait(() => Visible(upcoming), "open Upcoming for manual refresh");
+                }, "native toolbar lays out six matching buttons in the approved order");
+                Invoke(Find<Button>("AllTasksToggle"));
+                await Wait(() => Visible(catalog), "open All tasks for manual refresh");
                 await Add("Added on another client", 5);
                 var refresh = Find<Button>("RefreshTasks");
                 var spinner = Find<ProgressRing>("RefreshTasksProgress");
-                var refreshedSubtitle = "Due in 5 days - " + CalendarChecklist.FormatDate(date.AddDays(5)) + "  ·  Does not repeat";
-                Check(!HasUpcomingSubtitle("Added on another client", refreshedSubtitle), "new server task starts absent in the native snapshot");
+                var refreshedSubtitle = "One time · Due " + CalendarChecklist.FormatDate(date.AddDays(5));
+                Check(!HasCatalogSubtitle("Added on another client", refreshedSubtitle), "new server task starts absent in the native snapshot");
                 var release = wire.HoldNextState();
                 try
                 {
                     Invoke(refresh);
                     await Wait(() => spinner.IsActive && wire.IsWaiting && Visible(spinner), "manual refresh waits on the actual state request with a visible spinner");
-                    Check(refresh.IsEnabled && Visible(upcoming), "pending refresh keeps the toolbar and existing content usable");
-                    Check(!HasUpcomingSubtitle("Added on another client", refreshedSubtitle), "held request leaves the existing snapshot in place");
+                    Check(refresh.IsEnabled && Visible(catalog), "pending refresh keeps the toolbar and existing content usable");
+                    Check(!HasCatalogSubtitle("Added on another client", refreshedSubtitle), "held request leaves the existing snapshot in place");
                 }
                 finally { release.TrySetResult(); }
-                await Wait(() => refresh.IsEnabled && !spinner.IsActive && HasUpcomingSubtitle("Added on another client", refreshedSubtitle), "manual refresh renders the new server task on the same page");
+                await Wait(() => refresh.IsEnabled && !spinner.IsActive && HasCatalogSubtitle("Added on another client", refreshedSubtitle), "manual refresh renders the new server task on the same page");
                 Check(string.IsNullOrEmpty(Find<TextBlock>("Notice").Text), "manual refresh succeeds silently");
-                Invoke(Find<Button>("TodayNav"));
+                Invoke(Find<Button>("CatalogBack"));
                 await Wait(() => Visible(today), "return to Today after toolbar acceptance");
                 Console.WriteLine("PASS: native toolbar order, matching icon buttons, and explicit refresh with a visible spinner and silent Go API readback.");
             }
@@ -508,7 +622,7 @@ internal sealed partial class ParityApplication : Application, IXamlMetadataProv
                 var expected = await independent.GetFromJsonAsync<BurndownHistory>(endpoint + "/api/burndown?range=week&zone=" + Uri.EscapeDataString(iana));
                 Check(expected is { Points.Count: > 2 } && expected.RecordedFrom > expected.From, "real history has events and a migration coverage gap");
                 await Wait(() => Visible(launcher) && launcher.IsEnabled && Visible(searchToggle) &&
-                    Find<TextBlock>("TodayNavLabel").Visibility == Visibility.Collapsed, "chart launcher is reachable with compact sidebar");
+                    Find<Grid>("PagePane").ActualWidth < 600, "chart launcher is reachable in the narrow layout");
                 Invoke(searchToggle);
                 await Wait(() => Visible(search), "search opened before chart");
                 search.Text = "Due filler";

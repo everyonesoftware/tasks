@@ -93,7 +93,7 @@ try {
   assert.equal(await js("!!document.querySelector('dialog[open]') || !!document.querySelector('[data-view=today]')"),false);
   assert.ok(await js("document.querySelector('#setup-form button[type=submit]').textContent.includes('Create account')"));
   assert.equal(await js("document.querySelector('#setup-key').value + document.querySelector('#username').value + document.querySelector('#password').value"),'');
-  assert.equal(await js("getComputedStyle(document.querySelector('.sidebar')).display"),'none');
+  assert.equal(await js("!!document.querySelector('.sidebar') || !document.querySelector('#toggle-all-tasks').hidden"),false);
   const desktopScreenshot=await capture('welcome-desktop.png');
   for(const [width,height] of [[320,740],[390,844],[1440,1000]]) {
     await cdp('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:width<760});

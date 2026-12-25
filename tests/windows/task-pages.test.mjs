@@ -6,10 +6,10 @@ const code = read('Tasks.App/MainWindow.cs');
 const xaml = read('Tasks.App/Shell.xaml');
 test('all primary activation surfaces open dedicated workspace details, never a focus mutation or action popup', () => {
   assert.match(xaml, /<StackPanel x:Name="TaskDetailsPanel"[^>]*Visibility="Collapsed"/);
-  const row = code.slice(code.indexOf('private Border OccurrenceRow('), code.indexOf('private Border TaskRow('));
+  const row = code.slice(code.indexOf('private Border OccurrenceRow('), code.indexOf('private static Grid RowLayout('));
   assert.match(row, /button.Click.*OpenDetails\(occurrence.TaskId, occurrence.OccurrenceId\)/);
   assert.doesNotMatch(row, /\.Flyout\s*=|client.Select/);
-  assert.match(code, /row.Click.*OpenDetails\(task.Id, occurrence\?\.OccurrenceId\)/);
+  assert.match(read('Tasks.App/MainWindow.Catalog.cs'), /button.Click[\s\S]*?OpenDetails\(task.Id, occurrence\?\.OccurrenceId\)/);
   assert.match(code, /workspace.OpenTask\(taskId, page, occurrenceId\)/);
   assert.match(code, /page = workspace.Back\(\)/);
   assert.match(code, /workspace.ResolveTask\(client.State\)/);

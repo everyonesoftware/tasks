@@ -33,7 +33,7 @@ test('runtime XAML has unique names and does not require generated code', () => 
 
 test('all root namescope lookups resolve to the declared native control types', () => {
   const xaml = read('Tasks.App/Shell.xaml');
-  const code = read('Tasks.App/MainWindow.cs');
+  const code = ['MainWindow.cs', 'MainWindow.Catalog.cs', 'MainWindow.Burndown.cs'].map(file => read(`Tasks.App/${file}`)).join('\n');
   for (const [, type, name] of code.matchAll(/Find<([^>]+)>\("([^"]+)"\)/g)) {
     assert.match(xaml, new RegExp(`<${type}\\b[^>]*x:Name="${name}"`), `Invalid typed lookup ${type} ${name}`);
   }
