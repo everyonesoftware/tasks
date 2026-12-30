@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -18,6 +19,11 @@ func TestTasksReleasePackagingKeepsUpdaterIdentity(t *testing.T) {
 	}
 	aapt := filepath.Join(root, "fixture-aapt")
 	fixture := "#!/bin/sh\nprintf \"package: name='com.everyonesoftware.daymark' versionCode='137' versionName='137'\\nminSdkVersion:'26'\\n\"\n"
+	if runtime.GOOS == "windows" {
+		// Windows cannot execute a shebang script; a batch file stands in.
+		aapt += ".cmd"
+		fixture = "@echo off\r\necho package: name='com.everyonesoftware.daymark' versionCode='137' versionName='137'\r\necho minSdkVersion:'26'\r\n"
+	}
 	if err := os.WriteFile(aapt, []byte(fixture), 0700); err != nil {
 		t.Fatal(err)
 	}
