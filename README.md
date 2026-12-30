@@ -119,7 +119,7 @@ The updater reads actual releases from `everyonesoftware/tasks`; a new Android r
 
 ## Native Windows development
 
-The selected **Familiar** direction is implemented as a C#/WinUI 3 client in `apps/windows`, not a WebView. The first slice covers existing-account sign-in, protected session storage, Today/focus/queue, completion/undo, task creation, read-only Upcoming/Routines, and connection settings. The publishing workflow builds an unsigned per-user Windows installer, gates it on native install/launch/uninstall acceptance, and attaches it beside the APK in the same `vN` release. See [Windows build and acceptance](apps/windows/README.md) and [CI publishing](docs/ci-publishing.md) for commands and validation limits. The newly added installer workflow has not run until these changes are pushed; no Windows update feed is implemented.
+The selected **Familiar** direction is implemented as a C#/WinUI 3 client in `apps/windows`, not a WebView. It covers existing-account sign-in, protected session storage, the Today checklist with completion/undo, search and All tasks, Burndown, creating, editing and deleting tasks, and connection settings. The publishing workflow builds an unsigned per-user Windows installer, gates it on native install/launch/uninstall acceptance, and attaches it with the Velopack update feed and full package to the stable `vN` release. Settings updates the installed app through **Check for updates → Download → Restart and install**. See [Windows build and acceptance](apps/windows/README.md) and [CI publishing](docs/ci-publishing.md) for commands and validation limits.
 
 ## Backups and operational limits
 
@@ -133,7 +133,7 @@ The selected **Familiar** direction is implemented as a C#/WinUI 3 client in `ap
 
 - `apps/web/`: dependency-free responsive browser UI.
 - `apps/android/`: native Android application.
-- `apps/windows/`: native C#/WinUI application and platform-independent authenticated client core, in development.
+- `apps/windows/`: native C#/WinUI application and platform-independent authenticated client core.
 - `cmd/tasks/`: Go CLI and server entry point.
 - `services/server/`: Go authentication, HTTP API, scheduling, SQLite.
 - `contracts/api.md`: task API and recurrence semantics.

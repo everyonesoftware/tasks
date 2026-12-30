@@ -23,7 +23,6 @@ Artifacts:
 - Unit XML: `app/build/test-results/testDebugUnitTest/TEST-*.xml`
 - Instrumentation XML: `app/build/outputs/androidTest-results/connected/debug/`
 - Lint XML/HTML: `app/build/reports/lint-results-debug.{xml,html}`
-- Execution logs: `feature-build-gates.log`, `connected-feature-tests.log`, `release-signing-tests.log`; `tdd-*-red.log` / `tdd-*-green.log` capture feature slices. Earlier v0.1 cache-related logs are historical and superseded.
 
 ## Connection and privacy
 

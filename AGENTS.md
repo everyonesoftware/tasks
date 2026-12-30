@@ -12,7 +12,7 @@ One cohesive product: web, native Android, native Windows, and a private single-
 
 ## Checks
 - Write a failing behavior test before each production behavior slice, verify RED, implement, verify GREEN.
-- Backend/deployment: `go test ./...` and `go vet ./...` (Go 1.26.11+). Build: `CGO_ENABLED=0 go build -o bin/tasks ./cmd/tasks`. Deployment tests: `go test ./tests/deployment -v`; validate Docker build/Compose when installed, without deploying live data.
+- Backend/deployment: `go test ./...` and `go vet ./...` (Go 1.27.5+). Build: `CGO_ENABLED=0 go build -o bin/tasks ./cmd/tasks`. Deployment tests: `go test ./tests/deployment -v`; validate Docker build/Compose when installed, without deploying live data.
 - Keep the independent Python release packaging helper/tests: `python3 -m unittest discover -s tests/release -v`.
 - Web helpers: Node built-in tests in `tests/web` plus browser tests against a real isolated API/database.
 - Windows: C# tests in `apps/windows/Tasks.Core.Tests` and `Tasks.Storage.Tests`, plus `node --test tests/windows/*.test.mjs`. Native publish/launch is a separate Windows gate; Linux compile checks are not distributable builds.
