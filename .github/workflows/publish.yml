@@ -58,13 +58,10 @@ jobs:
           node --test tests/deployment/windows_release_workflow.test.mjs
           node --test tests/deployment/selective-builds.test.mjs
           node --test tests/deployment/current-downloads.test.mjs
-          node --test tests/deployment/services_notification_workflow.test.mjs
       - name: Test Windows packaging and lifecycle helpers
         run: node --test tests/windows/*.test.mjs
 
   container:
-    outputs:
-      services_artifact: ${{ steps.services_capture.outputs.artifact }}
     needs: validate
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -94,7 +91,6 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Build and publish web and server image
-        id: services_push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
@@ -106,15 +102,6 @@ jobs:
             org.opencontainers.image.revision=${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
-
-      - name: Capture original Services publication metadata
-        id: services_capture
-        continue-on-error: true
-        uses: everyonesoftware/workflows-common/actions/capture-image-v1@57459ecc3eeba16db0a64caf352126c818d815f7
-        with:
-          digest: ${{ steps.services_push.outputs.digest }}
-          tags: ${{ steps.tags.outputs.tags }}
-          version: ${{ needs.validate.outputs.version }}
 
   android:
     if: needs.validate.outputs.build_android == 'true'
@@ -372,20 +359,3 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: node scripts/current-downloads.mjs --repository "$GITHUB_REPOSITORY" --publish --output-directory "$RUNNER_TEMP/tasks-downloads"
-
-  services_notify:
-    name: Notify Services (publication remains separate)
-    needs: container
-    if: ${{ !cancelled() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && needs.container.result == 'success' && needs.container.outputs.services_artifact != '' && vars.SERVICES_PUBLISH_NOTIFICATIONS == 'true' }}
-    uses: everyonesoftware/workflows-common/.github/workflows/notify-image-v1.yml@57459ecc3eeba16db0a64caf352126c818d815f7
-    permissions:
-      contents: read
-      id-token: write
-    with:
-      artifact: ${{ needs.container.outputs.services_artifact }}
-      services-url: ${{ vars.SERVICES_PUBLISH_URL }}
-      tailscale-client-id: ${{ vars.TAILSCALE_CLIENT_ID }}
-      tailscale-audience: ${{ vars.TAILSCALE_AUDIENCE }}
-      tailscale-tags: ${{ vars.TAILSCALE_TAGS }}
-    secrets:
-      services-token: ${{ secrets.SERVICES_PUBLISH_TOKEN }}
