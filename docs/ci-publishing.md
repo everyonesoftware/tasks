@@ -99,7 +99,7 @@ continuity. The workflow fails explicitly if signing secrets are missing; it nev
 substitutes a debug APK, an unsigned APK, or a newly generated signing identity.
 The decoded keystore exists only in the runner's private temporary directory and
 is removed on success/failure. Only the APK, checksum and updater manifest are
-uploaded as workflow artifacts, retained for 30 days, and as release assets.
+uploaded as workflow artifacts, retained for one day, and as release assets.
 The build verifies the actual APK signature, package name, version name,
 version code and non-debuggable status before uploading it. The manifest records
 the verified package/version, minimum SDK read from the APK and actual APK SHA256.
@@ -160,8 +160,8 @@ directory, repairs it in place using the same setup, launches the **installed** 
 window and screenshot, closes it, and uninstalls it. Registration/shortcut/install
 removal is checked independently. An existing Tasks install or user profile makes the
 gate refuse to run; it does not clear personal data. A bounded failed gate blocks the
-release, and its diagnostics are retained with `if: always()` separately from release
-assets. Neither a surviving process nor a Linux source test counts as native acceptance.
+release, and its diagnostics are retained for three days, only when the job fails,
+separately from release assets. Neither a surviving process nor a Linux source test counts as native acceptance.
 
 Local Windows commands, installation limits and checks are in
 `apps/windows/README.md`. Adding these files locally does not run GitHub Actions or

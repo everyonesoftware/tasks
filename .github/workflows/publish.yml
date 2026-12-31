@@ -196,7 +196,7 @@ jobs:
           name: Tasks-android-${{ needs.validate.outputs.version }}
           path: dist/android/
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 1
       - name: Remove signing material
         if: always()
         run: rm -f "$RUNNER_TEMP/daymark-release.p12"
@@ -262,13 +262,13 @@ jobs:
             }
           }
       - name: Retain Windows lifecycle evidence
-        if: always()
+        if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Tasks-windows-evidence-${{ needs.validate.outputs.version }}
           path: ${{ runner.temp }}/tasks-windows-evidence/
           if-no-files-found: warn
-          retention-days: 30
+          retention-days: 3
       - name: Upload Windows installer
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -279,7 +279,7 @@ jobs:
             dist/windows/TasksWindows-0.1.${{ needs.validate.outputs.version }}-win-x64-full.nupkg
             dist/windows/releases.win-x64.json
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 1
 
   release:
     needs: [validate, android, windows]

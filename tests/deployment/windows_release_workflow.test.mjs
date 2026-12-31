@@ -63,7 +63,10 @@ test('Windows uses pinned native toolchain and explicit shell contracts before i
   const lifecycle = windows.indexOf('- name: Test Windows installer lifecycle');
   const upload = windows.indexOf('- name: Upload Windows installer');
   assert.ok(lifecycle > windows.indexOf('pwsh ./scripts/build-windows-installer.ps1') && upload > lifecycle);
-  assert.match(windows, /- name: Retain Windows lifecycle evidence\n        if: always\(\)/);
+  assert.match(windows, /- name: Retain Windows lifecycle evidence\n        if: failure\(\)/);
+  assert.match(windows, /tasks-windows-evidence\/\n.*\n          retention-days: 3\n/);
+  // Release assets keep the downloads; the workflow copy only feeds the release job.
+  assert.equal((workflow.match(/retention-days: 1$/gm) ?? []).length, 2);
   const artifact = windows.slice(upload);
   assert.doesNotMatch(artifact, /if:|evidence|\.log|\.png/);
   assert.match(artifact, /name: Tasks-windows-\$\{\{ needs.validate.outputs.version \}\}/);
