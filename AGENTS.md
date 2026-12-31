@@ -13,12 +13,12 @@ One cohesive product: web, native Android, native Windows, and a private single-
 ## Checks
 - Write a failing behavior test before each production behavior slice, verify RED, implement, verify GREEN.
 - Backend/deployment: `go test ./...` and `go vet ./...` (Go 1.27.5+). Build: `CGO_ENABLED=0 go build -o bin/tasks ./cmd/tasks`. Deployment tests: `go test ./tests/deployment -v`; validate Docker build/Compose when installed, without deploying live data.
-- Keep the independent Python release packaging helper/tests: `python3 -m unittest discover -s tests/release -v`.
+- Release packaging helper and tests are Go (`scripts/create-android-release`), covered by `go test ./...`. Gradle signing refusal probes need a JDK: `go test -tags androidsigning -count=1 ./tests/android`. Do not add Python.
 - Web helpers: Node built-in tests in `tests/web` plus browser tests against a real isolated API/database.
 - Windows: C# tests in `apps/windows/Tasks.Core.Tests` and `Tasks.Storage.Tests`, plus `node --test tests/windows/*.test.mjs`. Native publish/launch is a separate Windows gate; Linux compile checks are not distributable builds.
 - Android: source `/opt/data/tools/android-env.sh`, then from `apps/android` run `bash gradlew :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug --console=plain --max-workers=2`.
 - Do not run concurrent Gradle builds in this checkout. Do not install or clear data on a personal device or another project's emulator. The Tasks validation AVD (legacy identifier `daymark-validation-api29`) uses emulator-5584; emulator-5582 belongs to another task.
-- Verify exact external URLs through `hermesdan.tail1a7c8f.ts.net:<port>` rather than assuming a container localhost is the user's desktop.
+- Verify exact external URLs through the deployment's tailnet hostname (`<tailnet-host>:<port>`; keep the real name out of the repository) rather than assuming a container localhost is the user's desktop.
 
 ## Design
 Use dark slate/mint and a checklist-first Today without a Focus action, Current bar, calendar strip, slogan, or mockup controls. Keep the completion checkbox separate from title/details, search reachable while scrolling, and clearing a query restores the original list and scroll state. Show the Tasks mark and title at top left and one Settings gear at top right. Larger phone type: descriptions/buttons 16 px/sp, task titles 18 px/sp, metadata 14 px/sp.

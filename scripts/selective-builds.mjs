@@ -107,9 +107,9 @@ function affected(path, platform, root, source, head) {
     } catch { return true; }
   }
   // Documentation and the selector itself are control-plane inputs, not binaries.
-  if (path.startsWith('docs/') || path.startsWith('tests/deployment/') || path.startsWith('tests/release/') || /(?:^|\/)(?:README|AGENTS|CLAUDE)\.md$/.test(path) || /^contracts\/.*\.md$/.test(path) || ['scripts/selective-builds.mjs', 'scripts/current-downloads.mjs'].includes(path)) return false;
+  if (path.startsWith('docs/') || path.startsWith('tests/deployment/') || path.startsWith('tests/android/') || /(?:^|\/)(?:README|AGENTS|CLAUDE)\.md$/.test(path) || /^contracts\/.*\.md$/.test(path) || ['scripts/selective-builds.mjs', 'scripts/current-downloads.mjs'].includes(path)) return false;
   if (path.startsWith('apps/windows/') || path.startsWith('tests/windows/') || /^scripts\/.*windows.*\.(?:mjs|ps1)$/.test(path) || path === '.config/dotnet-tools.json') return platform === 'windows';
-  if (path.startsWith('apps/android/') || ['contracts/android-release.schema.json', 'scripts/create_android_release.py'].includes(path)) return platform === 'android';
+  if (path.startsWith('apps/android/') || path === 'contracts/android-release.schema.json' || path.startsWith('scripts/create-android-release/')) return platform === 'android';
   // Server/web do not compile into either native client (relative authenticated API).
   if (/^(?:apps\/web|services|cmd|tests\/web)\//.test(path) || ['go.mod', 'go.sum', 'Dockerfile', '.dockerignore', 'docker-compose.yml', 'docker-entrypoint.sh', 'scripts/container-tags.sh', 'scripts/publish-notification.mjs'].includes(path)) return false;
   return true;

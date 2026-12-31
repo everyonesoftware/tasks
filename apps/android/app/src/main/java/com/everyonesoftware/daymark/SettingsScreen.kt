@@ -42,12 +42,12 @@ import androidx.compose.ui.unit.dp
  var user by remember { mutableStateOf(session?.username.orEmpty()) }
  var password by remember { mutableStateOf("") }
  var confirm by remember { mutableStateOf(false) }
- val endpoint=validateBaseUrl(url,BuildConfig.DEBUG)
+ val endpoint=validateBaseUrl(url)
  Column(verticalArrangement=Arrangement.spacedBy(14.dp)) {
   OutlinedTextField(url,{url=it},label={Text("Server URL")},placeholder={Text("https://tasks.example.net")},singleLine=true,enabled=!busy,modifier=Modifier.fillMaxWidth().testTag("server"))
   OutlinedTextField(user,{user=it},label={Text("Username")},singleLine=true,enabled=!busy,modifier=Modifier.fillMaxWidth().testTag("username"))
   OutlinedTextField(password,{password=it},label={Text("Password")},visualTransformation=PasswordVisualTransformation(),singleLine=true,enabled=!busy,modifier=Modifier.fillMaxWidth().testTag("password"))
-  if(url.startsWith("http://")) Text(if(url.contains("hermesdan.tail1a7c8f.ts.net")) "Debug only: unencrypted HTTP over the trusted encrypted tailnet. Never use on the public Internet." else "Local development HTTP only. Use HTTPS in production.",color=MaterialTheme.colorScheme.error)
+  if(url.startsWith("http://")) Text("Local development HTTP only. Use HTTPS in production.",color=MaterialTheme.colorScheme.error)
   if(error!=null) Text(error,color=MaterialTheme.colorScheme.error)
   Button(onClick={
    if(session!=null && (endpoint!=session.endpoint || !user.trim().equals(session.username,true))) confirm=true

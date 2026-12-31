@@ -509,10 +509,11 @@ func TestHTTPHostOriginAndTransportGuards(t *testing.T) {
 	}{
 		{"127.0.0.1:8787", "GET", "/api/state", "", "", "", "127.0.0.1:123", false, true},
 		{"evil.example", "GET", "/health", "", "", "", "127.0.0.1:123", false, false},
+		{"tasks.example.ts.net", "GET", "/health", "", "", "", "127.0.0.1:123", false, false},
 		{"localhost.evil.example", "GET", "/health", "", "", "", "127.0.0.1:123", false, false},
 		{"100.101.102.103:8787", "GET", "/health", "", "", "", "127.0.0.1:123", false, true},
 		{"[fd7a:115c:a1e0::1]:8787", "GET", "/health", "", "", "", "127.0.0.1:123", false, true},
-		{"hermesdan.tail1a7c8f.ts.net:8787", "GET", "/api/state", "", "", "", "127.0.0.1:123", false, false},
+		{"tasks.example.ts.net:8787", "GET", "/api/state", "", "", "", "127.0.0.1:123", false, false},
 		{"localhost", "GET", "/api/state", "", "", "", "203.0.113.1:123", false, false},
 		{"localhost:8787", "POST", "/api/tasks", "http://localhost:8787", "http://localhost:8787/form", "same-origin", "127.0.0.1:123", false, true},
 		{"localhost", "POST", "/api/tasks", "https://evil.example", "", "", "127.0.0.1:123", false, false},

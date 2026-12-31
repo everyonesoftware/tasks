@@ -35,7 +35,7 @@ The debug APK uses a different development certificate. Android cannot update a 
 After a signed release APK has been built and verified, run from the project root with the Android SDK environment configured:
 
 ```sh
-python3 scripts/create_android_release.py \
+go run ./scripts/create-android-release \
   --apk apps/android/app/build/outputs/apk/release/app-release.apk \
   --out dist/android/v0.2.0
 ```

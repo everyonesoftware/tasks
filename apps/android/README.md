@@ -10,7 +10,7 @@ Use JDK 17 or 21, SDK platform `platforms;android-37.1`, and `build-tools;36.0.0
 cd /opt/data/code/tasks/apps/android
 source /opt/data/tools/android-env.sh
 bash gradlew :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug --console=plain --max-workers=2 -Dorg.gradle.jvmargs='-Xmx768m -XX:MaxMetaspaceSize=512m'
-python3 -m unittest discover -s ../../tests/android -p 'test_release_signing.py' -v
+go test -tags androidsigning -count=1 ../../tests/android
 # Only after verifying the emulator is owned by this task:
 ANDROID_SERIAL=emulator-5584 bash gradlew :app:connectedDebugAndroidTest --console=plain --max-workers=2 -Dorg.gradle.jvmargs='-Xmx768m -XX:MaxMetaspaceSize=512m'
 ```
@@ -30,7 +30,7 @@ First launch has blank endpoint/username/password inputs. Authenticate and verif
 
 Persisted preferences contain only endpoint, canonical username, Keystore AES-GCM encrypted opaque token, and the non-sensitive launch-check preference. Each token encryption uses a random IV. Legacy task caches, focus/order entries, old base URL and unexpected preferences are removed. Task payloads, editor drafts and checklist state are memory-only; there is no offline list or write queue. Network/write failure clears displayed task state. Session expiry returns to sign-in. Sign-out clears local state immediately and attempts remote revocation, reporting when revocation cannot be confirmed. Backup/transfer are disabled.
 
-Use HTTPS by default. Localhost, 127.0.0.1 and emulator-host 10.0.2.2 support local development HTTP. Exact `hermesdan.tail1a7c8f.ts.net` HTTP is debug-only, includes a development warning, and is not available in release network security configuration. No seeded tasks or saved default server.
+Use HTTPS by default. Localhost, 127.0.0.1 and emulator-host 10.0.2.2 support local development HTTP. Every other host, including tailnet names, requires HTTPS. No seeded tasks or saved default server.
 
 ## Today checklist
 

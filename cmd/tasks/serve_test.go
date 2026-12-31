@@ -37,6 +37,7 @@ func TestCLIStartsServesAndStopsCleanly(t *testing.T) {
 	}
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
+	ownProcessGroup(cmd)
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +86,9 @@ func TestCLIStartsServesAndStopsCleanly(t *testing.T) {
 	if resp.StatusCode != 401 {
 		t.Fatalf("unauthenticated API status=%d", resp.StatusCode)
 	}
-	cmd.Process.Signal(os.Interrupt)
+	if err := interrupt(cmd); err != nil {
+		t.Errorf("interrupt: %v", err)
+	}
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
 	select {

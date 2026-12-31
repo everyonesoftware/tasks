@@ -40,7 +40,7 @@ class TasksViewModel internal constructor(application: Application, private val 
  val state=mutable.asStateFlow()
  init {
   updateDir.deleteRecursively()
-  manager.session?.let { if(validateBaseUrl(it.endpoint,BuildConfig.DEBUG)==null) manager.clear() else repository=TasksRepository(it.endpoint,MemoryStore(),it.token) }
+  manager.session?.let { if(validateBaseUrl(it.endpoint)==null) manager.clear() else repository=TasksRepository(it.endpoint,MemoryStore(),it.token) }
   mutable.value=mutable.value.copy(session=manager.session)
   readInstalled()
   if(mutable.value.autoCheck) checkUpdates()
@@ -137,7 +137,7 @@ class TasksViewModel internal constructor(application: Application, private val 
   TaskWrite(if(latest==null) "POST" else "PUT",if(latest==null) "/api/tasks" else "/api/tasks/${encode(latest.id)}",payload.json(data.supportsWeekdays,data.supportsCompletionWindows,data.supportsYearlyCompletionWindows))
  }
  private fun login(url: String,user: String,password: String,confirmed: Boolean) {
-  if(mutable.value.busy || validateBaseUrl(url,BuildConfig.DEBUG)==null) return
+  if(mutable.value.busy || validateBaseUrl(url)==null) return
   val previous=manager.session
   mutable.value=mutable.value.copy(busy=true,notice=null)
   taskJob=viewModelScope.launch {

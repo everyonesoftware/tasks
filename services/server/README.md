@@ -92,7 +92,7 @@ The first startup with Burndown records a baseline in the existing SQLite databa
 
 ## Guards, persistence, and backups
 
-Host allowlist: `localhost`, `127.0.0.1`, `::1`, `10.0.2.2`, `hermesdan.tail1a7c8f.ts.net`, Tailscale IPv4 `100.64.0.0/10` and IPv6 `fd7a:115c:a1e0::/48` literals, plus explicit repeatable `--allowed-host HOSTNAME` and the configured public-origin host. This is defense in depth, not an IP firewall.
+Host allowlist: `localhost`, `127.0.0.1`, `::1`, `10.0.2.2`, Tailscale IPv4 `100.64.0.0/10` and IPv6 `fd7a:115c:a1e0::/48` literals, plus explicit repeatable `--allowed-host HOSTNAME` and the configured public-origin host. This is defense in depth, not an IP firewall.
 
 Browser writes reject cross-site/same-site Fetch metadata and mismatched supplied Origin/Referer, matching actual HTTPS or the exact explicit proxy origin as configured. No permissive CORS is emitted. JSON bodies require valid Content-Length and application/json; maximum 64 KiB, no chunked transfer. Socket reads/handshakes have a 10-second timeout; TLS handshakes are handled independently of the accept loop. Errors omit internal paths/tracebacks; requests, passwords, session tokens, and task bodies are not logged.
 

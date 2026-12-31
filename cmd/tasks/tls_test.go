@@ -59,11 +59,14 @@ func TestCLIRealTLSLoginAndHealthcheck(t *testing.T) {
 	}
 	var processErrors bytes.Buffer
 	cmd.Stderr = &processErrors
+	ownProcessGroup(cmd)
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
 	defer func() {
-		cmd.Process.Signal(os.Interrupt)
+		if err := interrupt(cmd); err != nil {
+			t.Errorf("interrupt: %v", err)
+		}
 		done := make(chan struct{})
 		go func() { cmd.Wait(); close(done) }()
 		select {

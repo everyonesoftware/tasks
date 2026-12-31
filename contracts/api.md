@@ -6,7 +6,7 @@ Private application intended for a trusted Tailscale network. For current authen
 
 ## Transport
 
-Same-origin JSON REST under `/api`. Server serves `apps/web/` at `/`. Native Android client default base URL: `http://hermesdan.tail1a7c8f.ts.net:8787`, editable in connection settings. Web uses the current origin. No permissive CORS. Client sends its local ISO date (`YYYY-MM-DD`) in state requests and mutations. The server validates dates. Requests/response JSON use camelCase. API errors: `{ "error": "Human readable message" }` with 400/404/409/500 as appropriate. JSON request bodies capped at 64 KiB; errors must never expose stack traces or filesystem paths.
+Same-origin JSON REST under `/api`. Server serves `apps/web/` at `/`. The native Android client has no default server; the user enters the base URL. Web uses the current origin. No permissive CORS. Client sends its local ISO date (`YYYY-MM-DD`) in state requests and mutations. The server validates dates. Requests/response JSON use camelCase. API errors: `{ "error": "Human readable message" }` with 400/404/409/500 as appropriate. JSON request bodies capped at 64 KiB; errors must never expose stack traces or filesystem paths.
 
 ## Models
 

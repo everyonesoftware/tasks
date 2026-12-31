@@ -22,6 +22,7 @@ func startupSetupLog(t *testing.T, db string) string {
 		t.Fatal(err)
 	}
 	cmd.Stderr = cmd.Stdout
+	ownProcessGroup(cmd)
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +55,9 @@ func startupSetupLog(t *testing.T, db string) string {
 	case <-time.After(10 * time.Second):
 		t.Fatal("server startup timed out")
 	}
-	cmd.Process.Signal(os.Interrupt)
+	if err := interrupt(cmd); err != nil {
+		t.Errorf("interrupt: %v", err)
+	}
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
 	select {

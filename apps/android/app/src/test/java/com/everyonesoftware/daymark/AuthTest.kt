@@ -28,10 +28,9 @@ class AuthTest {
   assertTrue(runCatching { manager.connect("https://other.example","alice","password",false) }.isFailure)
   assertFalse(manager.signOut()); assertNull(vault.load()); assertNull(manager.session)
  }
- @Test fun tailnetHttpRequiresDebugAndOriginsRejectExtraParts() {
+ @Test fun tailnetHttpIsRejectedAndThereIsNoDefaultServer() {
   assertEquals("",DEFAULT_BASE_URL)
-  assertNull(validateBaseUrl("http://hermesdan.tail1a7c8f.ts.net:8787",false))
-  assertNotNull(validateBaseUrl("http://hermesdan.tail1a7c8f.ts.net:8787",true))
+  assertNull(validateBaseUrl("http://tasks.example.ts.net:8787"))
  }
  @Test fun bearerSessionAndRateLimitAndRedirectAreNotCredentialsForwarded() = runBlocking {
   val server=MockWebServer(); server.start()

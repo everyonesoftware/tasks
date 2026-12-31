@@ -83,10 +83,10 @@ Use a certificate trusted by the clients, either directly:
 
 or behind a separately configured HTTPS reverse proxy, with the explicit external `--public-origin` as documented by the server. Do not blindly forward/accept arbitrary proxy-origin headers. Do not disable Android TLS/certificate validation to make a connection succeed.
 
-For a certificate matching Dan's hostname, the direct HTTPS address would be:
+For a certificate matching your hostname, the direct HTTPS address would be:
 
 ```text
-https://hermesdan.tail1a7c8f.ts.net:8787/
+https://tasks.example.ts.net:8787/
 ```
 
 This is a deployment target, not a claim that a trusted certificate or reverse proxy has already been installed on this host. Container port publishing/firewall/Tailscale access must allow the chosen port.
@@ -139,7 +139,7 @@ The selected **Familiar** direction is implemented as a C#/WinUI 3 client in `ap
 - `contracts/api.md`: task API and recurrence semantics.
 - `contracts/auth-and-updates.md`: authoritative authenticated connection and updater behavior; supersedes the old no-auth/cache assumptions.
 - `contracts/android-release.schema.json`: GitHub release manifest format.
-- `scripts/create_android_release.py`: package actual APK bytes and metadata; does not upload/sign/publish.
+- `scripts/create-android-release/`: package actual APK bytes and metadata; does not upload/sign/publish.
 - `mockups/`: historical design artifacts, not production UI.
 
 Verification commands:
@@ -147,7 +147,6 @@ Verification commands:
 ```sh
 go test ./...
 go vet ./...
-python3 -m unittest discover -s tests/release -v
 node --test tests/web/*.test.mjs
 ```
 

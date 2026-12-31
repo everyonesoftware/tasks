@@ -659,7 +659,7 @@ func checkRequestSecurity(cfg Config, r *http.Request) error {
 		return apiError("Host is not allowed")
 	}
 	allowed := false
-	for _, host := range append([]string{"localhost", "127.0.0.1", "::1", "10.0.2.2", "hermesdan.tail1a7c8f.ts.net"}, cfg.AllowedHosts...) {
+	for _, host := range append([]string{"localhost", "127.0.0.1", "::1", "10.0.2.2"}, cfg.AllowedHosts...) {
 		if strings.EqualFold(host, o.host) {
 			allowed = true
 		}

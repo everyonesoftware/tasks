@@ -12,6 +12,4 @@
 !apps/
 !apps/web/
 !apps/web/**
-**/__pycache__/
-**/*.py[cod]
 **/.*

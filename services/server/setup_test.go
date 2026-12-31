@@ -61,7 +61,8 @@ func TestSetupKeyLifecycle(t *testing.T) {
 	if err != nil || !required {
 		t.Fatalf("required=%v err=%v", required, err)
 	}
-	before := time.Now()
+	// The stored expiry keeps microseconds; compare at the same precision.
+	before := time.Now().Truncate(time.Microsecond)
 	key, expiry, err := s.GenerateSetupKey()
 	if err != nil {
 		t.Fatal(err)

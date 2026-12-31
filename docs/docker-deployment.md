@@ -15,7 +15,7 @@ Install Docker Engine, Docker Compose v2, and Tailscale on the deployment host.
 Create a local `.env` file (already excluded from Git):
 
 ```dotenv
-TASKS_HOST=hermesdan.tail1a7c8f.ts.net
+TASKS_HOST=tasks.example.ts.net
 # Optional local backend port; this is NOT the public HTTPS port.
 # DAYMARK_PORT=8787
 ```
