@@ -33,6 +33,7 @@ import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -40,6 +41,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.InputMode
@@ -58,6 +60,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.SpanStyle
@@ -112,7 +115,7 @@ internal class CompletionNotices {
 
 private data class ChecklistUndo(val occurrenceId: String,val source: DayState,val keyboard: Boolean)
 
-private enum class TaskListPage(val label: String) { TODAY("Today"), ALL("All tasks") }
+private enum class TaskListPage(val label: String) { TODAY("Today"), ALL("All tasks"), BURNDOWN("Burndown") }
 
 private class TaskListViewState {
  var searchOpen by mutableStateOf(false)
@@ -156,9 +159,14 @@ private val SystemDueTodayClock = DueTodayClock(ZonedDateTime::now) {delay(it.co
 @Composable internal fun TasksScreen(state: UiState, actions: Actions, completedSection: MutableState<Boolean>? = null, completionNotices: CompletionNotices? = null, paceClock: DueTodayClock = SystemDueTodayClock) {
  // Deliberately memory-only: task IDs, editor fields and list position are never saveable.
  key(state.session?.endpoint,state.session?.username,state.session?.token) {
-  var page by remember { mutableStateOf(TaskListPage.TODAY) }
+  // Every view shown, oldest first, so Back can retrace them.
+  var history by remember { mutableStateOf(listOf(TaskListPage.TODAY)) }
+  val shown=history.last()
+  val burndown=shown==TaskListPage.BURNDOWN
+  // Burndown covers the list it was opened from, which keeps that list's search and scroll.
+  val page=history.last {it!=TaskListPage.BURNDOWN}
   val isToday=page==TaskListPage.TODAY
-  var burndown by remember { mutableStateOf(false) }
+  var viewMenu by remember { mutableStateOf(false) }
   var selectedId by remember { mutableStateOf<String?>(null) }
   var occurrenceId by remember { mutableStateOf<String?>(null) }
   var editor by remember { mutableStateOf(false) }
@@ -213,7 +221,8 @@ private val SystemDueTodayClock = DueTodayClock(ZonedDateTime::now) {delay(it.co
   var checklistUndo by remember(day,page,query) {mutableStateOf<ChecklistUndo?>(null)}
   fun leaveSearchInput() {focusSearch=false;focusManager.clearFocus();keyboardController?.hide()}
   fun closeSearch() {leaveSearchInput();view.searchOpen=false;view.search("")}
-  fun showPage(value: TaskListPage) {leaveSearchInput();page=value}
+  fun showPage(value: TaskListPage) {leaveSearchInput();if(value!=history.last()) history=history+value}
+  fun previousPage() {leaveSearchInput();history=history.dropLast(1)}
   val task=data?.tasks?.find { it.id==selectedId }
   fun open(id: String, occurrence: String?=null) {leaveSearchInput();selectedId=id;occurrenceId=occurrence}
   fun edit(value: Task?) {
@@ -233,8 +242,12 @@ private val SystemDueTodayClock = DueTodayClock(ZonedDateTime::now) {delay(it.co
    if(originalDraft!=null && draft!=originalDraft) discardChanges=true
    else { if(original==null) actions.onFinishCreateEditor();closeEditor() }
   }
-  BackHandler(enabled=burndown || editor || selectedId!=null || !isToday || view.searchOpen || expanded.value) {
-   if(burndown) burndown=false else if(editor || selectedId!=null) back() else if(!isToday) showPage(TaskListPage.TODAY) else if(view.searchOpen) closeSearch() else expanded.value=false
+  BackHandler(enabled=history.size>1 || editor || selectedId!=null || view.searchOpen || expanded.value) {
+   if(editor || selectedId!=null) back()
+   else if(shown==TaskListPage.TODAY && view.searchOpen) closeSearch()
+   else if(history.size>1) previousPage()
+   else if(view.searchOpen) closeSearch()
+   else expanded.value=false
   }
   LaunchedEffect(data,pendingCreate,state.savedTaskId) {
    val expectedWindow=draft.completionWindow.takeIf {draft.canUseCompletionWindow}
@@ -264,15 +277,9 @@ private val SystemDueTodayClock = DueTodayClock(ZonedDateTime::now) {delay(it.co
   val pullState=rememberPullToRefreshState()
   val canRefresh=state.session!=null && !state.busy && !state.refreshing
   val appHeader: @Composable () -> Unit = {
-    val compact=maxWidth<300.dp+65.dp*LocalDensity.current.fontScale
+    val compact=maxWidth<220.dp+130.dp*LocalDensity.current.fontScale
     val taskActions: @Composable () -> Unit = {
      TooltipAction("Add task",writable && !burndown) {leaveSearchInput();edit(null)}
-     IconButton(onClick={leaveSearchInput();burndown=!burndown},enabled=burndown || data!=null,
-      colors=IconButtonDefaults.iconButtonColors(contentColor=Mint,containerColor=if(burndown) Focus else Color.Transparent),
-      modifier=Modifier.semantics { if(burndown) stateDescription="Open" }) {HeaderActionGlyph("Burndown")}
-     TooltipAction("All tasks",data!=null && !burndown,Modifier.semantics {if(!isToday) stateDescription="Open"}) {
-      showPage(if(isToday) TaskListPage.ALL else TaskListPage.TODAY)
-     }
      if(data!=null || burndown) IconButton(onClick={if(view.searchOpen) closeSearch() else {focusSearch=true;view.searchOpen=true}},
       enabled=!burndown,colors=IconButtonDefaults.iconButtonColors(contentColor=Mint)) {
       HeaderActionGlyph(if(view.searchOpen) "Close search" else "Open search")
@@ -281,8 +288,32 @@ private val SystemDueTodayClock = DueTodayClock(ZonedDateTime::now) {delay(it.co
     Column {
      Row(Modifier.fillMaxWidth().padding(start=if(compact) 8.dp else 12.dp,end=8.dp),verticalAlignment=Alignment.CenterVertically) {
       Icon(painterResource(R.drawable.ic_tasks),contentDescription=null,modifier=Modifier.size(40.dp),tint=Color.Unspecified)
-      Text("Tasks",style=MaterialTheme.typography.titleLarge,fontSize=24.sp,fontWeight=FontWeight.SemiBold,
-       maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.weight(1f))
+      Box(Modifier.weight(1f)) {
+       Row(Modifier.clip(RoundedCornerShape(8.dp))
+         .clickable(role=Role.DropdownList,onClickLabel="Change view") {leaveSearchInput();viewMenu=true}
+         .testTag("view-switcher").heightIn(min=48.dp).padding(horizontal=8.dp),
+        verticalAlignment=Alignment.CenterVertically) {
+        Text(shown.label,style=MaterialTheme.typography.titleLarge,fontSize=24.sp,
+         fontWeight=FontWeight.SemiBold,maxLines=1,overflow=TextOverflow.Ellipsis,
+         modifier=Modifier.weight(1f,fill=false))
+        Canvas(Modifier.padding(start=8.dp).size(12.dp,6.dp)) {
+         drawPath(Path().apply {
+          moveTo(0f,0f);lineTo(size.width,0f);lineTo(size.width/2,size.height);close()
+         },Mint)
+        }
+       }
+       DropdownMenu(expanded=viewMenu,onDismissRequest={viewMenu=false}) {
+        for(option in TaskListPage.entries) DropdownMenuItem(
+         text={Text(option.label)},
+         // The row's text already names the view, so the icon stays silent.
+         leadingIcon={Box(Modifier.clearAndSetSemantics {}) {HeaderActionGlyph(option.label)}},
+         onClick={viewMenu=false;showPage(option)},
+         enabled=option==TaskListPage.TODAY || data!=null,
+         colors=MenuDefaults.itemColors(leadingIconColor=Mint),
+         modifier=Modifier.background(if(option==shown) Focus else Color.Transparent)
+          .testTag("view-option-${option.label}").semantics {selected=option==shown})
+       }
+      }
       if(!compact) taskActions()
       IconButton(onClick=actions.onSettings,enabled=!state.busy) {
        Icon(painterResource(R.drawable.ic_settings_gear),contentDescription="Settings",tint=Mint)
@@ -296,12 +327,8 @@ private val SystemDueTodayClock = DueTodayClock(ZonedDateTime::now) {delay(it.co
    Column(Modifier.fillMaxSize()) {
     appHeader()
     if(burndown) {
-     BurndownPage(state, actions, origin=page.label, onBack={burndown=false})
+     BurndownPage(state, actions)
      return@Column
-    }
-    if(!isToday) TextButton(onClick={showPage(TaskListPage.TODAY)},modifier=Modifier.padding(start=8.dp)) {
-     Text("←  ",modifier=Modifier.clearAndSetSemantics {})
-     Text("Back to checklist")
     }
     key(page) {AnimatedVisibility(visible=view.searchOpen && data!=null,enter=expandVertically(expandFrom=Alignment.Top),exit=shrinkVertically(shrinkTowards=Alignment.Top)) {
      val focus=remember {FocusRequester()}
@@ -401,7 +428,6 @@ private val SystemDueTodayClock = DueTodayClock(ZonedDateTime::now) {delay(it.co
       val rows=catalogRows
       item(key="catalog-heading") {
        Row(Modifier.fillMaxWidth().padding(bottom=8.dp),verticalAlignment=Alignment.CenterVertically) {
-        Text("All tasks",style=MaterialTheme.typography.headlineLarge,modifier=Modifier.weight(1f).semantics {heading()})
         val noun=if(searching) (if(rows.size==1) "match" else "matches") else (if(rows.size==1) "task" else "tasks")
         Text("${rows.size} $noun",color=Muted,style=MaterialTheme.typography.bodySmall)
        }
@@ -413,6 +439,7 @@ private val SystemDueTodayClock = DueTodayClock(ZonedDateTime::now) {delay(it.co
        TaskRow(item.title,highlights,"$label · $date ${item.startDate}") {open(item.id)}
       }
      }
+     TaskListPage.BURNDOWN -> Unit // Returned above.
     }
     }
     PullToRefreshDefaults.Indicator(state=pullState,isRefreshing=state.refreshing,
@@ -469,6 +496,10 @@ private val SystemDueTodayClock = DueTodayClock(ZonedDateTime::now) {delay(it.co
   fun point(x: Float,y: Float)=Offset(size.width*x,size.height*y)
   fun line(x: Float,y: Float,x2: Float,y2: Float)=drawLine(color,point(x,y),point(x2,y2),2.dp.toPx())
   when(label) {
+   "Today" -> {
+    for(y in listOf(.24f,.5f)) {line(.14f,y,.21f,y+.07f);line(.21f,y+.07f,.34f,y-.08f)}
+    for(y in listOf(.24f,.5f,.76f)) line(.48f,y,.84f,y)
+   }
    "Add task" -> {line(.5f,.2f,.5f,.8f);line(.2f,.5f,.8f,.5f)}
    "All tasks" -> for(y in listOf(.24f,.5f,.76f)) {drawCircle(color,1.2.dp.toPx(),point(.2f,y));line(.36f,y,.84f,y)}
    "Burndown" -> {

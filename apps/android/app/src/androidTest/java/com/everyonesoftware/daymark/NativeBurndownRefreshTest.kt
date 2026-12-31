@@ -26,7 +26,7 @@ class NativeBurndownRefreshTest {
   compose.runOnUiThread {model=TasksViewModel(compose.activity.application,records);model.refresh()}
   compose.setContent {val state by model.state.collectAsState();TasksTheme {TasksApp(state,model.actions)}}
   await {model.state.value.snapshot.online}
-  compose.onNodeWithContentDescription("Burndown").performClick()
+  compose.showView("Burndown")
   awaitMetric(8)
   return model
  }

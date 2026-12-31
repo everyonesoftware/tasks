@@ -20,23 +20,22 @@ class BurndownScreenTest {
  @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
  private val session = Session("https://tasks.example.test", "first", "first-token")
  private val snapshot = Snapshot(DayState(LocalDate.now().toString(), emptyList(), emptyList(), emptyList(), 0, 0), true)
- private fun launchChart() = compose.onNodeWithContentDescription("Burndown").assertIsEnabled().performClick()
+ private fun launchChart() = compose.showView("Burndown")
  private fun show(text: String) = compose.onNodeWithText(text).performScrollTo().assertIsDisplayed()
  private val history = BurndownHistory(1_798_054_800_000, 1_798_058_400_000, 1_798_055_700_000, listOf(
   BurndownPoint(1_798_055_700_000, 8, "baseline"), BurndownPoint(1_798_056_600_000, 7, "completed"),
   BurndownPoint(1_798_058_400_000, 7, "now")
  ))
 
- @Test fun chartActionSitsAfterAddAndBackReturnsToTheSameTodaySearch() {
+ @Test fun headerKeepsAddBeforeSearchAndBackReturnsToTheSameTodaySearch() {
   compose.setContent { TasksTheme { TasksApp(UiState(snapshot=snapshot, session=session), Actions()) } }
   val add = compose.onNodeWithContentDescription("Add task").getUnclippedBoundsInRoot()
-  val chart = compose.onNodeWithContentDescription("Burndown").getUnclippedBoundsInRoot()
   val search = compose.onNodeWithContentDescription("Open search").getUnclippedBoundsInRoot()
-  check(add.right <= chart.left && chart.right <= search.left)
+  check(add.right <= search.left)
   fun assertBrandFits() {
    val layout = mutableListOf<TextLayoutResult>()
-   compose.onNodeWithText("Tasks").performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layout) }
-   check(layout.single().lineCount == 1 && !layout.single().hasVisualOverflow) { "The Tasks wordmark must fit on one line" }
+   compose.onNodeWithTag("view-switcher").performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layout) }
+   check(layout.single().lineCount == 1 && !layout.single().isLineEllipsized(0)) { "The view title must fit on one line" }
   }
   assertBrandFits()
   compose.onNodeWithContentDescription("Open search").performClick()
@@ -44,7 +43,7 @@ class BurndownScreenTest {
   launchChart()
   assertBrandFits()
   compose.onNodeWithText("How many tasks could you complete at any given time?").assertIsDisplayed()
-  compose.onNodeWithContentDescription("Back to Today").performClick()
+  compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
   compose.onNode(hasSetTextAction()).assertTextContains("keep this search")
  }
 

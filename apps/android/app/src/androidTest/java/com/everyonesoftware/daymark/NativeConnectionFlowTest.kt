@@ -62,7 +62,7 @@ class NativeConnectionFlowTest {
   compose.onNodeWithTag("password").performTextInput("fixture-password")
   compose.onNodeWithText("Sign in").performScrollTo().performClick()
   compose.waitUntil(20000) {compose.onAllNodesWithContentDescription("Open search").fetchSemanticsNodes().isNotEmpty()}
-  compose.onNodeWithContentDescription("Burndown").performClick()
+  compose.showView("Burndown")
   compose.waitUntil(5000) { fixture.requests.any { it.startsWith("GET /api/burndown?range=week&zone=") } }
   compose.waitUntil(5000) { compose.onAllNodesWithText("available now").fetchSemanticsNodes().isNotEmpty() }
   compose.onNode(hasText("8") and hasAnyAncestor(hasTestTag("burndown-metric"))).assertIsDisplayed()

@@ -53,7 +53,7 @@ private val ChartDate = DateTimeFormatter.ofPattern("MMM d", Locale.US)
 private val PointDate = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US)
 
 @Composable
-internal fun BurndownPage(state: UiState, actions: Actions, origin: String, onBack: () -> Unit) {
+internal fun BurndownPage(state: UiState, actions: Actions) {
  var range by remember { mutableStateOf(BurndownRange.WEEK) }
  var retry by remember { mutableIntStateOf(0) }
  val online = state.session != null && state.snapshot.online
@@ -64,11 +64,6 @@ internal fun BurndownPage(state: UiState, actions: Actions, origin: String, onBa
  val snapshotRevision by rememberUpdatedState(state.snapshotRevision)
  Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
   .verticalScroll(rememberScrollState()).padding(horizontal=16.dp, vertical=10.dp)) {
-  TextButton(onClick=onBack, modifier=Modifier.semantics { contentDescription="Back to $origin" }, contentPadding=PaddingValues(end=12.dp)) {
-   Text("←  $origin")
-  }
-  Text("Burndown", style=MaterialTheme.typography.headlineLarge.copy(fontFamily=FontFamily.Default, fontWeight=FontWeight.SemiBold),
-   modifier=Modifier.semantics { heading() })
   Text("How many tasks could you complete at any given time?", color=MaterialTheme.colorScheme.onSurfaceVariant,
    modifier=Modifier.padding(top=6.dp))
   Surface(Modifier.fillMaxWidth().padding(top=14.dp), shape=RoundedCornerShape(14.dp), color=ChartPanel, border=BorderStroke(1.dp,ChartBorder)) {
