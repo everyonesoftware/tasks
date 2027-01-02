@@ -1,6 +1,6 @@
 # Current downloads
 
-The root README and newest stable numeric Tasks release share a generated **Current downloads** table. Android and Windows are resolved independently from verified publications, not from GitHub Latest. Windows-only releases deliberately do not replace Android's Latest release. Unchanged installers retain their original URL, version and source identity; table refresh never rebuilds, copies or relabels binaries.
+The newest stable numeric Tasks release description carries a generated **Current downloads** table. The root README only links to the latest release, and CI never edits it. Android and Windows are resolved independently from verified publications, not from GitHub Latest. Windows-only releases deliberately do not replace Android's Latest release. Unchanged installers retain their original URL, version and source identity; table refresh never rebuilds, copies or relabels binaries.
 
 ## Published inventory
 
@@ -20,27 +20,25 @@ With authenticated `gh` and a full checkout:
 node scripts/current-downloads.mjs --repository everyonesoftware/tasks --output-directory "$TMPDIR/tasks-download-preview"
 ```
 
-Review the generated README, release notes and inventory. Preview writes only local artifacts and preserves local README prose outside `<!-- current-downloads:start -->` / `<!-- current-downloads:end -->`. It does not commit, push, edit GitHub or publish binaries.
+Review the generated release notes and inventory. Preview writes only local artifacts.
 
 ## Automated refresh
 
-The existing serialized `publish.yml` release job refreshes the table after successful selected-platform publication. It also runs on docs-only/no-native-change runs to repair stale tables, without creating a new native release. Only the binary publication step requires changed native artifacts. There is no additional push workflow. The container retains its existing independent build policy.
+The existing serialized `publish.yml` release job refreshes the release table after successful selected-platform publication. It also runs on docs-only/no-native-change runs to repair stale tables, without creating a new native release. Only the binary publication step requires changed native artifacts. There is no additional push workflow. The container retains its existing independent build policy.
 
-The job uses the repository `GITHUB_TOKEN`; generated README commits therefore do not recursively start push workflows. Branch protection must allow the Contents API update; rejected writes fail visibly. Other active main publication runs cause a conservative deferral, retried by a later run.
-
-A live refresh needs separate authorization because it edits a release description and commits the default-branch README:
+A live refresh needs separate authorization because it edits a release description:
 
 ```sh
 node scripts/current-downloads.mjs --repository everyonesoftware/tasks --publish --output-directory "$TMPDIR/tasks-download-publish"
 ```
 
-Do not use `--publish` for previews. A personal token's README commit can trigger CI. Local changes take effect only after an authorized commit/push.
+Do not use `--publish` for previews. Local changes take effect only after an authorized commit/push.
 
 ## Preservation and concurrency
 
-Only managed blocks are changed; surrounding prose, release titles, assets, tags and Latest policy are preserved. README writes use the current Contents API blob SHA as an optimistic precondition. Release descriptions are re-read before PATCH; external writes are read back and idempotent reruns avoid unnecessary writes.
+Only managed blocks are changed; surrounding prose, release titles, assets, tags and Latest policy are preserved. Release descriptions are re-read before PATCH; external writes are read back and idempotent reruns avoid unnecessary writes.
 
-All automated writers must share the `publish-main` serialization boundary. Do not run a manual refresh alongside CI, or manually edit release descriptions during refresh. Release-body GET/PATCH is not atomic against a human edit between requests: observable edits are rejected, but the API does not provide the same blob-SHA precondition as README writes. A later repair cannot recover an undetected overlapping manual edit.
+All automated writers must share the `publish-main` serialization boundary. Do not run a manual refresh alongside CI, or manually edit release descriptions during refresh. Release-body GET/PATCH is not atomic against a human edit between requests: observable edits are rejected, but the API offers no write precondition. A later repair cannot recover an undetected overlapping manual edit.
 
 ## Validation
 

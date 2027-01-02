@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, readFileSync, rmSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
@@ -22,21 +22,17 @@ function fixture(t, { versionedWindows = false } = {}) {
     return { release: { id: number, tag_name: `v${number}`, target_commitish: sha, draft: false, prerelease: false, body: `Original notes ${number}\n` }, platform, assets, metadata };
   };
   const publications = [publication(1, 'android', commit(1)), publication(2, 'windows', commit(2))];
-  let readme = '# Tasks\n\nKeep this prose.\n', readmeSha = 'c'.repeat(40);
   const calls = [], writes = [];
-  const state = { root, repository, publications, calls, writes, override: () => undefined, get readme() { return readme; } };
+  const state = { root, repository, publications, calls, writes, override: () => undefined };
   state.api = (path, options = {}) => {
     calls.push({ path, options });
     const injected = state.override(path, options); if (injected !== undefined) return injected;
     if (options.method) {
       writes.push({ path, ...options });
-      if (path === 'contents/README.md') { assert.equal(options.data.sha, readmeSha); readme = Buffer.from(options.data.content, 'base64').toString(); readmeSha = 'd'.repeat(40); }
-      else publications.find(p => path === `releases/${p.release.id}`).release.body = options.data.body;
+      publications.find(p => path === `releases/${p.release.id}`).release.body = options.data.body;
       return {};
     }
-    if (path === '') return { default_branch: 'main' };
     if (path.startsWith('actions/runs?')) return { workflow_runs: [] };
-    if (path.startsWith('contents/README.md?')) return { encoding: 'base64', content: Buffer.from(readme).toString('base64'), sha: readmeSha };
     if (path === 'releases?per_page=100&page=1') return structuredClone(publications.map(p => p.release));
     for (const p of publications) {
       if (path === `releases/${p.release.id}`) return structuredClone(p.release);
@@ -51,7 +47,7 @@ function fixture(t, { versionedWindows = false } = {}) {
   return state;
 }
 
-test('preview resolves split platform releases with verified legacy Android metadata and preserves prose', async t => {
+test('preview resolves split platform releases with verified legacy Android metadata and preserves notes', async t => {
   const { refreshDownloads } = await subject(), f = fixture(t);
   const result = refreshDownloads(f);
   assert.equal(result.inventory.android.tag, 'v1');
@@ -59,9 +55,8 @@ test('preview resolves split platform releases with verified legacy Android meta
   assert.equal(result.inventory.windows.version, '0.1.2');
   assert.match(result.inventory.windows.url, /\/v2\/TasksWindows-win-x64-Setup\.exe$/);
   assert.equal(result.tag, 'v2');
-  assert.match(result.readme, /Keep this prose/);
   assert.match(result.releaseNotes, /Original notes 2/);
-  assert.ok(result.readme.includes(result.table)); assert.ok(result.releaseNotes.includes(result.table));
+  assert.ok(result.releaseNotes.includes(result.table));
   assert.match(result.table, /Unsigned/); assert.match(result.table, /release key/);
   assert.match(result.table, /https:\/\/github.com\/fixture\/tasks\/blob\/main\/docs\/docker-deployment.md/);
   assert.equal(f.writes.length, 0);
@@ -85,7 +80,7 @@ test('preview links the versioned Windows installer and its checksum at their ac
   const url = `https://github.com/${f.repository}/releases/download/v2/TasksWindows-0.1.2-win-x64-Setup.exe`;
   assert.equal(result.inventory.windows?.url, url);
   assert.equal(result.inventory.windows?.checksum, url + '.sha256');
-  for (const text of [result.readme, result.releaseNotes]) {
+  for (const text of [result.releaseNotes]) {
     assert.ok(text.includes(`](${url}.sha256)`));
     assert.match(text.slice(0, text.indexOf(url)), /existing install.*--installto.*manual-update-of-a-velopack-installation/i);
   }
@@ -113,14 +108,11 @@ test('publication discovery rejects malformed identity, metadata, checksums and 
   }
 });
 
-test('publish preserves prose, uses Contents SHA and exact target readbacks, then is a no-op', async t => {
+test('publish writes only the release notes, reads them back, then is a no-op', async t => {
   const { refreshDownloads } = await subject(), f = fixture(t);
   const result = refreshDownloads({ ...f, publish: true });
   assert.equal(result.published, true);
-  assert.deepEqual(f.writes.map(w => [w.path, w.method]), [['releases/2', 'PATCH'], ['contents/README.md', 'PUT']]);
-  assert.equal(f.writes[1].data.sha, 'c'.repeat(40));
-  assert.equal(f.writes[1].data.branch, 'main');
-  assert.equal(f.readme, result.readme);
+  assert.deepEqual(f.writes.map(w => [w.path, w.method]), [['releases/2', 'PATCH']]);
   assert.equal(f.publications[1].release.body, result.releaseNotes);
   assert.equal(f.publications[0].release.body, 'Original notes 1\n');
   assert.ok(f.calls.findLastIndex(c => c.path === 'releases/2' && !c.options.method) > f.calls.findIndex(c => c.options.method === 'PATCH'));
@@ -152,16 +144,8 @@ test('publish rejects observable note edits and target identity races before wri
   }
 });
 
-test('publish rejects a concurrently edited README before touching release notes', async t => {
-  const { refreshDownloads } = await subject(), f = fixture(t); let reads = 0;
-  f.override = path => path.startsWith('contents/README.md?') && ++reads === 2 ? { encoding: 'base64', sha: 'f'.repeat(40), content: Buffer.from('# Tasks\nHuman edit\n').toString('base64') } : undefined;
-  assert.throws(() => refreshDownloads({ ...f, publish: true }), /README changed/);
-  assert.equal(f.writes.length, 0);
-});
-
 test('CLI creates local preview artifacts with bounded read-only gh calls', async t => {
   const { main } = await subject(), f = fixture(t), directory = join(f.root, 'preview');
-  writeFileSync(join(f.root, 'README.md'), '# Tasks\nLocal prose\n');
   const run = (command, args, options) => {
     assert.equal(command, 'gh'); assert.equal(args[0], 'api');
     assert.ok(!args.includes('--method')); assert.ok(!args.includes('--paginate'));
@@ -170,8 +154,7 @@ test('CLI creates local preview artifacts with bounded read-only gh calls', asyn
     return typeof value === 'string' ? value : JSON.stringify(value);
   };
   const result = main(['--repository', f.repository, '--output-directory', directory], { root: f.root, run, output: () => {}, env: {} });
-  assert.equal(readFileSync(join(directory, 'README.md'), 'utf8'), result.readme);
-  assert.match(result.readme, /Local prose/);
+  assert.equal(existsSync(join(directory, 'README.md')), false);
   assert.equal(readFileSync(join(directory, 'release-notes.md'), 'utf8'), result.releaseNotes);
   assert.deepEqual(JSON.parse(readFileSync(join(directory, 'downloads.json'), 'utf8')), result.inventory);
   for (const args of [[], ['--repository', '../bad'], ['--repository', f.repository], ['--repository', f.repository, '--publish', '--publish']]) assert.throws(() => main(args, { run }), /Usage|repository|output-directory/);
@@ -183,22 +166,19 @@ test('markers replace only owned blocks and reject ambiguity', async () => {
   const start = '<!-- current-downloads:start -->', end = '<!-- current-downloads:end -->';
   assert.equal(replaceDownloads(`before\n${start}\nold\n${end}\nafter`, 'new'), `before\n${start}\nnew\n${end}\nafter`);
   for (const text of [start, end, end + start, start + start + end, start + end + end]) assert.throws(() => replaceDownloads(text, 'new'), /Malformed/);
-  assert.throws(() => replaceDownloads('no title', 'new', { readme: true }), /title/);
 });
 
 test('publish detects newest release races, malformed markers and failed write readbacks', async t => {
   const { refreshDownloads } = await subject();
-  for (const scenario of ['newest', 'release-readback', 'readme-readback', 'release-markers', 'readme-markers']) {
+  for (const scenario of ['newest', 'release-readback', 'release-markers']) {
     const f = fixture(t); let reads = 0;
     f.override = (path, options) => {
       if (scenario === 'newest' && path === 'releases?per_page=100&page=1' && ++reads === 2) return [];
       if (scenario === 'release-readback' && path === 'releases/2' && !options.method && ++reads === 3) return { ...f.publications[1].release, body: 'write disappeared' };
-      if (scenario === 'readme-readback' && path.startsWith('contents/README.md?') && ++reads === 3) return { encoding: 'base64', sha: 'f'.repeat(40), content: Buffer.from('# Tasks\nwrite disappeared').toString('base64') };
       if (scenario === 'release-markers' && path === 'releases/2' && !options.method) return { ...f.publications[1].release, body: '<!-- current-downloads:end -->' };
-      if (scenario === 'readme-markers' && path.startsWith('contents/README.md?')) return { encoding: 'base64', sha: 'c'.repeat(40), content: Buffer.from('# Tasks\n<!-- current-downloads:start -->').toString('base64') };
     };
     assert.throws(() => refreshDownloads({ ...f, publish: true }), /changed|readback mismatch|Malformed/i);
-    if (['newest', 'release-markers', 'readme-markers'].includes(scenario)) assert.equal(f.writes.length, 0);
+    if (['newest', 'release-markers'].includes(scenario)) assert.equal(f.writes.length, 0);
   }
 });
 
@@ -234,7 +214,7 @@ test('primary Tasks metadata wins over legacy metadata and malformed primary can
   assert.throws(() => collectDownloads(f), /metadata/);
 });
 
-test('CLI publish uses explicit gh write payloads and readbacks without changing local README', async t => {
+test('CLI publish uses explicit gh write payloads and readbacks without changing any README', async t => {
   const { main } = await subject(), f = fixture(t), directory = join(f.root, 'publish-preview');
   writeFileSync(join(f.root, 'README.md'), '# Local checkout\nKeep local\n');
   const run = (command, args, options) => {
@@ -246,7 +226,7 @@ test('CLI publish uses explicit gh write payloads and readbacks without changing
   };
   const result = main(['--repository', f.repository, '--output-directory', directory, '--publish'], { root: f.root, run, env: { GITHUB_RUN_ID: '77' }, output: () => {} });
   assert.equal(result.published, true);
-  assert.equal(f.writes.length, 2);
-  assert.equal(readFileSync(join(directory, 'README.md'), 'utf8'), result.readme);
+  assert.equal(f.writes.length, 1);
+  assert.equal(existsSync(join(directory, 'README.md')), false);
   assert.equal(readFileSync(join(f.root, 'README.md'), 'utf8'), '# Local checkout\nKeep local\n');
 });

@@ -355,7 +355,7 @@ jobs:
           done
           echo "Published $tag: Android selected=$BUILD_ANDROID, Windows selected=$BUILD_WINDOWS; build $DAYMARK_VERSION ($GITHUB_SHA). Unchanged outputs remain in their original releases." >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Refresh current download tables
+      - name: Refresh release download table
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: node scripts/current-downloads.mjs --repository "$GITHUB_REPOSITORY" --publish --output-directory "$RUNNER_TEMP/tasks-downloads"

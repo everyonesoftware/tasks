@@ -1,26 +1,12 @@
 # Tasks
 
-<!-- current-downloads:start -->
-## Current downloads
+## Downloads
 
-Each platform keeps its newest verified manifest-backed publication; versions may differ.
-
-**Updating an existing installation on Windows?** If it is outside the default folder, pass `--installto` to avoid a second copy. [Manual update instructions](https://github.com/everyonesoftware/tasks/blob/main/apps/windows/README.md#manual-update-of-a-velopack-installation).
-
-| Platform | Version | Download | Status |
-| --- | --- | --- | --- |
-| Windows x64 | 0.1.101 | [Installer (.exe)](https://github.com/everyonesoftware/tasks/releases/download/v101/TasksWindows-0.1.101-win-x64-Setup.exe) · [SHA-256](https://github.com/everyonesoftware/tasks/releases/download/v101/TasksWindows-0.1.101-win-x64-Setup.exe.sha256) | Unsigned; Windows may show an unknown-publisher/SmartScreen warning. |
-| Android | 0.1.101 | [APK](https://github.com/everyonesoftware/tasks/releases/download/v101/Tasks-0.1.101.apk) · [SHA-256](https://github.com/everyonesoftware/tasks/releases/download/v101/SHA256SUMS) | Signed with the Tasks release key. |
-| Web / server | — | [Deployment documentation](https://github.com/everyonesoftware/tasks/blob/main/docs/docker-deployment.md) | Self-hosted together; no standalone web installer. |
-
-Verify SHA-256 checksums before installation. Unchanged platforms retain their original release, version and source identity. This table is not an in-app update feed.
-<!-- current-downloads:end -->
+[Latest release](https://github.com/everyonesoftware/tasks/releases/latest)
 
 A personal task app for Web, Android, and Windows, with a checklist that groups started tasks by when they’re due.
 
 Tasks is the new product name for Daymark, not a new installation identity. Existing databases, Android app ID/signing identity, sessions and `DAYMARK_*` configuration names stay unchanged; see [Rebranding and compatibility](docs/rebranding.md).
-
-The download tables refresh automatically from verified platform publications; see [download discovery and release-note automation](docs/CURRENT-DOWNLOADS.md).
 
 ## Scope
 

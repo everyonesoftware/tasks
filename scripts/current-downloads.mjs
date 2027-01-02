@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { inventory, baseline } from './selective-builds.mjs';
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { writeFileSync, mkdirSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -70,7 +70,7 @@ export function renderDownloads({ repository, android, windows }) {
     'Verify SHA-256 checksums before installation. Unchanged platforms retain their original release, version and source identity. This table is not an in-app update feed.'
   ].join('\n');
 }
-export function replaceDownloads(text, table, { readme = false } = {}) {
+export function replaceDownloads(text, table) {
   const start = '<!-- current-downloads:start -->', end = '<!-- current-downloads:end -->';
   const starts = text.split(start).length - 1, ends = text.split(end).length - 1;
   const block = `${start}\n${table}\n${end}`;
@@ -78,18 +78,7 @@ export function replaceDownloads(text, table, { readme = false } = {}) {
     if (starts !== 1 || ends !== 1 || text.indexOf(end) < text.indexOf(start)) throw Error('Malformed current-downloads markers.');
     return text.slice(0, text.indexOf(start)) + block + text.slice(text.indexOf(end) + end.length);
   }
-  if (readme) {
-    const heading = /^# [^\n]+\n/.exec(text);
-    if (!heading) throw Error('README must start with a title.');
-    return heading[0] + '\n' + block + '\n\n' + text.slice(heading[0].length);
-  }
   return block + (text ? '\n\n' + text : '\n');
-}
-function decodeReadme(value) {
-  if (value?.encoding !== 'base64' || typeof value.content !== 'string' || !/^[a-f0-9]{40}$/.test(value.sha)) throw Error('Invalid README content.');
-  const canonical = value.content.replace(/[\r\n]/g, ''), bytes = Buffer.from(canonical, 'base64'), text = bytes.toString('utf8');
-  if (bytes.toString('base64') !== canonical || !Buffer.from(text).equals(bytes)) throw Error('Invalid README base64/UTF-8 content.');
-  return text;
 }
 function otherPublishers(api, currentRunId) {
   for (let page = 1; page <= 5; page++) {
@@ -100,7 +89,7 @@ function otherPublishers(api, currentRunId) {
   }
   throw Error('Actions inventory exceeds bounded lookup.');
 }
-export function refreshDownloads({ repository, api: publicApi, root = defaultRoot, localReadme, publish = false, currentRunId = process.env.GITHUB_RUN_ID ?? '' }) {
+export function refreshDownloads({ repository, api: publicApi, root = defaultRoot, publish = false, currentRunId = process.env.GITHUB_RUN_ID ?? '' }) {
   validateRepository(repository);
   let reads = 0;
   const api = (path, options = {}) => {
@@ -123,18 +112,11 @@ export function refreshDownloads({ repository, api: publicApi, root = defaultRoo
     try { git(root, 'merge-base', '--is-ancestor', object.sha, 'HEAD'); } catch { throw Error('Release target source is not an ancestor of HEAD.'); }
   };
   if (target) checkTarget(target);
-  const branch = api('').default_branch;
-  if (typeof branch !== 'string' || !branch || /[\r\n\0]/.test(branch)) throw Error('Invalid default branch.');
-  const readmePath = `contents/README.md?ref=${encodeURIComponent(branch)}`;
-  const original = api(readmePath), remoteReadme = decodeReadme(original);
   const table = renderDownloads(downloads);
-  const readme = replaceDownloads(publish ? remoteReadme : localReadme ?? remoteReadme, table, { readme: true });
   const releaseNotes = target ? replaceDownloads(target.body ?? '', table) : null;
   if (publish) {
     if (otherPublishers(api, currentRunId)) return { deferred: true };
     if (stableInventory(api)[0]?.id !== newest?.id) throw Error('Newest stable release changed; retry refresh.');
-    const freshReadme = api(readmePath);
-    if (freshReadme.sha !== original.sha || decodeReadme(freshReadme) !== remoteReadme) throw Error('README changed; retry refresh.');
     if (target) {
       const fresh = api(`releases/${target.id}`);
       checkTarget(fresh);
@@ -146,10 +128,8 @@ export function refreshDownloads({ repository, api: publicApi, root = defaultRoo
       checkTarget(verified);
       if (verified.body !== releaseNotes) throw Error('Release readback mismatch.');
     }
-    if (readme !== remoteReadme) api('contents/README.md', { method: 'PUT', data: { message: 'docs: refresh current platform downloads', branch, sha: original.sha, content: Buffer.from(readme).toString('base64') } });
-    if (decodeReadme(api(readmePath)) !== readme) throw Error('README readback mismatch.');
   }
-  return { inventory: downloads, table, readme, releaseNotes, tag: target?.tag_name ?? null, published: publish };
+  return { inventory: downloads, table, releaseNotes, tag: target?.tag_name ?? null, published: publish };
 }
 
 export function main(argv = process.argv.slice(2), { root = defaultRoot, env = process.env, run = execFileSync, output = console.log } = {}) {
@@ -174,10 +154,9 @@ export function main(argv = process.argv.slice(2), { root = defaultRoot, env = p
     const raw = run('gh', args, { encoding: 'utf8', shell: false, timeout: 30_000, maxBuffer: 1024 * 1024, stdio: ['pipe', 'pipe', 'pipe'], ...(method ? { input: JSON.stringify(data) } : {}) });
     return binaryText ? raw : JSON.parse(raw.replace(/^\uFEFF/, ''));
   };
-  const result = refreshDownloads({ repository, api, root, publish: Boolean(options['--publish']), currentRunId: env.GITHUB_RUN_ID ?? '', localReadme: options['--publish'] ? undefined : readFileSync(join(root, 'README.md'), 'utf8') });
+  const result = refreshDownloads({ repository, api, root, publish: Boolean(options['--publish']), currentRunId: env.GITHUB_RUN_ID ?? '' });
   if (!result.deferred) {
     const directory = resolve(options['--output-directory']); mkdirSync(directory, { recursive: true });
-    writeFileSync(join(directory, 'README.md'), result.readme);
     writeFileSync(join(directory, 'release-notes.md'), result.releaseNotes ?? '');
     writeFileSync(join(directory, 'downloads.json'), JSON.stringify(result.inventory, null, 2) + '\n');
   }
