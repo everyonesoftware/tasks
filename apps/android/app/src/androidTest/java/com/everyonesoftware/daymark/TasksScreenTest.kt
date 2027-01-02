@@ -43,7 +43,6 @@ class TasksScreenTest {
  private fun finishBy(day: String)=compose.onNodeWithContentDescription("Finish by, ${LocalDate.parse(day).format(DateTimeFormatter.ofPattern("MMM d, uuuu",Locale.US))}, End of day")
  private fun openSearch() {compose.onNodeWithContentDescription("Open search").performClick()}
  private fun allTasks() = compose.showView("All tasks")
- private fun switcher() = compose.onNodeWithTag("view-switcher")
  private fun addTask() = compose.onNodeWithContentDescription("Add task")
  private fun completedHeader() = compose.onNode(hasText("Completed today") and hasClickAction())
  private fun openCompleted() {
@@ -54,11 +53,11 @@ class TasksScreenTest {
  private fun noLegacyFields() {
   listOf("Category","Priority","Description","Notes","Hidden legacy notes","Private category","Next due date").forEach {compose.onNodeWithText(it,substring=true).assertDoesNotExist()}
  }
- @Test fun allTasksReplacesTheTabsAndReturnsToTheChecklist() {
+ @Test fun allTasksTabShowsTheCatalogAndBackReturnsToTheChecklist() {
   compose.setContent {TasksTheme {TasksScreen(ui(fixture()),Actions())}}
   compose.onNodeWithText("Nothing due today").assertIsDisplayed()
   allTasks()
-  switcher().assertTextEquals("All tasks")
+  compose.assertView("All tasks")
   compose.onNodeWithText("No tasks yet").assertIsDisplayed()
   back()
   compose.onNodeWithText("Nothing due today").assertIsDisplayed()
@@ -74,17 +73,24 @@ class TasksScreenTest {
  @Test fun backRetracesEveryViewInTheOrderItWasShown() {
   compose.setContent {TasksTheme {TasksScreen(ui(fixture()),Actions())}}
   fun handlesBack()=compose.runOnIdle {compose.activity.onBackPressedDispatcher.hasEnabledCallbacks()}
-  switcher().assertTextEquals("Today")
+  compose.assertView("Today")
   assertFalse(handlesBack())
   for(view in listOf("All tasks","Burndown","Today")) {
-   compose.showView(view);switcher().assertTextEquals(view)
+   compose.showView(view);compose.assertView(view)
   }
   compose.showView("Today") // Picking the view already shown adds nothing to retrace.
   for(view in listOf("Burndown","All tasks","Today")) {
-   back();switcher().assertTextEquals(view)
+   back();compose.assertView(view)
   }
   assertFalse(handlesBack())
   compose.onNodeWithText("Back to checklist").assertDoesNotExist()
+ }
+ @Test fun tabBarStaysOffTaskDetails() {
+  val task=task()
+  compose.setContent {TasksTheme {TasksScreen(ui(fixture(listOf(task),listOf(occurrence(task)))),Actions())}}
+  compose.onNodeWithText(task.title).performClick()
+  compose.onNodeWithText("Task details").assertIsDisplayed()
+  compose.onNodeWithTag("view-tab-Today").assertDoesNotExist()
  }
  @Test fun allTasksListsSavedTasksAlphabeticallyAndKeepsItsSearchThroughDetails() {
   val start=LocalDate.now().plusWeeks(3).toString()
@@ -458,7 +464,8 @@ class TasksScreenTest {
  @Test fun todayShellUsesOneSettingsGearWithoutTheOldHeadingOrFocusActions() {
   val task=task();var opened=false
   compose.setContent {TasksTheme {TasksScreen(ui(fixture(listOf(task),listOf(occurrence(task)))),Actions(onSettings={opened=true}))}}
-  val title=switcher().assertIsDisplayed().assertTextEquals("Today")
+  val title=compose.onNodeWithText("Tasks").assertIsDisplayed()
+  compose.assertView("Today")
   val settings=compose.onNodeWithContentDescription("Settings").assertIsDisplayed()
   val add=compose.onNodeWithContentDescription("Add task").assertIsDisplayed()
   val toggle=compose.onNodeWithContentDescription("Open search").assertIsDisplayed()
@@ -471,6 +478,10 @@ class TasksScreenTest {
   val search=compose.onNodeWithText("Find a task").assertIsDisplayed()
   assertTrue(title.getUnclippedBoundsInRoot().right < settings.getUnclippedBoundsInRoot().left)
   assertTrue(title.getUnclippedBoundsInRoot().bottom <= search.getUnclippedBoundsInRoot().top)
+  for(view in listOf("Today","All tasks","Burndown")) {
+   val tab=compose.onNodeWithTag("view-tab-$view").assertIsDisplayed().assertIsEnabled()
+   assertTrue(search.getUnclippedBoundsInRoot().bottom < tab.getUnclippedBoundsInRoot().top)
+  }
   compose.onNodeWithText("Settings").assertDoesNotExist()
   compose.onNodeWithText("One thing at a time.").assertDoesNotExist()
   compose.onNodeWithText("Focus").assertDoesNotExist()
@@ -666,7 +677,7 @@ class TasksScreenTest {
   compose.onNode(hasScrollAction()).performScrollToNode(hasText("Completed today"))
   val banner=compose.onNodeWithText("Done: Walk").assertIsDisplayed()
   allTasks()
-  switcher().assertTextEquals("All tasks")
+  compose.assertView("All tasks")
   banner.assertDoesNotExist()
  }
 
@@ -689,7 +700,7 @@ class TasksScreenTest {
   compose.onNodeWithText("Discard").performClick()
   compose.onNodeWithText("Task details").assertExists()
   back()
-  switcher().assertTextEquals("All tasks")
+  compose.assertView("All tasks")
   compose.runOnIdle {assertEquals(0,saves)}
  }
  @Test fun confirmedSaveReturnsToRefreshedDetailsPreservingHiddenFieldsAndAnchor() {
@@ -739,7 +750,7 @@ class TasksScreenTest {
   finishBy(future.dueDate).assertExists()
   compose.onNodeWithText("Undo completion").assertDoesNotExist()
   compose.onNodeWithText("Mark done").assertDoesNotExist()
-  back();switcher().assertTextEquals("All tasks")
+  back();compose.assertView("All tasks")
  }
  @Test fun futureDetailsCannotCompleteEarlyAndReturnToAllTasks() {
   val task=task().copy(repeat="daily",interval=1,startDate=LocalDate.now().plusDays(2).toString());val future=occurrence(task,due=task.startDate)
@@ -753,7 +764,7 @@ class TasksScreenTest {
   compose.onNodeWithText("Mark done").assertDoesNotExist()
   openEdit();compose.onNodeWithText("Cancel").performClick()
   back()
-  switcher().assertTextEquals("All tasks")
+  compose.assertView("All tasks")
  }
  @Test fun completedRowsOpenDetailsWithRealHistoryAndUndoOnly() {
   val task=task();val item=occurrence(task,true);var undone: Occurrence?=null

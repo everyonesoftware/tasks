@@ -50,6 +50,18 @@ class NativeConnectionFlowTest {
   compose.onNodeWithText("Fixture task").assertDoesNotExist()
   assertNull(ProtectedSessionVault(AndroidRecords(context),KeystoreTokenCipher()).load())
  }
+ @Test fun tabBarMakesRoomForTheKeyboard() {
+  compose.onNodeWithTag("server").performTextInput(fixture.endpoint)
+  compose.onNodeWithTag("username").performTextInput("fixture")
+  compose.onNodeWithTag("password").performTextInput("fixture-password")
+  compose.onNodeWithText("Sign in").performScrollTo().performClick()
+  fun tabs()=compose.onAllNodesWithTag("view-tab-Today").fetchSemanticsNodes().size
+  compose.waitUntil(20000) {tabs()==1}
+  compose.onNodeWithContentDescription("Open search").performClick()
+  compose.waitUntil(10000) {tabs()==0}
+  compose.onNodeWithContentDescription("Close search").performClick()
+  compose.waitUntil(10000) {tabs()==1}
+ }
  @Test fun keystoreUsesRandomIvAndTamperingFailsClosed() {
   val cipher=KeystoreTokenCipher();val first=cipher.encrypt("test-token");val second=cipher.encrypt("test-token")
   assertNotEquals(first,second);assertEquals("test-token",cipher.decrypt(first))

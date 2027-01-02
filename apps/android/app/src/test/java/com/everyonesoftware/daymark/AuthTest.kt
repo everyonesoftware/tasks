@@ -9,8 +9,8 @@ class AuthTest {
   try {
    val manager=ConnectionManager(vault, AuthApi())
    assertNull(manager.session)
-   server.enqueue(MockResponse().setBody("""{"token":"secret","username":"Alice","expiresAt":"2027-01-01T00:00:00Z"}"""))
-   server.enqueue(MockResponse().setBody("""{"username":"Alice","expiresAt":"2027-01-01T00:00:00Z"}"""))
+   server.enqueue(MockResponse().setBody("""{"token":"secret","username":"Alice","expiresAt":"2099-01-01T00:00:00Z"}"""))
+   server.enqueue(MockResponse().setBody("""{"username":"Alice","expiresAt":"2099-01-01T00:00:00Z"}"""))
    manager.connect(server.url("/").toString().trimEnd('/'),"alice"," password ",true)
    val old=manager.session
    assertEquals("Alice",old?.username)
@@ -36,7 +36,7 @@ class AuthTest {
   val server=MockWebServer(); server.start()
   try {
    val session=Session(server.url("/").toString().trimEnd('/'),"Alice","opaque")
-   server.enqueue(MockResponse().setBody("""{"username":"Alice","expiresAt":"2027-01-01T00:00:00Z"}"""))
+   server.enqueue(MockResponse().setBody("""{"username":"Alice","expiresAt":"2099-01-01T00:00:00Z"}"""))
    AuthApi().test(session); assertEquals("Bearer opaque",server.takeRequest().getHeader("Authorization"))
    server.enqueue(MockResponse().setResponseCode(429).setHeader("Retry-After","60"))
    assertTrue(runCatching { AuthApi().login(session.endpoint,"Alice","password") }.exceptionOrNull()!!.message!!.contains("Too many"))

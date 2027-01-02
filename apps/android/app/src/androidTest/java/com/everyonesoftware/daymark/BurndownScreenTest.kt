@@ -34,8 +34,8 @@ class BurndownScreenTest {
   check(add.right <= search.left)
   fun assertBrandFits() {
    val layout = mutableListOf<TextLayoutResult>()
-   compose.onNodeWithTag("view-switcher").performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layout) }
-   check(layout.single().lineCount == 1 && !layout.single().isLineEllipsized(0)) { "The view title must fit on one line" }
+   compose.onNodeWithText("Tasks").performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layout) }
+   check(layout.single().lineCount == 1 && !layout.single().isLineEllipsized(0)) { "The app title must fit on one line" }
   }
   assertBrandFits()
   compose.onNodeWithContentDescription("Open search").performClick()
